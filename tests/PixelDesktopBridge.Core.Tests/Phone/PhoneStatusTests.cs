@@ -55,6 +55,7 @@ public sealed class PhoneStatusTests
         Assert.Equal(11, desktop.DeskId);
         Assert.Equal([17, 16, 13], desktop.Windows.Select(w => w.TaskId));
         Assert.All(desktop.Windows, w => Assert.True(w.IsFreeform));
+        Assert.All(desktop.Windows, w => Assert.Equal(11, w.DeskId));
         AppWindow last = desktop.Windows[2];
         Assert.Equal("com.android.settings", last.Package);
         Assert.Equal((269, 107, 1651, 884), (last.Left, last.Top, last.Right, last.Bottom));
@@ -63,6 +64,28 @@ public sealed class PhoneStatusTests
         Assert.False(phone.IsDesktop);
         Assert.Null(phone.DeskId);
         Assert.Empty(phone.Windows);
+    }
+
+    // From an emulator that was busy. Settings can be seen, the other two cannot.
+    [Fact]
+    public void Tells_windows_on_the_desk_from_others()
+    {
+        const string Text = """
+               ├─ Display 3 name="PixelDesktopBridge" type=undefined mode=fullscreen
+               │     ├─ DefaultTaskDisplayArea type=undefined mode=FREEFORM override-mode=FREEFORM
+               │     │  ├─ Task=14(Desk) type=standard mode=FREEFORM override-mode=FREEFORM requested-bounds=[0,0][0,0] bounds=[0,0][1650,860]
+               │     │  │  └─ Task=16 type=standard mode=FREEFORM override-mode=undefined requested-bounds=[401,159][1589,778] bounds=[401,159][1589,778]
+               │     │  │     └─ ActivityRecord{118743551 u0 com.android.settings/.homepage.SettingsHomepageActivity t16} type=standard
+               │     │  ├─ Task=17 type=standard mode=FREEFORM override-mode=FREEFORM requested-bounds=[231,69][1419,688] bounds=[231,69][1419,688]
+               │     │  │  └─ ActivityRecord{168202378 u0 com.google.android.documentsui/com.android.documentsui.files.FilesActivity t17} type=standard
+               │     │  └─ Task=15(MinimizedDesk_14) type=undefined mode=FREEFORM override-mode=FREEFORM requested-bounds=[0,0][0,0] bounds=[0,0][1650,860]
+               │     │     └─ Task=19 type=standard mode=FREEFORM override-mode=undefined requested-bounds=[231,69][1419,688] bounds=[231,69][1419,688]
+               │     │        └─ ActivityRecord{168202379 u0 com.example.minimized/.Main t19} type=standard
+            """;
+
+        DisplayWindows desktop = Assert.Single(DisplayWindows.Parse(Text));
+
+        Assert.Equal([(16, 14, false, false), (17, null, false, true), (19, null, true, false)], desktop.Windows.Select(w => (w.TaskId, w.DeskId, w.IsMinimized, w.IsLost)));
     }
 
     [Fact]

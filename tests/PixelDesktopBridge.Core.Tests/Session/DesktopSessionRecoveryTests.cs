@@ -31,6 +31,37 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
     }
 
     [Fact]
+    public async Task A_window_that_Android_did_not_move_back_is_moved_again()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Phone.Open(51, "com.example.lower");
+        Phone.Open(52, "com.example.upper");
+        await UntilAsync(session, s => s.Windows.Count == 2);
+        Phone.SkippedMoves = 1;
+
+        await Phone.UnplugAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Reconnecting);
+        await Phone.PlugInAsync();
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, Windows.Count: 2 });
+
+        Assert.Equal(["com.example.upper", "com.example.lower"], Phone.AppsOn(3));
+    }
+
+    [Fact]
+    public async Task A_window_that_Android_left_behind_the_desktop_is_put_onto_it()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Phone.SkippedMoves = 1;
+
+        Phone.OpenBehind(51, "com.example.app");
+
+        await UntilAsync(session, s => s.Windows is [{ IsLost: false }]);
+        Assert.Equal(["com.example.app"], Phone.AppsOn(2));
+    }
+
+    [Fact]
     public async Task Windows_from_before_a_restart_of_the_phone_are_forgotten()
     {
         DesktopSession session = await StartAsync();

@@ -37,6 +37,9 @@ public sealed record SessionTimings
     /// <summary>How long the client's window may take to close.</summary>
     public TimeSpan Close { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long Android may take to put an app onto the desktop before it is asked again.</summary>
+    public TimeSpan Move { get; init; } = TimeSpan.FromSeconds(4);
+
     /// <summary>Between two looks at the phone during a session.</summary>
     public TimeSpan Watch { get; init; } = TimeSpan.FromSeconds(5);
 

@@ -48,6 +48,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     // Used by the session's own flow only.
     private IReadOnlyList<AppWindow> _windowsToBringBack = [];
+
+    /// <summary>How often Android is asked to put the same window onto the desktop.</summary>
+    private const int Moves = 3;
     private int? _bootCount;
 
     // Guarded by _phoneScreenLock.
@@ -702,15 +705,73 @@ public sealed partial class DesktopSession : IAsyncDisposable
         // From the lowest to the topmost, so that they end up in the same order.
         AppWindow[] windows = [.. _windowsToBringBack.Reverse().Where(w => elsewhere.Contains(w.TaskId))];
         LogBringingBack(windows.Length);
+        int moved = 0;
         foreach (AppWindow window in windows)
         {
-            await _services.Shell.MoveToDeskAsync(_serial, window.TaskId, desk, alive).ConfigureAwait(false);
+            if (await MoveToDeskAsync(window.TaskId, display, desk, alive).ConfigureAwait(false))
+            {
+                moved++;
+            }
+        }
+
+        if (moved < windows.Length)
+        {
+            LogNotMoved(windows.Length - moved);
+        }
+    }
+
+    /// <summary>
+    /// Android skips such a request without a word while it is busy with another window. So this waits for each window, and asks again.
+    /// </summary>
+    private async Task<bool> MoveToDeskAsync(int taskId, int display, int desk, CancellationToken alive)
+    {
+        for (int i = 0; i < Moves; i++)
+        {
+            await _services.Shell.MoveToDeskAsync(_serial, taskId, desk, alive).ConfigureAwait(false);
+            long since = Stopwatch.GetTimestamp();
+            do
+            {
+                PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
+                if (status.FindWindows(display)?.Windows.Any(w => w.TaskId == taskId && w.DeskId == desk) == true)
+                {
+                    return true;
+                }
+
+                await Task.Delay(_timings.Wait / 4, alive).ConfigureAwait(false);
+            }
+            while (Stopwatch.GetElapsedTime(since) < _timings.Move);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Puts windows that Android has left next to the desk onto it. Only those that were there at the last look too: a window
+    /// that is just opening may be on its way.
+    /// </summary>
+    private async Task FindLostWindowsAsync(DisplayWindows? windows, Dictionary<int, int> looks, CancellationToken alive)
+    {
+        AppWindow[] lost = [.. windows?.Windows.Where(w => w.IsLost) ?? []];
+        foreach (int found in looks.Keys.Except(lost.Select(w => w.TaskId)).ToArray())
+        {
+            looks.Remove(found);
+        }
+
+        foreach (AppWindow window in lost.Reverse())
+        {
+            int look = looks[window.TaskId] = looks.GetValueOrDefault(window.TaskId) + 1;
+            if (look is > 1 and <= 1 + Moves && windows?.DeskId is { } desk)
+            {
+                LogLostWindow(desk);
+                await _services.Shell.MoveToDeskAsync(_serial, window.TaskId, desk, alive).ConfigureAwait(false);
+            }
         }
     }
 
     /// <summary>Keeps the state up to date. Returns when other options are to be used.</summary>
     private async Task WatchAsync(int display, Task optionsChanged, CancellationToken alive)
     {
+        var lost = new Dictionary<int, int>();
         while (true)
         {
             TimeSpan pause = _timings.Watch;
@@ -719,7 +780,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
             {
                 PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
                 Observe(status, display);
-                _windowsToBringBack = status.FindWindows(display)?.Windows ?? [];
+                DisplayWindows? windows = status.FindWindows(display);
+                _windowsToBringBack = windows?.Windows ?? [];
+                await FindLostWindowsAsync(windows, lost, alive).ConfigureAwait(false);
                 pause = await IsStillUnlockingAsync(status).ConfigureAwait(false) ? _timings.Wait : _timings.Watch;
             }
             catch (AdbException e) when (e.Failure is AdbFailure.Timeout or AdbFailure.Protocol)
@@ -924,6 +987,12 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Information, "Open apps that are moved back to the desktop: {Count}.")]
     private partial void LogBringingBack(int count);
+
+    [LoggerMessage(LogLevel.Warning, "Apps that Android did not move back: {Count}. They are still open on the phone.")]
+    private partial void LogNotMoved(int count);
+
+    [LoggerMessage(LogLevel.Information, "Android has left a window behind the desktop. Moving it to desk {Desk}.")]
+    private partial void LogLostWindow(int desk);
 
     [LoggerMessage(LogLevel.Warning, "The session was interrupted ({Kind}): {Reason}")]
     private partial void LogInterrupted(SessionFailure kind, string reason);

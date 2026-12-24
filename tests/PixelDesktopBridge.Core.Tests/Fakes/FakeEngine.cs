@@ -28,6 +28,7 @@ internal sealed class FakeEngine : IAsyncDisposable
         Close = TimeSpan.FromSeconds(3),
         Watch = TimeSpan.FromMilliseconds(40),
         Wait = TimeSpan.FromMilliseconds(20),
+        Move = TimeSpan.FromMilliseconds(200),
     };
 
     public FakePhone Phone { get; }

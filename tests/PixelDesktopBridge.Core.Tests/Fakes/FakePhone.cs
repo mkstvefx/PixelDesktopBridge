@@ -135,6 +135,18 @@ internal sealed partial class FakePhone
     /// <summary>Android gives a new window its final place only after a moment.</summary>
     public bool ArrangesWindowsLate { get; set; }
 
+    /// <summary>Opens an app that Android puts next to the desk, where nobody can see it.</summary>
+    public void OpenBehind(int taskId, string package)
+    {
+        lock (_lock)
+        {
+            _windows.Insert(0, new Window(taskId, package, _desktop ?? 0, IsLost: true));
+        }
+    }
+
+    /// <summary>How many of the next requests to move a window Android skips.</summary>
+    public int SkippedMoves { get; set; }
+
     /// <summary>What happens when the person drags a window.</summary>
     public void Drag(string package, int x, int y)
     {
@@ -150,7 +162,7 @@ internal sealed partial class FakePhone
     {
         lock (_lock)
         {
-            return [.. _windows.Where(w => w.Display == display).Select(w => w.Package)];
+            return [.. _windows.Where(w => w.Display == display && !w.IsLost).Select(w => w.Package)];
         }
     }
 
@@ -373,9 +385,15 @@ internal sealed partial class FakePhone
             int task = int.Parse(move.Groups["task"].Value, CultureInfo.InvariantCulture);
             lock (_lock)
             {
+                if (SkippedMoves > 0)
+                {
+                    SkippedMoves--;
+                    return new ShellReply(0, "");
+                }
+
                 Window window = _windows.First(w => w.TaskId == task);
                 _windows.Remove(window);
-                _windows.Insert(0, window with { Display = int.Parse(move.Groups["desk"].Value, CultureInfo.InvariantCulture) - 100 });
+                _windows.Insert(0, window with { Display = int.Parse(move.Groups["desk"].Value, CultureInfo.InvariantCulture) - 100, IsLost = false });
             }
         }
 
@@ -409,9 +427,9 @@ internal sealed partial class FakePhone
                     text.Append(CultureInfo.InvariantCulture, $"   │     │  ├─ Task={DeskOf(id)}(Desk) type=standard mode=FREEFORM override-mode=FREEFORM bounds=[0,0][1920,1080]\n");
                 }
 
-                foreach (Window window in _windows.Where(w => w.Display == id))
+                foreach (Window window in _windows.Where(w => w.Display == id).OrderBy(w => w.IsLost))
                 {
-                    text.Append(CultureInfo.InvariantCulture, $"   │     │  │  ├─ Task={window.TaskId} type=standard mode={mode} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + 800},{window.Top + 600}]\n");
+                    text.Append(CultureInfo.InvariantCulture, $"   │     │  {(window.IsLost ? "" : "│  ")}├─ Task={window.TaskId} type=standard mode={mode} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + 800},{window.Top + 600}]\n");
                     text.Append(CultureInfo.InvariantCulture, $$"""   │     │  │  │  └─ ActivityRecord{1 u0 {{window.Package}}/.Main t{{window.TaskId}}} type=standard{{"\n"}}""");
                 }
             }
@@ -426,5 +444,5 @@ internal sealed partial class FakePhone
     [GeneratedRegex(@"\[\^""\]\*(?<word>[^']+)'", RegexOptions.CultureInvariant)]
     private static partial Regex WordCommand();
 
-    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20);
+    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20, bool IsLost = false);
 }

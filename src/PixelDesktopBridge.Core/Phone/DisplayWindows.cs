@@ -16,6 +16,17 @@ public sealed record AppWindow(int TaskId, string Component, string WindowingMod
     public bool IsFreeform => WindowingMode == "freeform";
 
     public string Package => Component.Split('/', 2)[0];
+
+    /// <summary>The desk this window is on, or null. A minimized window is on none.</summary>
+    public int? DeskId { get; init; }
+
+    public bool IsMinimized { get; init; }
+
+    /// <summary>
+    /// A floating window that Android has put next to the desk instead of onto it. It is behind the wallpaper, so nobody can see
+    /// or reach it. This happens to an app that starts while a busy phone is still opening another one.
+    /// </summary>
+    public bool IsLost => IsFreeform && DeskId is null && !IsMinimized;
 }
 
 /// <summary>What Android's window manager knows about one display, read from <c>dumpsys activity containers</c>.</summary>
@@ -44,6 +55,7 @@ public sealed partial record DisplayWindows
         DisplayWindows? display = null;
         var windows = new List<AppWindow>();
         Match? task = null;
+        Match? root = null; // The desk, or the place for its minimized windows, that the lines are below.
 
         void Finish()
         {
@@ -61,6 +73,7 @@ public sealed partial record DisplayWindows
                 Finish();
                 display = new DisplayWindows { DisplayId = Number(displayLine.Groups["id"]) };
                 task = null;
+                root = null;
             }
             else if (display is null)
             {
@@ -73,7 +86,18 @@ public sealed partial record DisplayWindows
             else if (TaskLine().Match(line) is { Success: true } taskLine)
             {
                 task = taskLine;
-                if (taskLine.Groups["name"].Value == "Desk")
+                if (root is not null && taskLine.Groups["id"].Index <= root.Groups["id"].Index)
+                {
+                    root = null;
+                }
+
+                string name = taskLine.Groups["name"].Value;
+                if (name == "Desk" || name.StartsWith("MinimizedDesk", StringComparison.Ordinal))
+                {
+                    root = taskLine;
+                }
+
+                if (name == "Desk")
                 {
                     display = display with { DeskId = display.DeskId ?? Number(taskLine.Groups["id"]) };
                 }
@@ -91,7 +115,11 @@ public sealed partial record DisplayWindows
                         Number(task.Groups["l"]),
                         Number(task.Groups["t"]),
                         Number(task.Groups["r"]),
-                        Number(task.Groups["b"])));
+                        Number(task.Groups["b"]))
+                    {
+                        DeskId = root?.Groups["name"].Value == "Desk" ? Number(root.Groups["id"]) : null,
+                        IsMinimized = root is not null && root.Groups["name"].Value != "Desk",
+                    });
                 }
 
                 task = null;

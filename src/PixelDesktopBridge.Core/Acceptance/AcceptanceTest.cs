@@ -383,7 +383,7 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
     }
 
     private async Task<IReadOnlyList<AppWindow>> ReadFloatingAsync(CancellationToken cancellationToken) =>
-        [.. (await ReadDesktopAsync(cancellationToken).ConfigureAwait(false)).Windows.Windows.Where(w => w.IsFreeform)];
+        [.. (await ReadDesktopAsync(cancellationToken).ConfigureAwait(false)).Windows.Windows.Where(w => w.IsFreeform && w.DeskId is not null)];
 
     /// <summary>
     /// Android arranges new windows itself for a moment. Waits until that is over, so that it is not mistaken for something that the
