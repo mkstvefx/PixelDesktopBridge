@@ -445,7 +445,7 @@ overlay() {
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|flex|keep|panel|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|flex|keep|panel|killed|lock|overlay) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
