@@ -340,9 +340,12 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
         await bridge.StopDesktopAsync().ConfigureAwait(false);
         if (bridge.State.Phone is { IsConnected: true } phone)
         {
-            PhoneStatus status = await shell.GetStatusAsync(phone.Device.Serial, cancellationToken).ConfigureAwait(false);
+            PhoneStatus status = new();
+            isRestored &= await UntilAsync(
+                async () => (status = await shell.GetStatusAsync(phone.Device.Serial, cancellationToken).ConfigureAwait(false)) is { Displays.Count: 1, Panel.CommittedState: DisplayPower.On },
+                Timings.Reaction,
+                cancellationToken).ConfigureAwait(false);
             Measured(Invariant($"after closing the desktop: screen {status.Panel?.CommittedState}, displays: {status.Displays.Count}"));
-            isRestored &= status.Panel?.CommittedState != DisplayPower.Off;
         }
 
         return isRestored ? AcceptanceOutcome.Passed : AcceptanceOutcome.Failed;

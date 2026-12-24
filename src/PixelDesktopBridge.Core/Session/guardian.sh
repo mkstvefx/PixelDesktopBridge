@@ -119,6 +119,17 @@ switch_on() {
     cmd display power-reset 0 >/dev/null 2>&1 || cmd display power-on 0 >/dev/null 2>&1
 }
 
+# The command only asks for it. "restored" is a promise, so look, and ask once more if nothing has happened.
+light_up() {
+    switch_on
+    for try in 1 2 3 4 5 6 7 8 9 10; do
+        [ "$(panel_state)" = OFF ] || return 0
+        sleep 0.2
+        [ "$try" = 5 ] && switch_on
+    done
+    return 1
+}
+
 release_panel() {
     PANEL=on
     undo system screen_off_timeout
@@ -165,7 +176,11 @@ watch_panel() {
 restore() {
     # Asleep first, so that a panel which was off does not light up in between.
     if [ "$LOCK" = yes ]; then input keyevent 223 >/dev/null 2>&1; fi
-    if [ "$PANEL" = off ]; then switch_on; PANEL=on; fi
+    if [ "$PANEL" = off ]; then
+        # A phone that is asleep stays dark, as it should.
+        if [ "$LOCK" = yes ]; then switch_on; else light_up; fi
+        PANEL=on
+    fi
     undo_all
 }
 
@@ -182,7 +197,7 @@ esac
 echo $$ > "$STATE.owner"
 
 # A state file that still exists belongs to a session that never got to clean up.
-if [ -f "$STATE" ]; then switch_on; undo_all; say "recovered"; fi
+if [ -f "$STATE" ]; then light_up; undo_all; say "recovered"; fi
 
 obey() { # words of one line
     case "$1" in

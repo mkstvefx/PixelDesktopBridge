@@ -32,7 +32,7 @@ case "$1 $2" in
         echo "Display id 7: DisplayInfo{\"Desktop\", displayId 7, state ON, committedState UNKNOWN, type VIRTUAL}, isValid=true"
         exit 0 ;;
     "display power-off") echo "cmd $*" >> "$DB/log"; [ -f "$DB/stubborn" ] || echo OFF > "$DB/panel"; exit 0 ;;
-    "display $ON_COMMAND") echo "cmd $*" >> "$DB/log"; [ -f "$DB/asleep" ] || echo ON > "$DB/panel"; exit 0 ;;
+    "display $ON_COMMAND") echo "cmd $*" >> "$DB/log"; [ -f "$DB/lazy" ] && rm "$DB/lazy" && exit 0; [ -f "$DB/asleep" ] || echo ON > "$DB/panel"; exit 0 ;;
 esac
 echo "Unknown command: $2"; exit 255
 STUB
@@ -83,6 +83,19 @@ orderly_end() {
     expect "panel back on" "$(value panel)" ON
     expect "state file gone" "$(value state)" absent
     expect "changes were applied before" "$(grep -c -e 'put global stay_on_while_plugged_in 7' -e 'put secure mirror_built_in_display 1' -e 'put system screen_off_timeout 2147483647' -e 'put system screen_brightness_mode 0' "$DB/log")" 4
+}
+
+end_that_the_panel_ignores_at_first() {
+    begin "end that the panel ignores at first"
+    out=$( (echo 'panel off'; await power-off; touch "$DB/lazy"; echo end) | talk)
+    expect "replies" "$out" "ready|ok panel off|restored|"
+    expect "asked twice, and on" "$(grep -c power-reset "$DB/log")/$(value panel)" 2/ON
+}
+
+end_while_the_phone_sleeps() {
+    begin "end while the phone sleeps"
+    out=$( (echo 'panel off'; await power-off; touch "$DB/asleep"; echo end) | talk)
+    expect "replies, and does not wake the phone" "$out$(grep -c 'keyevent' "$DB/log")" "ready|ok panel off|restored|0"
 }
 
 panel_on_again() {
@@ -247,7 +260,7 @@ repeated_change_keeps_the_first_original() {
     expect "original value" "$(value global.stay_on_while_plugged_in)" 0
 }
 
-CASES="orderly_end panel_on_again panel_on_while_the_phone_sleeps older_command_name \
+CASES="orderly_end end_that_the_panel_ignores_at_first end_while_the_phone_sleeps panel_on_again panel_on_while_the_phone_sleeps older_command_name \
     panel_that_does_not_obey Android_relights_the_panel dimming_relights_the_panel \
     power_button_on_the_phone power_button_pressed_twice_quickly woken_just_before_the_panel_goes_dark \
     power_button_on_a_phone_that_keeps_no_such_record lock_at_the_end \
