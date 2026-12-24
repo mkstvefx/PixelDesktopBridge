@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PixelDesktopBridge.Core.Tests" />
+    <InternalsVisibleTo Include="PixelDesktopBridge.Presentation.Tests" />
   </ItemGroup>
 </Project>

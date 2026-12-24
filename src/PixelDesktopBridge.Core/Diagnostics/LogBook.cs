@@ -24,7 +24,7 @@ public sealed record LogEntry(DateTimeOffset Time, LogLevel Level, string Source
 /// Writes the log to one file per day and keeps the last entries in memory for the diagnostics page. Everything passes the
 /// <see cref="Redactor"/> first.
 /// </summary>
-public sealed class LogBook : ILoggerProvider
+public sealed class LogBook : ILoggerFactory
 {
     private const int Remembered = 1000;
     private const int FilesKept = 10;
@@ -67,6 +67,9 @@ public sealed class LogBook : ILoggerProvider
     }
 
     public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName[(categoryName.LastIndexOf('.') + 1)..]);
+
+    /// <summary>Not supported: everything that is logged goes through the redactor and nowhere else.</summary>
+    public void AddProvider(ILoggerProvider provider) => throw new NotSupportedException("The log has one destination only.");
 
     public void Dispose()
     {

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>What PixelDesktopBridge shows and what its buttons do, without any dependency on Windows.</Description>
+    <!-- View models live on the thread of the user interface and have to stay there. -->
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PixelDesktopBridge.Presentation.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PixelDesktopBridge.Core\PixelDesktopBridge.Core.csproj" />
+  </ItemGroup>
+</Project>
