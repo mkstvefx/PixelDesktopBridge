@@ -4,12 +4,17 @@
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $script:Automation = [System.Windows.Automation.AutomationElement]
 
-# Installs what packaging/build.ps1 has built, without asking anything. Returns the folder.
-function Install-App {
+# Runs what packaging/build.ps1 has built, without asking anything. Returns the exit code.
+function Invoke-Setup {
     $setup = Get-ChildItem artifacts/release/*-setup.exe | Select-Object -First 1
     Write-Host "$($setup.Name): $([Math]::Round($setup.Length / 1MB, 1)) MB"
-    $p = Start-Process $setup.FullName -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/LOG=$PWD\setup.log"
-    if ($p.ExitCode -ne 0) { Get-Content setup.log -Tail 40 | Write-Host; throw "setup ended with $($p.ExitCode)" }
+    (Start-Process $setup.FullName -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/LOG=$PWD\setup.log").ExitCode
+}
+
+# Installs the application. Returns the folder.
+function Install-App {
+    $code = Invoke-Setup
+    if ($code -ne 0) { Get-Content setup.log -Tail 40 | Write-Host; throw "setup ended with $code" }
     $folder = "$env:LOCALAPPDATA\Programs\PixelDesktopBridge"
     $files = Get-ChildItem $folder -Recurse -File
     Write-Host "installed: $($files.Count) files, $([Math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB)) MB"
@@ -64,6 +69,37 @@ function Invoke-Element([string]$Id, [switch]$Name) {
     else { throw "'$Id' can be neither pressed nor selected" }
 }
 
+# Finds a control of a certain type by its name. Null if it is not there.
+function Find-Control([string]$Title, [System.Windows.Automation.ControlType]$Type, $Within = (Get-AppWindow)) {
+    $Within.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($Automation::ProcessIdProperty, (Get-AppWindow).Current.ProcessId),
+        [System.Windows.Automation.PropertyCondition]::new($Automation::ControlTypeProperty, $Type))) |
+        Where-Object { $_.Current.Name.Trim() -eq $Title } | Select-Object -First 1
+}
+
+# Turns one of the switches on the settings page on or off.
+function Set-Switch([string]$Title, [bool]$On) {
+    $switch = (Find-Control $Title ([System.Windows.Automation.ControlType]::Button)).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if (($switch.Current.ToggleState -eq 'On') -ne $On) { $switch.Toggle() }
+}
+
+function Test-Switch([string]$Title) {
+    (Find-Control $Title ([System.Windows.Automation.ControlType]::Button)).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On'
+}
+
+# Chooses an entry of one of the lists on the settings page.
+function Set-Choice([string]$Title, [string]$Entry) {
+    $list = Find-Control $Title ([System.Windows.Automation.ControlType]::ComboBox)
+    $list.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    foreach ($attempt in 1..20) {
+        Start-Sleep -Milliseconds 200
+        # The open list is a window of its own.
+        $item = Find-Control $Entry ([System.Windows.Automation.ControlType]::ListItem) $Automation::RootElement
+        if ($item) { $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); return }
+    }
+    throw "'$Title' does not offer '$Entry'"
+}
+
 # Puts a path into Windows' own dialog for saving files and confirms it.
 function Save-ToFile([string]$Path, [int]$Seconds = 20) {
     $isDialog = [System.Windows.Automation.PropertyCondition]::new($Automation::ClassNameProperty, '#32770')
@@ -74,13 +110,13 @@ function Save-ToFile([string]$Path, [int]$Seconds = 20) {
         if (-not $dialog) { $dialog = $Automation::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $isDialog) }
         if ((Get-Date) -gt $end) { throw 'the dialog for saving a file did not open' }
     } until ($dialog)
-    function Find-Control([string]$Id, $Type) {
+    function Find-InDialog([string]$Id, $Type) {
         $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.AndCondition]::new(
             [System.Windows.Automation.PropertyCondition]::new($Automation::AutomationIdProperty, $Id),
             [System.Windows.Automation.PropertyCondition]::new($Automation::ControlTypeProperty, $Type)))
     }
-    (Find-Control 1001 ([System.Windows.Automation.ControlType]::Edit)).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
-    (Find-Control 1 ([System.Windows.Automation.ControlType]::Button)).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    (Find-InDialog 1001 ([System.Windows.Automation.ControlType]::Edit)).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+    (Find-InDialog 1 ([System.Windows.Automation.ControlType]::Button)).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     foreach ($i in 1..20) { if (Test-Path $Path) { return }; Start-Sleep -Milliseconds 300 }
     throw "$Path was not written"
 }

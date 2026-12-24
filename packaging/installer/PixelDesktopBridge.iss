@@ -31,8 +31,9 @@ DefaultDirName={autopf}\PixelDesktopBridge
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 
-; PixelDesktopBridge restores the phone when it is asked to close.
-CloseApplications=yes
+; Program.cs holds this mutex. Setup and uninstaller ask for the application to be closed as long as it exists, because closing it
+; is what restores the phone.
+AppMutex=PixelDesktopBridge
 RestartApplications=no
 
 WizardStyle=modern
@@ -66,16 +67,34 @@ Name: "{autodesktop}\PixelDesktopBridge"; Filename: "{app}\PixelDesktopBridge.ex
 Filename: "{app}\PixelDesktopBridge.exe"; Description: "{cm:LaunchProgram,PixelDesktopBridge}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-const
-  AdbPath = '\scrcpy\adb.exe';
+function IsInUse(const Name: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := False;
+  if FileExists(Name) then
+    try
+      Stream := TFileStream.Create(Name, fmOpenReadWrite or fmShareExclusive);
+      Stream.Free;
+    except
+      Result := True;
+    end;
+end;
 
-{ PixelDesktopBridge stops its adb when it closes. After a crash it may still run and would keep its files in use. }
+{ PixelDesktopBridge stops its adb when it closes. After a crash it may still run and would keep its files in use. The adb of
+  another program is left alone. }
 procedure StopAdb();
 var
-  Code: Integer;
+  Adb: String;
+  Attempt, Code: Integer;
 begin
-  if FileExists(ExpandConstant('{app}') + AdbPath) then
-    Exec(ExpandConstant('{app}') + AdbPath, 'kill-server', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Adb := ExpandConstant('{app}\scrcpy\adb.exe');
+  if not IsInUse(Adb) then
+    exit;
+  Exec(Adb, 'kill-server', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  for Attempt := 1 to 30 do
+    if IsInUse(Adb) then
+      Sleep(100);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

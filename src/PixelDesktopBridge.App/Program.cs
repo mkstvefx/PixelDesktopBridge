@@ -21,6 +21,8 @@ internal static partial class Program
             return;
         }
 
+        // Setup and uninstaller look for it, see packaging/installer.
+        using var running = new Mutex(initiallyOwned: false, "PixelDesktopBridge");
         Application.Start(arguments =>
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
