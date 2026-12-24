@@ -90,24 +90,31 @@ jobs:
           retention-days: 30
 
   windows:
-    name: Windows client (API 37.2)
+    name: Windows client (API ${{ matrix.api }}, ${{ matrix.gpu }})
     needs: server
     # The only hosted Windows image whose virtualisation support the Android emulator can use.
     runs-on: windows-2025
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: "37.2", gpu: swiftshader_indirect }
+          - { api: "37.2", gpu: swangle_indirect }
+          - { api: "37.2", gpu: lavapipe }
+          - { api: "37.0", gpu: swiftshader_indirect }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: scrcpy-server
           path: server
-      - name: Boot Android 37.2
+      - name: Boot Android ${{ matrix.api }}
         shell: bash
         env:
           PREPARE: reboot
-        run: |
-          "$(cygpath -u "$ANDROID_HOME")/cmdline-tools/latest/bin/sdkmanager.bat" --list 2>/dev/null | grep 'system-images;android-37.*x86_64' || true
-          tests/android/boot-emulator.sh "system-images;android-37.2;google_apis;x86_64"
+          GPU: ${{ matrix.gpu }}
+        run: tests/android/boot-emulator.sh "system-images;android-${{ matrix.api }};google_apis;x86_64"
       - name: Show the desktop in the Windows client
         shell: pwsh
         run: |
@@ -135,7 +142,3 @@ jobs:
           Get-NetTCPConnection -State Listen | Where-Object LocalPort -in (5037, (27183..27199)) | Select-Object LocalAddress, LocalPort | Format-Table
           'closing the window: ' + $p.CloseMainWindow(); [void]$p.WaitForExit(10000); "exit code $($p.ExitCode)"
           '--- out'; Get-Content out.txt; '--- err'; Get-Content err.txt
-      - name: Emulator log
-        if: failure()
-        shell: bash
-        run: tail -60 emulator.log

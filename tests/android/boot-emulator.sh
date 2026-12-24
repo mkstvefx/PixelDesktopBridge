@@ -9,7 +9,7 @@
 #   process  restart System UI only (default, fast)
 #   reboot   restart the whole system, as on a phone
 #   no       leave it to whoever uses the emulator
-set -euo pipefail
+set -Eeuo pipefail
 trap 'echo "::error::line $LINENO failed: $BASH_COMMAND"' ERR
 
 IMAGE=${1:?system image package}
@@ -44,6 +44,9 @@ nohup emulator -avd pdb -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$G
     -camera-back none -camera-front none -memory 6144 -cores 4 > emulator.log 2>&1 &
 EMULATOR=$!
 
+# All that the system logs from its first moment on, because its own buffers do not survive a restart.
+(while kill -0 "$EMULATOR" 2>/dev/null; do adb logcat -b all 2>/dev/null || true; sleep 1; done > device.log) &
+
 prop() { timeout 10 adb shell getprop "$1" 2>/dev/null | tr -d '\r' || true; }
 
 # Not "grep -q": it stops reading at the first match, adb then fails to write, and pipefail turns that into "no match".
@@ -53,14 +56,18 @@ dump_has() { # pattern, command...
 }
 
 fail() {
+    trap - ERR
     echo "::error::$1"
-    echo "--- emulator.log"; tail -n 80 emulator.log
+    echo "--- emulator.log"; tail -n 40 emulator.log | cut -c1-200
     echo "--- device"; timeout 10 adb devices -l || true
-    timeout 20 adb logcat -b crash -d 2>/dev/null | cut -c1-200 | tail -n 60 || true
-    timeout 20 adb logcat -b system -d 2>/dev/null | grep -iE 'watchdog|fatal|died' | cut -c1-200 | tail -n 30 || true
-    timeout 20 adb logcat -d -t 60 2>/dev/null | cut -c1-200 || true
+    echo "--- processes that ended, as the system saw it"
+    grep -aE 'WATCHDOG|Watchdog|Fatal signal|FATAL EXCEPTION|Exit zygote|am_crash|am_anr|am_wtf|lowmemorykiller|init *: Service .*(exited|killed)|sys\.(boot|init)' device.log |
+        cut -c1-220 | tail -n 120 || true
+    echo "--- the last crashes"
+    grep -aE '(AndroidRuntime|DEBUG|Watchdog|System\.err) *:' device.log | cut -c1-200 | tail -n 120 || true
     exit 1
 }
+trap 'fail "line $LINENO failed: $BASH_COMMAND"' ERR
 
 # "adb root" and "adb unroot" return before the daemon on the device has restarted, so ask who we are.
 become() { # root | shell
@@ -73,6 +80,8 @@ become() { # root | shell
     fail "adb does not run as $1"
 }
 
+system_process() { timeout 10 adb shell pidof system_server 2>/dev/null | tr -d '\r' || true; }
+
 START=$SECONDS
 wait_for_boot() {
     local since=$SECONDS
@@ -83,7 +92,7 @@ wait_for_boot() {
         echo "$((SECONDS - since)) s: adb=$(timeout 5 adb get-state 2>&1 | tail -1) bootanim=$(prop init.svc.bootanim) zygote=$(prop init.svc.zygote)"
         sleep 10
     done
-    echo "booted after $((SECONDS - since)) s: $(prop ro.build.fingerprint)"
+    echo "booted after $((SECONDS - since)) s: $(prop ro.build.fingerprint), system process $(system_process)"
     # Wait for the launcher, so that the first scenario does not measure a system that is still starting up.
     for _ in $(seq 1 30); do
         dump_has 'ResumedActivity.*[Ll]auncher' dumpsys activity activities && break

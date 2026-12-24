@@ -2,11 +2,12 @@
 #
 # Technical validation probe for native Desktop Mode on an ADB-reachable display.
 #
-# Runs stock scrcpy against a connected Android 17 device or emulator and records what Android's own
+# Runs scrcpy against a connected Android 17 device or emulator and records what Android's own
 # window manager, display manager and power manager report. It asserts nothing: its purpose is to collect
 # the facts that the engine design and the end-to-end test are based on. docs/VALIDATION.md quotes them.
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
+# SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
 # Scenarios: device flags desktop input flex keep panel power lock overlay
 set -uo pipefail
 
@@ -20,7 +21,7 @@ mkdir -p "$OUT"
 GUARDIAN="$(cd "$(dirname "$0")/../.." && pwd)/src/PixelDesktopBridge.Core/Session/guardian.sh"
 SCRCPY="$SCRCPY_DIR/scrcpy"
 export ADB="${ADB:-$(command -v adb)}"
-export SCRCPY_SERVER_PATH="$SCRCPY_DIR/scrcpy-server"
+export SCRCPY_SERVER_PATH="${SCRCPY_SERVER_PATH:-$SCRCPY_DIR/scrcpy-server}"
 SCRCPY_PID=
 VD_ID=
 W=
@@ -110,6 +111,8 @@ windows() { # every window with an activity: display, task, windowing mode, boun
         /ActivityRecord\{/ && !seen[task]++ { c = $0; sub(/.*ActivityRecord\{[^ ]* u[0-9]+ /, "", c); sub(/ .*/, "", c); print "  display " display " task " task " " mode " " bounds " " c }
         / Task=[0-9]+\((Desk|Mini)/ { print "  display " display " desk " task }'
 }
+await_window() { for _ in $(seq 1 20); do [ -n "$(bounds_of "$1")" ] && break; sleep 1; done; sleep 2; }
+await_text() { for _ in $(seq 1 10); do texts | grep -c "$1" > /dev/null && return; sleep 1; done; echo "never seen: $1"; }
 bounds_of() { windows | awk -v c="$1" '$1 == "display" && index($0, c) { print $6; exit }'; }
 edges() { echo "$1" | tr -c '0-9\n' ' '; } # [l,t][r,b] -> l t r b
 
@@ -196,9 +199,9 @@ desktop() {
     drag $((r + 2)) $(((t + b) / 2)) $((r - 298)) $(((t + b) / 2))
     read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "after:  $l $t $r $b"
     title "text selected with the pointer"
-    launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; sleep 4
+    launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; await_window SearchActivity
     read -r l t r b <<< "$(edges "$(bounds_of SearchActivity)")"
-    click $((l + 300)) $((t + 63)); xdotool type --delay 60 "one two three"; sleep 2
+    click $((l + 300)) $((t + 63)); xdotool type --delay 60 "one two three"; await_text "one two three"
     drag $((l + 74)) $((t + 63)) $((l + 100)) $((t + 63)); shot desktop-selected
     xdotool key ctrl+x; sleep 2; echo "left after Ctrl+X:"; texts | grep -E '"[a-z ]*(one|two|three)[a-z ]*"'
     click $((r - 30)) $((t + 21)); sleep 1
