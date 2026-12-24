@@ -21,6 +21,10 @@ public sealed class GuardianTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _server.DisposeAsync();
 
     [Fact]
+    public void Both_sides_mean_the_same_file() =>
+        Assert.Contains($"STATE=${{PDB_STATE:-{Guardian.StateFile}}}\n", Guardian.ReadScript(), StringComparison.Ordinal);
+
+    [Fact]
     public async Task Answers_belong_to_their_commands()
     {
         await using Guardian guardian = await StartAsync();

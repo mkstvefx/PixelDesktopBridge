@@ -3,8 +3,9 @@
 #
 # It is the only component that changes phone state, and it undoes every change by itself as soon as the
 # computer goes away: cable pulled, application crashed or killed, computer asleep. The original values are
-# written to a state file before the first change, so even a phone reboot in the middle of a session is
-# repaired the next time the phone is connected.
+# written to a state file before the first change. If the guardian itself is stopped, because the phone restarts
+# or USB debugging is switched off in the middle of a session, the next one repairs what is left. The computer
+# starts it as soon as the phone is connected again.
 #
 # Protocol: one word-separated command per line on stdin, one reply line on stdout. Only the commands and the
 # setting names below are accepted; everything else is answered with "error" and ignored.
@@ -169,7 +170,19 @@ restore() {
     undo_all
 }
 
-# A state file that already exists belongs to a session that never got to clean up.
+# After a short interruption the guardian of the last connection may still be cleaning up. Working at the same time,
+# the two would undo each other's changes.
+predecessor=$(cat "$STATE.owner" 2>/dev/null)
+case "$predecessor" in
+    ''|*[!0-9]*) ;;
+    *) for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+           kill -0 "$predecessor" 2>/dev/null || break
+           sleep 0.25
+       done ;;
+esac
+echo $$ > "$STATE.owner"
+
+# A state file that still exists belongs to a session that never got to clean up.
 if [ -f "$STATE" ]; then switch_on; undo_all; say "recovered"; fi
 
 obey() { # words of one line
@@ -193,4 +206,5 @@ while IFS= read -r -t "$SILENCE" line; do
     watch_panel
 done
 restore
+rm -f "$STATE.owner"
 say "restored"

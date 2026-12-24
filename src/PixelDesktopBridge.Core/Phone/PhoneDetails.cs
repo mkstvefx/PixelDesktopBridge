@@ -1,4 +1,5 @@
 using System.Globalization;
+using PixelDesktopBridge.Core.Session;
 
 namespace PixelDesktopBridge.Core.Phone;
 
@@ -16,6 +17,7 @@ public sealed record PhoneDetails
         + "echo \"freeform_setting=$(settings get global enable_freeform_support)\"; "
         + "echo \"freeform_shell=$(dumpsys activity service SystemUIService WMShell 2>/dev/null | grep -c FreeformTaskListener)\"; "
         + "echo \"boot_count=$(settings get global boot_count)\"; "
+        + "[ -f " + Guardian.StateFile + " ] && echo unfinished=1; "
         + "dumpsys battery | sed -n -e 's/^ *USB powered: /usb_powered=/p' -e 's/^ *level: /battery=/p'";
 
     public string Manufacturer { get; init; } = "";
@@ -61,6 +63,12 @@ public sealed record PhoneDetails
     /// <summary>Number of times the phone was started. Tells whether it has been restarted since something was changed.</summary>
     public int BootCount { get; init; }
 
+    /// <summary>
+    /// A session has changed something on the phone that is not undone yet. If none is running, the last one was interrupted together
+    /// with the script that would have restored the phone.
+    /// </summary>
+    public bool HasUnfinishedSession { get; init; }
+
     public bool IsUsbPowered { get; init; }
 
     public int BatteryLevel { get; init; }
@@ -104,6 +112,7 @@ public sealed record PhoneDetails
             FreeformSettingEnabled = Integer("freeform_setting") != 0,
             WindowShellSupportsFreeform = Integer("freeform_shell") > 0,
             BootCount = Integer("boot_count"),
+            HasUnfinishedSession = Text("unfinished") == "1",
             IsUsbPowered = Text("usb_powered") == "true",
             BatteryLevel = Integer("battery"),
         };

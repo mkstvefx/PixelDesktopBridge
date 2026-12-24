@@ -15,6 +15,7 @@ mkdir "$WORK/bin"
 cat > "$WORK/bin/settings" <<'STUB'
 #!/bin/sh
 f="$DB/$2.$3"
+[ -f "$DB/slow" ] && sleep 0.4
 case "$1" in
     get) if [ -f "$f" ]; then cat "$f"; else echo null; fi ;;
     put) printf '%s\n' "$4" > "$f"; echo "put $2 $3 $4" >> "$DB/log" ;;
@@ -205,6 +206,25 @@ crash_recovery() {
     expect "old session repaired" "$(value global.stay_on_while_plugged_in)/$(value global.enable_freeform_support)/$(value panel)" 0/absent/ON
 }
 
+connection_that_is_back_at_once() {
+    begin "connection that is back at once"
+    echo 0 > "$DB/global.stay_on_while_plugged_in"; touch "$DB/slow"
+    printf 'set global stay_on_while_plugged_in 7\npanel off\n' | guardian > /dev/null &
+    await power-reset # the first guardian has begun to clean up, which takes it more than a second
+    out=$( (printf 'set global stay_on_while_plugged_in 7\npanel off\n'; await power-off 2; sleep 2; echo "$(value global.stay_on_while_plugged_in)/$(value panel)" > "$DB/during"; echo end) | guardian | tr '\n' '|')
+    wait
+    expect "the new guardian waits for the old one" "$out" "ready|ok set stay_on_while_plugged_in|ok panel off|restored|"
+    expect "its changes last" "$(value during)" 7/OFF
+    expect "both undone in the end" "$(value global.stay_on_while_plugged_in)/$(value panel)/$(value state)/$(value state.owner)" 0/ON/absent/absent
+}
+
+number_of_a_guardian_that_is_long_gone() {
+    begin "number of a guardian that is long gone"
+    echo "$BASHPID" > "$DB/state.owner"; since=$SECONDS # after a restart of the phone it can belong to anything
+    out=$(echo end | guardian | tr '\n' '|')
+    expect "goes on after a while" "$out$((SECONDS - since < 8))" "ready|restored|1"
+}
+
 hostile_input() {
     begin "hostile input"
     out=$(printf '%s\n' 'set global adb_enabled 0' 'set global enable_freeform_support $(id)' 'set global enable_freeform_support 1;id' \
@@ -232,7 +252,8 @@ CASES="orderly_end panel_on_again panel_on_while_the_phone_sleeps older_command_
     power_button_on_the_phone power_button_pressed_twice_quickly woken_just_before_the_panel_goes_dark \
     power_button_on_a_phone_that_keeps_no_such_record lock_at_the_end \
     line_that_arrives_in_pieces \
-    cable_pulled computer_frozen hangup_signal_with_closed_pipes crash_recovery hostile_input \
+    cable_pulled computer_frozen hangup_signal_with_closed_pipes crash_recovery \
+    connection_that_is_back_at_once number_of_a_guardian_that_is_long_gone hostile_input \
     tampered_state_file repeated_change_keeps_the_first_original"
 for case in $CASES; do "$case" > "$WORK/$case.result" 2>&1 & done
 wait

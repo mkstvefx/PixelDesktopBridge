@@ -69,6 +69,9 @@ internal sealed partial class FakePhone
 
     public string DeviceCode { get; set; } = "komodo";
 
+    /// <summary>Whether a session was interrupted together with its guardian, so that nothing on the phone was restored.</summary>
+    public bool HasUnfinishedSession { get; set; }
+
     /// <summary>What a text field on the desktop shows.</summary>
     public string Typed { get; set; } = "";
 
@@ -241,6 +244,12 @@ internal sealed partial class FakePhone
                 }
 
                 Log.Enqueue("guardian started");
+                if (HasUnfinishedSession)
+                {
+                    HasUnfinishedSession = IsPanelOff = false;
+                    await send("recovered\n");
+                }
+
                 await send("ready\n");
             },
             OnClosed = () => End("by itself"),
@@ -275,6 +284,14 @@ internal sealed partial class FakePhone
         };
     }
 
+    private bool HasGuardian()
+    {
+        lock (_lock)
+        {
+            return _guardians.Count > 0;
+        }
+    }
+
     private ShellReply Answer(string serial, string command)
     {
         if (command == PhoneDetails.Command)
@@ -290,7 +307,7 @@ internal sealed partial class FakePhone
                 freeform_setting={(HasFreeformSetting ? "1" : "null")}
                 freeform_shell={(DrawsTitleBars ? 1 : 0)}
                 boot_count={BootCount}
-
+                {(HasUnfinishedSession || HasGuardian() ? "unfinished=1" : "")}
                 """);
         }
 

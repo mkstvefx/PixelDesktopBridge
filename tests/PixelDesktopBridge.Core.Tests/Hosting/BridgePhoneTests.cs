@@ -168,6 +168,19 @@ public sealed class BridgePhoneTests : BridgeTest
     }
 
     [Fact]
+    public async Task What_an_interrupted_session_has_left_behind_is_repaired_when_the_phone_is_back()
+    {
+        Phone.HasUnfinishedSession = true;
+        await Phone.PlugInAsync();
+
+        Bridge.Start();
+
+        await UntilAsync(BridgeStage.Ready);
+        Assert.False(Phone.HasUnfinishedSession);
+        Assert.Equal(["guardian started", "end", "restored on request"], Phone.Log);
+    }
+
+    [Fact]
     public async Task What_changes_on_the_phone_is_seen_after_asking_again()
     {
         await Phone.PlugInAsync();

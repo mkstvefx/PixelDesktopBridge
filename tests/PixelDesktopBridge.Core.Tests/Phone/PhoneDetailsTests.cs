@@ -44,6 +44,8 @@ public sealed class PhoneDetailsTests
         Assert.False(details.IsEmulator);
         Assert.True(details.SupportsDesktopMode);
         Assert.Equal((41, 83, true), (details.BootCount, details.BatteryLevel, details.IsUsbPowered));
+        Assert.False(details.HasUnfinishedSession);
+        Assert.True(PhoneDetails.Parse(Pixel + "\nunfinished=1").HasUnfinishedSession);
     }
 
     [Fact]

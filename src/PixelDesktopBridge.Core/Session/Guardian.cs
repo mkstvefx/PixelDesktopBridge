@@ -20,6 +20,9 @@ public enum GuardianEvent
 /// </summary>
 public sealed partial class Guardian : IAsyncDisposable
 {
+    /// <summary>Where the script notes on the phone what it has changed. The file exists only until everything is undone.</summary>
+    internal const string StateFile = "/data/local/tmp/pixeldesktopbridge.state";
+
     /// <summary>The script expects a sign of life this often.</summary>
     private static readonly TimeSpan PingInterval = TimeSpan.FromSeconds(2);
 

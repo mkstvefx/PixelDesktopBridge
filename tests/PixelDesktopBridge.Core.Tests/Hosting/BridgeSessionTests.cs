@@ -95,6 +95,10 @@ public sealed class BridgeSessionTests : BridgeTest
         await UntilAsync(SessionPhase.Running);
         Assert.True(Bridge.State.Phone!.IsConnected);
         Assert.Equal(1, Bridge.State.Session!.Reconnections);
+
+        // What is changed on the phone now belongs to the session. Nobody else may undo it.
+        await Task.Delay(200, Token);
+        Assert.Equal(2, Phone.Log.Count(l => l == "guardian started"));
     }
 
     [Fact]

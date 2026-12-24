@@ -29,6 +29,7 @@ public sealed partial class Bridge : IAsyncDisposable
     private BridgeState _state = new();
     private DeviceSnapshot? _snapshot;
     private string? _selected;
+    private string? _beingRepaired;
     private Restart? _restart;
     private RunningSession? _session;
     private (string Serial, SessionState State)? _lastSession;
@@ -323,6 +324,11 @@ public sealed partial class Bridge : IAsyncDisposable
                 try
                 {
                     PhoneDetails details = await _services.Shell.GetDetailsAsync(serial, _stop.Token).ConfigureAwait(false);
+                    if (details is { IsStarted: true, HasUnfinishedSession: true })
+                    {
+                        await RepairAsync(serial).ConfigureAwait(false);
+                    }
+
                     if (Take(serial, details))
                     {
                         return;
@@ -353,6 +359,39 @@ public sealed partial class Bridge : IAsyncDisposable
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
         {
             // The application is closing.
+        }
+    }
+
+    /// <summary>
+    /// Undoes what an interrupted session has left behind, for example a screen that never goes dark by itself. Usually the phone does
+    /// that alone. It cannot if it was restarted, or if USB debugging was switched off, in the middle of a session.
+    /// </summary>
+    private async Task RepairAsync(string serial)
+    {
+        lock (_lock)
+        {
+            if (_session is not null)
+            {
+                return; // What is changed belongs to it.
+            }
+
+            // Until this is over no desktop can be opened.
+            _beingRepaired = serial;
+        }
+
+        Publish();
+        try
+        {
+            await using Guardian guardian = await Guardian
+                .StartAsync(_services.Adb, serial, _services.Loggers.CreateLogger<Guardian>(), _stop.Token).ConfigureAwait(false);
+            await guardian.EndAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _beingRepaired = null;
+            }
         }
     }
 
@@ -483,7 +522,7 @@ public sealed partial class Bridge : IAsyncDisposable
             return phone.Device.State is AdbDeviceState.Unauthorized or AdbDeviceState.NoPermission ? BridgeStage.Unauthorized : BridgeStage.Connecting;
         }
 
-        if (phone.Details is not { IsStarted: true } details)
+        if (phone.Details is not { IsStarted: true } details || phone.Device.Serial == _beingRepaired)
         {
             return BridgeStage.Connecting;
         }
