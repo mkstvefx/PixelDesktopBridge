@@ -67,6 +67,19 @@ public sealed class PagesTests : AppTest
     }
 
     [Fact]
+    public async Task A_choice_counts_even_while_the_desktop_is_opening_again()
+    {
+        await Ui;
+        await OpenDesktopAsync();
+
+        App.Desktop.Resolution.Selected = 1;
+        await UntilAsync(() => !App.Desktop.IsRunning);
+        App.Desktop.Scale.Selected = App.Desktop.Scale.Names.ToList().IndexOf("200 %");
+
+        await UntilAsync(() => App.Desktop.IsRunning && !App.HasSettingsToApply && Phone.Clients.Last().Arguments.Contains("--new-display=1280x720/320"));
+    }
+
+    [Fact]
     public async Task Other_settings_wait_until_they_are_applied()
     {
         await Ui;

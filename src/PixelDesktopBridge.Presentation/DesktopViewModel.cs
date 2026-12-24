@@ -77,13 +77,8 @@ public sealed partial class DesktopViewModel : ObservableObject
         }
     }
 
-    private void OnChosen()
-    {
-        if (IsRunning)
-        {
-            _app.ApplySettingsCommand.Execute(null);
-        }
-    }
+    // Without a session this does nothing. While a window is still opening, it opens again.
+    private void OnChosen() => _app.ApplySettingsCommand.Execute(null);
 
     [RelayCommand(CanExecute = nameof(IsRunning))]
     private Task TogglePhoneScreenAsync() => _app.TryAsync(async () =>
