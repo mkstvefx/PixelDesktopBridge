@@ -105,7 +105,13 @@ function Test-Switch([string]$Title) {
 
 # Chooses an entry of one of the lists on the settings page.
 function Set-Choice([string]$Title, [string]$Entry) {
-    $list = Find-Control $Title ([System.Windows.Automation.ControlType]::ComboBox)
+    # Missing for a moment after another choice was made.
+    foreach ($attempt in 1..50) {
+        $list = Find-Control $Title ([System.Windows.Automation.ControlType]::ComboBox)
+        if ($list) { break }
+        Start-Sleep -Milliseconds 200
+    }
+    if (-not $list) { throw "there is no list '$Title'" }
     $list.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     foreach ($attempt in 1..20) {
         Start-Sleep -Milliseconds 200

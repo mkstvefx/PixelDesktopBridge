@@ -25,7 +25,7 @@ function Test-Part([string]$Title, [scriptblock]$Steps) {
         Write-Failure $_
         foreach ($dialog in [Input32]::Dialogs()) { [Input32]::Close($dialog) }
         [void](Invoke-Phone 'locksettings clear --old 2468')
-        if (-not $app.HasExited -and (Get-Desktop)) { Send-Keys Ctrl+Shift+F12; Start-Sleep 10 }
+        if (-not $app.HasExited -and (Get-Desktop)) { [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 10 }
     }
 }
 
