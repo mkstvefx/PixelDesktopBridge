@@ -67,6 +67,9 @@ internal sealed partial class FakePhone
 
     public bool DrawsTitleBars { get; set; } = true;
 
+    /// <summary>False for the moment in which Android has started and the part that draws title bars has not.</summary>
+    public bool HasWindowShell { get; set; } = true;
+
     public string DeviceCode { get; set; } = "komodo";
 
     /// <summary>Whether a session was interrupted together with its guardian, so that nothing on the phone was restored.</summary>
@@ -305,7 +308,8 @@ internal sealed partial class FakePhone
                 sys.boot_completed={(IsStarted ? 1 : 0)}
                 freeform_feature={(HasFreeformFeature ? "true" : "false")}
                 freeform_setting={(HasFreeformSetting ? "1" : "null")}
-                freeform_shell={(DrawsTitleBars ? 1 : 0)}
+                {(HasWindowShell ? "window_shell=1" : "")}
+                {(HasWindowShell && DrawsTitleBars ? "freeform_shell=1" : "")}
                 boot_count={BootCount}
                 {(HasUnfinishedSession || HasGuardian() ? "unfinished=1" : "")}
                 """);

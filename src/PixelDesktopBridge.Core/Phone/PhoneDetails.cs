@@ -15,7 +15,8 @@ public sealed record PhoneDetails
         + "echo \"desktop=$(cmd overlay lookup android android:bool/config_isDesktopModeSupported 2>/dev/null)\"; "
         + "echo \"freeform_feature=$(pm has-feature " + FreeformFeature + ")\"; "
         + "echo \"freeform_setting=$(settings get global enable_freeform_support)\"; "
-        + "echo \"freeform_shell=$(dumpsys activity service SystemUIService WMShell 2>/dev/null | grep -c FreeformTaskListener)\"; "
+        + "dumpsys activity service SystemUIService WMShell 2>/dev/null | "
+        + "sed -n -e 's/^ *ShellTaskOrganizer$/window_shell=1/p' -e 's/^.*FreeformTaskListener.*$/freeform_shell=1/p'; "
         + "echo \"boot_count=$(settings get global boot_count)\"; "
         + "[ -f " + Guardian.StateFile + " ] && echo unfinished=1; "
         + "dumpsys battery | sed -n -e 's/^ *USB powered: /usb_powered=/p' -e 's/^ *level: /battery=/p'";
@@ -55,8 +56,14 @@ public sealed record PhoneDetails
     public bool FreeformSettingEnabled { get; init; }
 
     /// <summary>
-    /// Whether the part of Android that draws title bars runs with support for floating windows. It decides that once, while the
-    /// phone starts, so changing the setting takes a restart.
+    /// Whether the part of Android that draws title bars has answered. On a phone that has just been started it may take a little
+    /// longer than <see cref="IsStarted"/>.
+    /// </summary>
+    public bool WindowShellAnswers { get; init; }
+
+    /// <summary>
+    /// Whether that part runs with support for floating windows. It decides that once, while the phone starts, so changing the
+    /// setting takes a restart.
     /// </summary>
     public bool WindowShellSupportsFreeform { get; init; }
 
@@ -110,6 +117,7 @@ public sealed record PhoneDetails
             SupportsDesktopMode = Text("desktop") switch { "true" => true, "false" => false, _ => null },
             HasFreeformFeature = Text("freeform_feature") == "true",
             FreeformSettingEnabled = Integer("freeform_setting") != 0,
+            WindowShellAnswers = Integer("window_shell") > 0,
             WindowShellSupportsFreeform = Integer("freeform_shell") > 0,
             BootCount = Integer("boot_count"),
             HasUnfinishedSession = Text("unfinished") == "1",

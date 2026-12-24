@@ -14,6 +14,9 @@ namespace PixelDesktopBridge.Core.Hosting;
 /// </summary>
 public sealed partial class Bridge : IAsyncDisposable
 {
+    /// <summary>How often a phone is asked for its window shell before it is taken as it is.</summary>
+    private const int WindowShellAttempts = 45;
+
     private readonly SessionServices _services;
     private readonly SettingsStore _settings;
     private readonly Redactor _redactor;
@@ -317,6 +320,7 @@ public sealed partial class Bridge : IAsyncDisposable
     private async Task ReadDetailsAsync(string serial)
     {
         bool hasComplained = false;
+        int attempt = 0;
         try
         {
             while (true)
@@ -324,6 +328,12 @@ public sealed partial class Bridge : IAsyncDisposable
                 try
                 {
                     PhoneDetails details = await _services.Shell.GetDetailsAsync(serial, _stop.Token).ConfigureAwait(false);
+                    if (details is { WindowShellAnswers: false, ApiLevel: >= Compatibility.MinimumApiLevel } && ++attempt < WindowShellAttempts)
+                    {
+                        // Not there yet. The phone would seem to lack floating windows and to need another restart.
+                        details = details with { IsStarted = false };
+                    }
+
                     if (details is { IsStarted: true, HasUnfinishedSession: true })
                     {
                         await RepairAsync(serial).ConfigureAwait(false);
@@ -412,7 +422,11 @@ public sealed partial class Bridge : IAsyncDisposable
             }
         }
 
-        LogDetails(details.Model, details.AndroidRelease, details.FullApiLevel, details.Preparation);
+        if (details.IsStarted)
+        {
+            LogDetails(details.Model, details.AndroidRelease, details.FullApiLevel, details.Preparation);
+        }
+
         Publish();
         return details.IsStarted;
     }

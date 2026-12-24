@@ -104,8 +104,12 @@ if [ "$PREPARE" != no ]; then
     adb shell svc power reboot || true
     for _ in $(seq 1 60); do [ "$(prop sys.boot_completed)" = 1 ] || break; sleep 1; done
     wait_for_boot
-    for _ in $(seq 1 30); do shell_supports_freeform && break; sleep 2; done
-    shell_supports_freeform || fail "the window shell does not support freeform windows"
+    # On a slow computer the window shell comes up minutes after Android says that it has started.
+    since=$SECONDS
+    until shell_supports_freeform; do
+        [ $((SECONDS - since)) -lt 300 ] || fail "the window shell does not support freeform windows"
+        sleep 2
+    done
     echo "freeform windows: supported after the restart"
 fi
 sleep 3

@@ -19,7 +19,8 @@ public sealed class PhoneDetailsTests
         desktop=true
         freeform_feature=true
         freeform_setting=null
-        freeform_shell=2
+        window_shell=1
+        freeform_shell=1
         boot_count=41
         usb_powered=true
         battery=83
@@ -43,6 +44,7 @@ public sealed class PhoneDetailsTests
         Assert.True(details.IsPixel);
         Assert.False(details.IsEmulator);
         Assert.True(details.SupportsDesktopMode);
+        Assert.True(details.WindowShellAnswers);
         Assert.Equal((41, 83, true), (details.BootCount, details.BatteryLevel, details.IsUsbPowered));
         Assert.False(details.HasUnfinishedSession);
         Assert.True(PhoneDetails.Parse(Pixel + "\nunfinished=1").HasUnfinishedSession);
@@ -70,7 +72,7 @@ public sealed class PhoneDetailsTests
     [InlineData("ro.build.version.sdk=37", "ro.build.version.sdk=36", "android", CheckOutcome.Failed)]
     [InlineData("desktop=true", "desktop=false", "desktop", CheckOutcome.Failed)]
     [InlineData("desktop=true", "desktop=", "desktop", CheckOutcome.Warning)]
-    [InlineData("freeform_shell=2", "freeform_shell=0", "windows", CheckOutcome.Failed)]
+    [InlineData("freeform_shell=1", "", "windows", CheckOutcome.Failed)]
     [InlineData("device=komodo", "device=blazer", "model", CheckOutcome.Warning)]
     [InlineData("manufacturer=Google", "manufacturer=samsung", "model", CheckOutcome.Warning)]
     [InlineData("usb_powered=true", "usb_powered=false", "power", CheckOutcome.Warning)]

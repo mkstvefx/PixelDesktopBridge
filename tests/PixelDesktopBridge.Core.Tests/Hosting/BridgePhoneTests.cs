@@ -52,6 +52,30 @@ public sealed class BridgePhoneTests : BridgeTest
     }
 
     [Fact]
+    public async Task A_phone_without_its_window_shell_is_still_starting()
+    {
+        Phone.HasWindowShell = false;
+        await Phone.PlugInAsync();
+        Bridge.Start();
+        await UntilAsync(() => Bridge.State.Phone?.Details is { IsStarted: false });
+        Assert.Equal(BridgeStage.Connecting, Bridge.State.Stage); // and not NeedsRestart
+
+        Phone.HasWindowShell = true;
+
+        await UntilAsync(BridgeStage.Ready);
+    }
+
+    [Fact]
+    public async Task A_window_shell_that_never_answers_takes_a_restart()
+    {
+        Phone.HasWindowShell = false;
+        await Phone.PlugInAsync();
+        Bridge.Start();
+
+        await UntilAsync(BridgeStage.NeedsRestart);
+    }
+
+    [Fact]
     public async Task Floating_windows_are_switched_on_with_one_restart()
     {
         Phone.HasFreeformFeature = Phone.DrawsTitleBars = false;
