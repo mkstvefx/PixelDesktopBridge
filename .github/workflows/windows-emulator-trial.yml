@@ -1,0 +1,50 @@
+# Temporary: finds out whether GitHub's Windows runners can run an accelerated Android emulator.
+name: Windows emulator trial
+
+on:
+  push:
+    paths:
+      - .github/workflows/windows-emulator-trial.yml
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - name: Virtualisation support
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors, VirtualizationFirmwareEnabled, VMMonitorModeExtensions, SecondLevelAddressTranslationExtensions | Format-List
+          (Get-CimInstance Win32_ComputerSystem) | Select-Object Model, HypervisorPresent, TotalPhysicalMemory | Format-List
+          Get-WindowsOptionalFeature -Online | Where-Object FeatureName -match 'Hyper|VirtualMachine|Containers' | Select-Object FeatureName, State | Format-Table -AutoSize
+          bcdedit /enum '{current}' | Select-String hypervisor
+          "ANDROID_HOME=$env:ANDROID_HOME"; Get-ChildItem $env:ANDROID_HOME | Select-Object Name
+          Get-PSDrive C, D | Select-Object Name, Free
+      - name: Emulator's own opinion, before and after enabling the hypervisor platform
+        shell: pwsh
+        run: |
+          $sdk = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
+          "y`ny`ny`ny`ny`ny`ny`ny`n" | & $sdk --licenses | Out-Null
+          & $sdk "emulator" "platform-tools" | Out-Null
+          & "$env:ANDROID_HOME\emulator\emulator.exe" -accel-check
+          Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All -NoRestart -ErrorAction Continue | Format-List
+          & "$env:ANDROID_HOME\emulator\emulator.exe" -accel-check
+      - name: Emulator hypervisor driver
+        shell: pwsh
+        run: |
+          $sdk = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
+          & $sdk "extras;google;Android_Emulator_Hypervisor_Driver" | Select-Object -Last 3
+          $dir = "$env:ANDROID_HOME\extras\google\Android_Emulator_Hypervisor_Driver"
+          Get-ChildItem $dir | Select-Object Name
+          Push-Location $dir; cmd /c "silent_install.bat"; "exit $LASTEXITCODE"; Pop-Location
+          sc.exe query aehd
+          & "$env:ANDROID_HOME\emulator\emulator.exe" -accel-check
+          exit 0
