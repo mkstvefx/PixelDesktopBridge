@@ -52,6 +52,9 @@ internal sealed partial class FakePhone
     /// <summary>False makes Android treat a new display as an ordinary one.</summary>
     public bool MakesDesktops { get; set; } = true;
 
+    /// <summary>How many of the next displays Android overlooks.</summary>
+    public int OverlookedDisplays { get; set; }
+
     public int BootCount { get; set; } = 41;
 
     /// <summary>False while Android is still starting.</summary>
@@ -397,7 +400,7 @@ internal sealed partial class FakePhone
             foreach (int id in _desktop is { } desktop ? new[] { desktop, 0 } : [0])
             {
                 // Android creates no desktop while the phone is locked.
-                bool isDesktop = id != 0 && MakesDesktops && !IsLocked;
+                bool isDesktop = id != 0 && MakesDesktops && !IsLocked && Clients.Count > OverlookedDisplays;
                 string mode = isDesktop ? "FREEFORM" : "fullscreen";
                 text.Append(CultureInfo.InvariantCulture, $"   ├─ Display {id} name=\"x\" type=undefined mode=fullscreen\n");
                 text.Append(CultureInfo.InvariantCulture, $"   │     ├─ DefaultTaskDisplayArea type=undefined mode={mode} override-mode={mode}\n");

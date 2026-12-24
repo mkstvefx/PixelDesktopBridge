@@ -338,7 +338,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         {
             if (error is not null)
             {
-                LogFailed(error.Kind, error.Message);
+                LogFailed(error.Kind, string.Join(" ", error.Details.Prepend(error.Message)));
             }
 
             Update(s => s with { Phase = SessionPhase.Ended, Error = error });
@@ -364,10 +364,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         {
             await PrepareAsync(guardian, stop).ConfigureAwait(false);
             await WaitForUnlockAsync(guardian, stop).ConfigureAwait(false);
-            while (await ShowDesktopAsync(guardian, stop).ConfigureAwait(false))
-            {
-                // Again, with other options.
-            }
+            await ShowDesktopsAsync(guardian, stop).ConfigureAwait(false);
         }
         finally
         {
@@ -380,6 +377,28 @@ public sealed partial class DesktopSession : IAsyncDisposable
             guardian.Reported -= OnGuardianReported;
             bool isRestored = await guardian.EndAsync().ConfigureAwait(false);
             LogRestored(isRestored);
+        }
+    }
+
+    /// <summary>One desktop window after the other, until the person closes one.</summary>
+    private async Task ShowDesktopsAsync(Guardian guardian, CancellationToken stop)
+    {
+        bool isSecondTry = false;
+        bool goesOn = true;
+        while (goesOn)
+        {
+            try
+            {
+                // Again with other options, if they have changed.
+                goesOn = await ShowDesktopAsync(guardian, stop).ConfigureAwait(false);
+                isSecondTry = false;
+            }
+            catch (SessionException e) when (e.Error.Kind == SessionFailure.NoDesktop && !isSecondTry)
+            {
+                // Seen once on a very slow phone, right after a restart: Android overlooked the display. A new one may do.
+                isSecondTry = true;
+                LogOverlooked(string.Join("; ", e.Error.Details));
+            }
         }
     }
 
@@ -899,6 +918,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Information, "Android has made display {Display} a desktop (desk {Desk}).")]
     private partial void LogDesktop(int display, int desk);
+
+    [LoggerMessage(LogLevel.Warning, "Android did not turn the display into a desktop. Trying once more with a new display. {Details}")]
+    private partial void LogOverlooked(string details);
 
     [LoggerMessage(LogLevel.Information, "Open apps that are moved back to the desktop: {Count}.")]
     private partial void LogBringingBack(int count);

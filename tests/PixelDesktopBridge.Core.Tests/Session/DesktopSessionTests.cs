@@ -45,8 +45,19 @@ public sealed class DesktopSessionTests : SessionTest
         Assert.Equal(SessionFailure.NoDesktop, session.State.Error?.Kind);
         Assert.Contains("can host apps: False", session.State.Error?.Details[0], StringComparison.Ordinal);
         Assert.DoesNotContain(SessionPhase.Running, phases);
-        Assert.Single(Phone.Clients);
+        Assert.Equal(2, Phone.Clients.Count);
         Assert.Equal("restored on request", Phone.Log.Last());
+    }
+
+    [Fact]
+    public async Task A_display_that_Android_has_overlooked_is_replaced()
+    {
+        Phone.OverlookedDisplays = 1;
+
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+
+        Assert.Equal((2, 0), (Phone.Clients.Count, session.State.Reconnections));
     }
 
     [Fact]
