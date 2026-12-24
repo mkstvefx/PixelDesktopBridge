@@ -199,14 +199,17 @@ try {
         Set-Choice Scale '150 %'
         Assert-Soon 'the desktop matches its window again' { $now = Get-Desktop; $now -and "$($now.Width)x$($now.Height)" -ne '1280x720' } 60
         Assert-Soon 'and everything is larger' { (Get-Desktop).Density -eq 240 } 30
+        # Only an open desktop can change its scale. One that is still opening starts again.
+        Assert-Soon 'the app is on this one as well' { Get-PhoneWindow settings (Get-Desktop).Id } 60
+        Assert-Soon 'with a picture' { Test-Picture } 30; Start-Sleep 10
         $large = Get-Desktop
         Set-Choice Scale Automatic
         Assert-Soon 'the scale follows Windows again' { (Get-Desktop).Density -eq $first.Density } 30
-        Assert-That 'which took no new desktop' ((Get-Desktop).Id -eq $large.Id)
+        $same = Get-Desktop; Assert-That 'which took no new desktop' ($same.Id -eq $large.Id)
         Set-Choice 'Pictures per second' '30 per second'
         [void](Wait-Element ApplySettings); Save-Screen settings
         Invoke-Element ApplySettings
-        Assert-Soon 'another frame rate takes a new desktop, after a click on Apply now' { $now = Get-Desktop; $now -and $now.Id -ne $large.Id } 60
+        Assert-Soon 'another frame rate takes a new desktop, after a click on Apply now' { $now = Get-Desktop; $now -and $now.Id -ne $same.Id } 60
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
     }
 
