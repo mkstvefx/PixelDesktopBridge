@@ -24,14 +24,7 @@ try {
     [void](Get-AppWindow)
     "window after $([Math]::Round(((Get-Date) - $begin).TotalSeconds, 1)) s"
     Wait-Text Situation 'Connect' 30
-    Start-Sleep 2
-    Save-Screen page-dashboard
-    foreach ($page in 'Desktop', 'Settings', 'Diagnostics') {
-        Invoke-Element $page
-        Start-Sleep 2
-        Save-Screen "page-$($page.ToLowerInvariant())"
-    }
-
+    Save-Pages page
     '::group::texts of the last page'; Get-AllText; '::endgroup::'
     Get-Process PixelDesktopBridge, adb | Select-Object Name, Id, @{ n = 'MB'; e = { [int]($_.WorkingSet64 / 1MB) } }, CPU, Path | Format-List
     Get-NetTCPConnection -State Listen | Where-Object OwningProcess -in (Get-Process PixelDesktopBridge, adb).Id | Select-Object LocalAddress, LocalPort, OwningProcess | Format-Table
@@ -61,8 +54,11 @@ try {
     if ($server.HasExited) { throw 'the update has stopped the adb of another program' }
     "updated, the other program's adb $($server.Id) still runs"
     [void](Start-Process "$other\adb.exe" 'kill-server' -PassThru -WindowStyle Hidden).WaitForExit(20000)
+    Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme 0
     $app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
     Wait-Text Situation 'Connect' 30
+    Set-AppSize 300 200 # It has a smallest size.
+    Save-Pages dark
     Invoke-Element Settings
     Start-Sleep 1
     if (-not (Test-Switch 'Start in fullscreen')) { throw 'the update has lost the settings' }

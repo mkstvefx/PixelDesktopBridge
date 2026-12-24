@@ -48,6 +48,20 @@ function Wait-Element([string]$Id, [switch]$Name, [int]$Seconds = 15) {
     throw "'$Id' did not appear within $Seconds s"
 }
 
+function Set-AppSize([int]$Width, [int]$Height) {
+    (Get-AppWindow).GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize($Width, $Height)
+    $size = (Get-AppWindow).Current.BoundingRectangle; "window: $($size.Width)x$($size.Height)"
+}
+
+# Opens one page after the other and takes a picture of each.
+function Save-Pages([string]$Name) {
+    foreach ($page in 'Dashboard', 'Desktop', 'Settings', 'Diagnostics') {
+        Invoke-Element $page
+        Start-Sleep 2
+        Save-Screen "$Name-$($page.ToLowerInvariant())"
+    }
+}
+
 # Text of an element, or nothing if it is not there.
 function Get-Text([string]$Id) { (Find-Element $Id).Current.Name }
 
