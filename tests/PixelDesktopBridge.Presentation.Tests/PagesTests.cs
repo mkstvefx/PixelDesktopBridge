@@ -40,6 +40,17 @@ public sealed class PagesTests : AppTest
     }
 
     [Fact]
+    public async Task A_computer_without_sound_output_is_mentioned()
+    {
+        await Ui;
+        Phone.ComputerPlaysSound = false;
+
+        await OpenDesktopAsync();
+
+        await UntilAsync(() => App.Desktop is { IsSoundOnPhoneOnly: true, IsRunning: true });
+    }
+
+    [Fact]
     public async Task A_resolution_that_is_chosen_for_the_open_desktop_is_used_at_once()
     {
         await Ui;

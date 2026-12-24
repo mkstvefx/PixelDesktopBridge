@@ -30,6 +30,12 @@
             <Button AutomationProperties.AutomationId="Unlock" Command="{x:Bind Desktop.UnlockCommand}" Content="Unlock from here" />
           </InfoBar.ActionButton>
         </InfoBar>
+        <InfoBar
+            Margin="0,20,0,0"
+            IsClosable="False"
+            IsOpen="{x:Bind Desktop.IsSoundOnPhoneOnly, Mode=OneWay}"
+            Message="Windows has no working sound output, so the phone plays the sound itself. Open the desktop again once Windows has one."
+            Severity="Informational" />
       </StackPanel>
 
       <TextBlock Style="{StaticResource SectionTitle}" Text="Window" />

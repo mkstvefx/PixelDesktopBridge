@@ -24,7 +24,17 @@ public enum ClientEnd
 /// <param name="End">What happened.</param>
 /// <param name="ExitCode">Exit code of the process.</param>
 /// <param name="Errors">The last errors the client has reported, oldest first.</param>
-public sealed record ClientExit(ClientEnd End, int ExitCode, IReadOnlyList<string> Errors);
+public sealed record ClientExit(ClientEnd End, int ExitCode, IReadOnlyList<string> Errors)
+{
+    /// <summary>
+    /// True if Windows could not play sound, for example because it has no output for it. scrcpy then ends, although the picture is fine.
+    /// </summary>
+    public bool FailedToPlaySound => End == ClientEnd.Failed && Errors.Any(e =>
+        e.StartsWith("Could not open audio device", StringComparison.Ordinal)
+        || e.StartsWith("Could not resume audio device", StringComparison.Ordinal)
+        || e.StartsWith("Could not set audio output buffer", StringComparison.Ordinal)
+        || e.StartsWith("Could not initialize SDL audio", StringComparison.Ordinal));
+}
 
 /// <summary>One running scrcpy window.</summary>
 internal sealed partial class ClientProcess : IAsyncDisposable

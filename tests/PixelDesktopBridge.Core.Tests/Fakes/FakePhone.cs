@@ -81,6 +81,9 @@ internal sealed partial class FakePhone
     /// <summary>What a new scrcpy does instead of showing a desktop.</summary>
     public Func<FakeClient, Task>? ClientScript { get; set; }
 
+    /// <summary>False for a computer without a sound output, on which scrcpy ends unless it is told not to play sound.</summary>
+    public bool ComputerPlaysSound { get; set; } = true;
+
     /// <summary>The desk is always this number above the display's.</summary>
     public static int DeskOf(int display) => display + 100;
 
@@ -199,6 +202,13 @@ internal sealed partial class FakePhone
         await client.PrintAsync("INFO: Video decoding: d3d11va");
         await client.PrintAsync($"INFO: Texture: {_desktopSize}");
         await client.PrintAsync("INFO: 60 fps");
+        if (!ComputerPlaysSound && !client.Arguments.Contains("--no-audio"))
+        {
+            await client.PrintErrorAsync("ERROR: Could not open audio device: No default audio device available");
+            await client.PrintErrorAsync("ERROR: Demuxer error");
+            await client.ExitAsync(1);
+        }
+
         await client.Gone;
         RemoveDesktop();
         Log.Enqueue("client gone");

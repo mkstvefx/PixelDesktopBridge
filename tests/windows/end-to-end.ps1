@@ -155,7 +155,9 @@ try {
     Assert-Soon 'the desktop has 1280 x 720 pixels' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1280x720' } 60
     Assert-Soon 'the app that was open is on it' { Get-PhoneWindow settings (Get-Desktop).Id } 30
     Invoke-Element Desktop; Start-Sleep 3; [void](Show-Desktop); Save-Screen resolution
-    '::group::page Desktop'; Get-AllText; '::endgroup::'
+    $page = Get-AllText; '::group::page Desktop'; $page; '::endgroup::'
+    # scrcpy ends on a computer that cannot play sound, like this one. The application has to cope with that and to say so.
+    Assert-That 'the page says that Windows has no sound output' ("$page" -match 'no working sound output')
     Invoke-Element Settings; Start-Sleep 1
     Set-Choice Resolution 'Match the window (sharpest)'
     Set-Choice Scale '150 %'

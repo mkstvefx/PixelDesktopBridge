@@ -126,9 +126,16 @@ function Save-ToFile([string]$Path, [int]$Seconds = 20) {
         if ((Get-Date) -gt $end) { throw 'the dialog for saving a file did not open' }
     } until ($dialog)
     function Find-InDialog([string]$Id, $Type) {
-        $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.AndCondition]::new(
-            [System.Windows.Automation.PropertyCondition]::new($Automation::AutomationIdProperty, $Id),
-            [System.Windows.Automation.PropertyCondition]::new($Automation::ControlTypeProperty, $Type)))
+        do {
+            $found = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.AndCondition]::new(
+                [System.Windows.Automation.PropertyCondition]::new($Automation::AutomationIdProperty, $Id),
+                [System.Windows.Automation.PropertyCondition]::new($Automation::ControlTypeProperty, $Type)))
+            if ($found) { return $found }
+            Start-Sleep -Milliseconds 300
+        } while ((Get-Date) -lt $end)
+        $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+            ForEach-Object { "  $($_.Current.ControlType.ProgrammaticName) '$($_.Current.AutomationId)' '$($_.Current.Name)'" } | Out-Host
+        throw "the dialog for saving a file has no element $Id"
     }
     (Find-InDialog 1001 ([System.Windows.Automation.ControlType]::Edit)).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
     (Find-InDialog 1 ([System.Windows.Automation.ControlType]::Button)).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()

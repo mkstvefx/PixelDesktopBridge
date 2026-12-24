@@ -78,6 +78,19 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
     }
 
     [Fact]
+    public async Task Without_a_sound_output_the_desktop_opens_all_the_same()
+    {
+        Phone.ComputerPlaysSound = false;
+
+        DesktopSession session = await StartAsync();
+
+        SessionState state = await UntilAsync(session, s => s is { Phase: SessionPhase.Running, IsSoundOnPhoneOnly: true });
+        Assert.Equal(0, state.Reconnections);
+        Assert.Equal(2, Phone.Clients.Count);
+        Assert.Single(Phone.Log, l => l == "guardian started");
+    }
+
+    [Fact]
     public async Task Survives_a_crash_of_the_client()
     {
         DesktopSession session = await StartAsync();

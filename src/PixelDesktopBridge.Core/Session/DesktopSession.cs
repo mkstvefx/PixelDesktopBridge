@@ -494,6 +494,11 @@ public sealed partial class DesktopSession : IAsyncDisposable
             _optionsChanged = NewSignal();
             optionsChanged = _optionsChanged.Task;
             options = _options.Client with { Fullscreen = _isFullscreen };
+            if (_state.IsSoundOnPhoneOnly)
+            {
+                options = options with { Audio = AudioTarget.Phone };
+            }
+
             options = options with { Placement = _placement is null ? null : Fit(_placement, options) };
         }
 
@@ -546,6 +551,10 @@ public sealed partial class DesktopSession : IAsyncDisposable
                     return false;
                 case ClientEnd.Disconnected:
                     throw new AdbException(AdbFailure.DeviceGone, "The phone was disconnected.");
+                case ClientEnd.Failed when exit.FailedToPlaySound && options.Audio != AudioTarget.Phone:
+                    LogNoSound();
+                    Update(s => s with { IsSoundOnPhoneOnly = true });
+                    return true;
                 default:
                     throw new SessionException(SessionFailure.Client, "The desktop window closed because of an error.", exit.Errors);
             }
@@ -908,6 +917,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Warning, "The phone's state could not be read: {Reason}")]
     private partial void LogNoStatus(string reason);
+
+    [LoggerMessage(LogLevel.Warning, "Windows cannot play sound. The desktop opens again without it, and the phone plays the sound.")]
+    private partial void LogNoSound();
 
     [LoggerMessage(LogLevel.Warning, "The phone's screen did not follow the request (on: {On}).")]
     private partial void LogPanelRefused(bool on);

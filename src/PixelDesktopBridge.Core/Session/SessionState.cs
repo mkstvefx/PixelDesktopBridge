@@ -63,6 +63,9 @@ public sealed record SessionState
     /// <summary>True if the phone has confirmed that its own screen is off.</summary>
     public bool IsPanelOff { get; init; }
 
+    /// <summary>True if this computer could not play the sound, so that it stays on the phone.</summary>
+    public bool IsSoundOnPhoneOnly { get; init; }
+
     public bool IsPhoneLocked { get; init; }
 
     public bool IsPhoneAsleep { get; init; }

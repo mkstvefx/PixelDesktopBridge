@@ -43,6 +43,10 @@ public sealed partial class DesktopViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(WakeCommand))]
     public partial bool IsPhoneAsleep { get; private set; }
 
+    /// <summary>Whether this computer cannot play the sound, for example because it has no output for it.</summary>
+    [ObservableProperty]
+    public partial bool IsSoundOnPhoneOnly { get; private set; }
+
     /// <summary>Technical data of the picture.</summary>
     [ObservableProperty]
     public partial IReadOnlyList<Fact> Facts { get; private set; } = [];
@@ -56,6 +60,7 @@ public sealed partial class DesktopViewModel : ObservableObject
         IsPhoneScreenOff = session?.IsPanelOff ?? false;
         IsPhoneLocked = session?.IsPhoneLocked ?? false;
         IsPhoneAsleep = session?.IsPhoneAsleep ?? false;
+        IsSoundOnPhoneOnly = session?.IsSoundOnPhoneOnly ?? false;
         List<Fact> facts = session is null || !IsRunning
             ? []
             :
