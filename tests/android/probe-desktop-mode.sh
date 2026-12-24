@@ -302,6 +302,25 @@ edit() {
     stop_scrcpy
 }
 
+pair() {
+    title "pair: two apps opened one right after the other, as the hardware test does"
+    # shellcheck disable=SC2086
+    start_scrcpy pair $DESKTOP
+    local way pause root="-a android.intent.action.VIEW -t vnd.android.document/root -d content://com.android.providers.downloads.documents/root/downloads"
+    for way in "VIEW_DOWNLOADS 0" "root 0" "root 8"; do
+        pause=${way#* }; title "Settings, $pause s later Files by way of ${way% *}"
+        clear_log; launch "$VD_ID" -a android.settings.SETTINGS; sleep "$pause"
+        # shellcheck disable=SC2086
+        if [ "${way% *}" = root ]; then launch "$VD_ID" $root; else launch "$VD_ID" -a "android.intent.action.${way% *}"; fi
+        sleep 12; windows; shot "pair-${way% *}-$pause"
+        echo "windows with a surface:"; sh_ dumpsys window windows | awk '/Window #/{w=$0} /mHasSurface=true/{print w}' | grep -E 'documentsui|settings' | cut -c1-160
+        echo "activities:"; sh_ dumpsys activity activities | grep -E '^ +\* Hist|mVisibleRequested|state=' | grep -A2 -E 'documentsui|settings/' | cut -c1-200
+        timeout 60 "$ADB" logcat -d 2>/dev/null | grep -E 'documentsui|DesktopTasksController|START u0|Displayed|finishing' | cut -c1-260 | head -40
+        sh_ am force-stop com.google.android.documentsui; sh_ am force-stop com.android.settings; sleep 3
+    done
+    stop_scrcpy
+}
+
 flex() {
     title "flex: the desktop follows the size of the client window"
     start_scrcpy flex --new-display=1600x900/$DPI --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake --flex-display
@@ -446,7 +465,7 @@ overlay() {
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|flex|keep|panel|killed|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|pair|flex|keep|panel|killed|lock|overlay) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

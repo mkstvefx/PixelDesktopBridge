@@ -43,7 +43,7 @@ jobs:
       matrix:
         # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
         api: ["37.0", "37.2"]
-        scenario: [device, flags, desktop, input, edit, flex, keep, panel, power, killed, lock, overlay]
+        scenario: [device, flags, desktop, input, edit, pair, flex, keep, panel, power, killed, lock, overlay]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
