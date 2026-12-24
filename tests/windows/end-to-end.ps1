@@ -60,6 +60,26 @@ function Complete-HardwareTest([int]$Minutes = 12) {
     throw 'the hardware test did not come to an end'
 }
 
+# Waits until something is so, and reports it either way.
+function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15) {
+    $begin = Get-Date
+    do { $result = & $Condition; if ($result) { break }; Start-Sleep -Milliseconds 400 } while (((Get-Date) - $begin).TotalSeconds -lt $Seconds)
+    Assert-That "$What ($([int]((Get-Date) - $begin).TotalSeconds) s)" $result
+}
+
+# Opens the desktop with the large button and waits for it.
+function Open-Desktop {
+    Invoke-Element Dashboard
+    Wait-Text Situation 'is ready$' 60
+    Invoke-Element MainAction
+    Wait-Text Situation 'The desktop is open' 120
+}
+
+function Test-Fullscreen {
+    $left, $top, $width, $height = [Input32]::ClientArea((Show-Desktop))
+    "$left,$top ${width}x$height" -eq '0,0 1920x1080'
+}
+
 # Opens a form with text fields on the desktop and types into it.
 function Write-ToPhone([string]$Word) {
     foreach ($permission in 'READ_CONTACTS', 'WRITE_CONTACTS', 'GET_ACCOUNTS', 'READ_PHONE_STATE', 'READ_PHONE_NUMBERS', 'CALL_PHONE', 'POST_NOTIFICATIONS') {
@@ -109,6 +129,77 @@ try {
     Wait-Text Situation 'is ready$' 60
     Assert-That 'the phone''s screen is on again' ((Get-PanelPower) -eq 'On')
     Assert-That 'the desktop is gone' (-not (Get-Desktop))
+
+    Write-Title 'shortcuts, pressed while the desktop has the keyboard'
+    Open-Desktop
+    [void](Invoke-Phone "am start --display $((Get-Desktop).Id) -a android.settings.SETTINGS")
+    $first = Get-Desktop; "desktop: $($first.Width)x$($first.Height), $($first.Density) dpi"
+    [void](Show-Desktop); Send-Keys Ctrl+Shift+F9
+    Assert-Soon 'Ctrl+Shift+F9 switches the phone''s screen off' { (Get-PanelPower) -eq 'Off' }
+    Send-Keys Ctrl+Shift+F9
+    Assert-Soon 'and on again' { (Get-PanelPower) -eq 'On' }
+    [void](Show-Desktop); Send-Keys Ctrl+Shift+F11
+    Assert-Soon 'Ctrl+Shift+F11 makes the desktop fill the screen' { Test-Fullscreen }
+    Assert-Soon 'and Android follows the new size' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1920x1080' }
+    Start-Sleep 2; Save-Screen fullscreen
+    Send-Keys Ctrl+Shift+F11
+    Assert-Soon 'and back' { -not (Test-Fullscreen) }
+    [void](Show-Desktop); Send-Keys Ctrl+Shift+F10
+    Assert-Soon 'Ctrl+Shift+F10 shows the application' { [Input32]::GetForegroundWindow() -eq (Get-AppWindow).Current.NativeWindowHandle }
+
+    Write-Title 'another resolution for the open desktop'
+    Invoke-Element Settings; Start-Sleep 1
+    Set-Choice Resolution '1280 × 720'
+    [void](Wait-Element ApplySettings); Save-Screen settings
+    Invoke-Element ApplySettings
+    Assert-Soon 'the desktop has 1280 x 720 pixels' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1280x720' } 60
+    Assert-Soon 'the app that was open is on it' { Get-PhoneWindow settings (Get-Desktop).Id } 30
+    Invoke-Element Desktop; Start-Sleep 3; [void](Show-Desktop); Save-Screen resolution
+    '::group::page Desktop'; Get-AllText; '::endgroup::'
+    Invoke-Element Settings; Start-Sleep 1
+    Set-Choice Resolution 'Match the window (sharpest)'
+    Set-Choice Scale '150 %'
+    Invoke-Element ApplySettings
+    Assert-Soon 'the desktop matches its window again' { $now = Get-Desktop; $now -and "$($now.Width)x$($now.Height)" -ne '1280x720' } 60
+    Assert-Soon 'and everything is larger' { (Get-Desktop).Density -eq 240 } 30
+    $large = Get-Desktop
+    Set-Choice Scale Automatic
+    Invoke-Element ApplySettings
+    Assert-Soon 'the scale follows Windows again' { (Get-Desktop).Density -eq $first.Density } 30
+    Assert-That 'which took no new desktop' ((Get-Desktop).Id -eq $large.Id)
+    [void](Show-Desktop); Send-Keys Ctrl+Shift+F12
+    Invoke-Element Dashboard
+    Wait-Text Situation 'is ready$' 60
+    Assert-That 'Ctrl+Shift+F12 has closed the desktop' (-not (Get-Desktop))
+
+    Write-Title 'a locked phone'
+    [void](Invoke-Phone 'locksettings set-pin 2468'); [void](Invoke-Phone 'input keyevent 223'); Start-Sleep 3
+    Invoke-Element MainAction
+    Wait-Text Situation '^Unlock ' 60
+    Save-Screen locked
+    Invoke-Element MainAction
+    $lockScreen = Wait-Phone 'showing the lock screen' { Get-Process scrcpy -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'Phone screen' } 60
+    Start-Sleep 5; Send-Keys Alt; [void][Input32]::SetForegroundWindow($lockScreen.MainWindowHandle); Start-Sleep 1; Save-Screen lock-screen
+    $left, $top, $width, $height = [Input32]::ClientArea($lockScreen.MainWindowHandle)
+    Send-Drag ($left + $width / 2) ($top + $height * 0.8) ($left + $width / 2) ($top + $height * 0.2) 10
+    Start-Sleep 3; Save-Screen pin
+    Send-Text '2468'; Send-Keys Enter
+    Wait-Text Situation 'The desktop is open' 90
+    Assert-Soon 'the window with the lock screen has closed by itself' { -not (Get-Process scrcpy | Where-Object MainWindowTitle -eq 'Phone screen') }
+    [void](Invoke-Phone 'locksettings clear --old 2468')
+
+    Write-Title 'closing the application while the desktop is open and the phone''s screen is off'
+    [void](Show-Desktop); Send-Keys Ctrl+Shift+F9
+    Assert-Soon 'the phone''s screen is off' { (Get-PanelPower) -eq 'Off' }
+    [void]$app.CloseMainWindow()
+    [void](Wait-Element 'Close both' -Name); Save-Screen closing
+    Invoke-Element 'Close both' -Name
+    Assert-That 'the application has closed' $app.WaitForExit(30000)
+    "exit code $($app.ExitCode)"
+    Assert-That 'the phone''s screen is on' ((Get-PanelPower) -eq 'On')
+    Assert-That 'the desktop is gone' (-not (Get-Desktop))
+    Assert-That 'nothing of the session is left on the phone' (-not (Invoke-Phone 'ls /data/local/tmp' | Where-Object { $_ -match 'pixeldesktopbridge|scrcpy' }))
+    Assert-That 'no scrcpy is left on this computer' (-not (Get-Process scrcpy -ErrorAction SilentlyContinue))
 }
 catch {
     Save-Screen failure

@@ -69,12 +69,14 @@ function Invoke-Element([string]$Id, [switch]$Name) {
     else { throw "'$Id' can be neither pressed nor selected" }
 }
 
-# Finds a control of a certain type by its name. Null if it is not there.
-function Find-Control([string]$Title, [System.Windows.Automation.ControlType]$Type, $Within = (Get-AppWindow)) {
-    $Within.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.AndCondition]::new(
-        [System.Windows.Automation.PropertyCondition]::new($Automation::ProcessIdProperty, (Get-AppWindow).Current.ProcessId),
-        [System.Windows.Automation.PropertyCondition]::new($Automation::ControlTypeProperty, $Type))) |
-        Where-Object { $_.Current.Name.Trim() -eq $Title } | Select-Object -First 1
+# Finds a control of a certain type by its name, in the window or in a list that has opened over it. Null if it is not there.
+function Find-Control([string]$Title, [System.Windows.Automation.ControlType]$Type) {
+    $isOurs = [System.Windows.Automation.PropertyCondition]::new($Automation::ProcessIdProperty, (Get-AppWindow).Current.ProcessId)
+    $isOfType = [System.Windows.Automation.PropertyCondition]::new($Automation::ControlTypeProperty, $Type)
+    foreach ($window in $Automation::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $isOurs)) {
+        $found = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $isOfType) | Where-Object { $_.Current.Name.Trim() -eq $Title } | Select-Object -First 1
+        if ($found) { return $found }
+    }
 }
 
 # Turns one of the switches on the settings page on or off.
@@ -93,8 +95,7 @@ function Set-Choice([string]$Title, [string]$Entry) {
     $list.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     foreach ($attempt in 1..20) {
         Start-Sleep -Milliseconds 200
-        # The open list is a window of its own.
-        $item = Find-Control $Entry ([System.Windows.Automation.ControlType]::ListItem) $Automation::RootElement
+        $item = Find-Control $Entry ([System.Windows.Automation.ControlType]::ListItem)
         if ($item) { $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); return }
     }
     throw "'$Title' does not offer '$Entry'"
