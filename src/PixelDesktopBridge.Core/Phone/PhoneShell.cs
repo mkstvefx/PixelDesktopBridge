@@ -81,7 +81,8 @@ public sealed class PhoneShell(AdbClient adb)
     }
 
     /// <summary>
-    /// How many elements on the phone's displays contain a word. Only the number leaves the phone, not what is on the displays.
+    /// How many elements on the phone's displays contain a word, in capitals or not. Only the number leaves the phone, not what is on
+    /// the displays.
     /// </summary>
     /// <param name="serial">The phone.</param>
     /// <param name="word">Lower case letters, digits and hyphens.</param>
@@ -96,7 +97,7 @@ public sealed class PhoneShell(AdbClient adb)
         const string File = "/data/local/tmp/pixeldesktopbridge-ui.xml";
         ShellResult result = await adb.ShellAsync(
             serial,
-            $"uiautomator dump --windows {File} > /dev/null 2>&1; grep -o 'text=\"[^\"]*{word}' {File} | wc -l; rm -f {File}",
+            $"uiautomator dump --windows {File} > /dev/null 2>&1; grep -oi 'text=\"[^\"]*{word}' {File} | wc -l; rm -f {File}",
             TimeSpan.FromSeconds(30),
             cancellationToken).ConfigureAwait(false);
         return int.TryParse(result.Output.Trim(), CultureInfo.InvariantCulture, out int count) ? count : 0;

@@ -7,7 +7,11 @@ using PixelDesktopBridge.Core.Hosting;
 namespace PixelDesktopBridge.Presentation;
 
 /// <summary>One promise and whether it was kept.</summary>
-public sealed record TestLine(string Id, string Title, string Outcome, Tone Tone);
+public sealed record TestLine(string Id, string Title, string Outcome, Tone Tone)
+{
+    /// <summary>For programs that read the window.</summary>
+    public string Name => "Result " + Id;
+}
 
 /// <summary>Leads through the hardware test: shows what to do, takes the answers and collects the results.</summary>
 public sealed partial class HardwareTestViewModel : ObservableObject, IAcceptanceGuide
@@ -52,8 +56,13 @@ public sealed partial class HardwareTestViewModel : ObservableObject, IAcceptanc
     public partial bool IsWorking { get; private set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(CancelCommand), nameof(SaveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(CancelCommand))]
     public partial bool IsRunning { get; private set; }
+
+    /// <summary>There is a result, even if the test was cancelled.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    public partial bool IsComplete { get; private set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
@@ -61,14 +70,11 @@ public sealed partial class HardwareTestViewModel : ObservableObject, IAcceptanc
 
     /// <summary>Empty before the first test.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     public partial IReadOnlyList<TestLine> Results { get; private set; } = [];
 
     internal AcceptanceTimings Timings { get; set; } = new();
 
     private bool CanStart => HasPhone && !IsRunning;
-
-    private bool CanSave => Results.Count > 0 && !IsRunning;
 
     /// <summary>Called on any thread.</summary>
     Task<bool> IAcceptanceGuide.AskAsync(AcceptanceQuestion question, CancellationToken cancellationToken)
@@ -79,7 +85,7 @@ public sealed partial class HardwareTestViewModel : ObservableObject, IAcceptanc
         {
             _answer = answer;
             (Title, Text, Yes, No) = question;
-            (IsAsking, IsWorking) = (true, false);
+            (IsWorking, IsAsking) = (false, true);
             _platform.ShowWindow();
         });
         return answer.Task;
@@ -116,7 +122,7 @@ public sealed partial class HardwareTestViewModel : ObservableObject, IAcceptanc
     [RelayCommand(CanExecute = nameof(IsRunning))]
     private void Cancel() => _cancellation?.Cancel();
 
-    [RelayCommand(CanExecute = nameof(CanSave))]
+    [RelayCommand(CanExecute = nameof(IsComplete))]
     private Task SaveAsync() => _app.TryAsync(async () =>
     {
         string name = string.Create(CultureInfo.InvariantCulture, $"PixelDesktopBridge-hardware-test-{DateTime.Now:yyyy-MM-dd-HHmm}.txt");
@@ -140,25 +146,25 @@ public sealed partial class HardwareTestViewModel : ObservableObject, IAcceptanc
         _cancellation = cancellation;
         _test = new AcceptanceTest(_engine.Bridge, _engine.Shell, this) { Timings = Timings };
         _test.Changed += () => _platform.Post(ShowResults);
-        (IsRunning, IsWorking) = (true, true);
+        (IsRunning, IsWorking, IsComplete) = (true, true, false);
         ShowResults();
-        bool isComplete = false;
+        bool isCancelled = false;
         try
         {
             // Not on this thread: the test must go on while the window is busy.
             await Task.Run(() => _test.RunAsync(cancellation.Token), CancellationToken.None);
-            isComplete = true;
         }
         catch (OperationCanceledException)
         {
             // By the person. What was found out until then is still shown.
+            isCancelled = true;
         }
 
         _cancellation = null;
+        (IsRunning, IsWorking, IsAsking, IsComplete) = (false, false, false, true);
         ShowResults();
-        (IsRunning, IsWorking, IsAsking) = (false, false, false);
         int passed = _test.Results.Count(r => r.Outcome == AcceptanceOutcome.Passed);
-        Title = isComplete ? "The test is complete" : "The test was cancelled";
+        Title = isCancelled ? "The test was stopped" : "The test is complete";
         Text = string.Create(CultureInfo.CurrentCulture, $"{passed} of {_test.Results.Count} passed. The report contains every measurement and answer.");
     }
 

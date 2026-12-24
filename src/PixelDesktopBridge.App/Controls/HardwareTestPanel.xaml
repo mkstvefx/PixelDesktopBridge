@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="PixelDesktopBridge.App.Controls.HardwareTestPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:PixelDesktopBridge.App"
+    xmlns:controls="using:PixelDesktopBridge.App.Controls"
+    xmlns:presentation="using:PixelDesktopBridge.Presentation"
+    IsTabStop="False">
+  <StackPanel>
+    <TextBlock Style="{StaticResource SectionTitle}" Text="Hardware test" />
+    <TextBlock
+        Style="{StaticResource SecondaryText}"
+        Text="Goes through everything PixelDesktopBridge promises, with your phone and your eyes. It takes about five minutes, and you pull the USB cable once. The result can be saved as a report." />
+
+    <StackPanel Margin="0,16,0,0" Spacing="4" Visibility="{x:Bind app:Show.IfThere(Test.Title), Mode=OneWay}">
+      <TextBlock
+          AutomationProperties.AutomationId="TestTitle"
+          AutomationProperties.LiveSetting="Assertive"
+          Style="{StaticResource SubtitleTextBlockStyle}"
+          Text="{x:Bind Test.Title, Mode=OneWay}" />
+      <TextBlock
+          AutomationProperties.AutomationId="TestText"
+          AutomationProperties.LiveSetting="Polite"
+          Style="{StaticResource BodyTextBlockStyle}"
+          Text="{x:Bind Test.Text, Mode=OneWay}" />
+    </StackPanel>
+
+    <StackPanel Margin="0,14,0,0" Orientation="Horizontal" Spacing="8">
+      <Button
+          AutomationProperties.AutomationId="TestStart"
+          Command="{x:Bind Test.StartCommand}"
+          Content="Start the test"
+          Visibility="{x:Bind app:Show.Unless(Test.IsRunning), Mode=OneWay}" />
+      <Button
+          MinWidth="100"
+          AutomationProperties.AutomationId="TestYes"
+          Command="{x:Bind Test.AnswerYesCommand}"
+          Content="{x:Bind Test.Yes, Mode=OneWay}"
+          Style="{ThemeResource AccentButtonStyle}"
+          Visibility="{x:Bind Test.IsAsking, Mode=OneWay}" />
+      <Button
+          MinWidth="100"
+          AutomationProperties.AutomationId="TestNo"
+          Command="{x:Bind Test.AnswerNoCommand}"
+          Content="{x:Bind Test.No, Mode=OneWay}"
+          Visibility="{x:Bind Test.IsAsking, Mode=OneWay}" />
+      <Button
+          AutomationProperties.AutomationId="TestCancel"
+          Command="{x:Bind Test.CancelCommand}"
+          Content="Stop the test"
+          Visibility="{x:Bind Test.IsRunning, Mode=OneWay}" />
+      <Button
+          AutomationProperties.AutomationId="TestSave"
+          Command="{x:Bind Test.SaveCommand}"
+          Content="Save the result"
+          Visibility="{x:Bind Test.IsComplete, Mode=OneWay}" />
+      <ProgressRing
+          Width="20"
+          Height="20"
+          Margin="8,0,0,0"
+          IsActive="{x:Bind Test.IsWorking, Mode=OneWay}"
+          Visibility="{x:Bind Test.IsWorking, Mode=OneWay}" />
+    </StackPanel>
+
+    <ItemsControl Margin="0,12,0,0" IsTabStop="False" ItemsSource="{x:Bind Test.Results, Mode=OneWay}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="presentation:TestLine">
+          <Grid Style="{StaticResource Row}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="16" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="100" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind Id}" />
+            <TextBlock Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" Text="{x:Bind Title}" />
+            <Grid Grid.Column="2" ColumnSpacing="10">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <controls:ToneMark Margin="0,7,0,0" VerticalAlignment="Top" Tone="{x:Bind Tone}" />
+              <TextBlock
+                  Grid.Column="1"
+                  AutomationProperties.AutomationId="{x:Bind Name}"
+                  Style="{StaticResource BodyTextBlockStyle}"
+                  Text="{x:Bind Outcome}" />
+            </Grid>
+          </Grid>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

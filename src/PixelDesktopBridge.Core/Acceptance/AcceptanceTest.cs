@@ -100,8 +100,9 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
         {
             outcome = await step(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is AdbException or TestStoppedException)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
+            // Whatever it is belongs in the report, and the other steps can still find something out.
             Measured(e.Message);
             outcome = AcceptanceOutcome.Failed;
         }
@@ -127,6 +128,12 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
 
         string speed = device.NegotiatedSpeedMbps is { } mbps ? Invariant($", {mbps} Mbit/s") : "";
         Measured(Invariant($"{details.Model} ({details.DeviceCode}), Android {details.AndroidRelease}, API {details.FullApiLevel}, connection: {device.Connection}{speed}, debugging authorized"));
+        if (details.IsEmulator)
+        {
+            Measured("This is an emulator and not a phone.");
+            return Task.FromResult(AcceptanceOutcome.Open);
+        }
+
         if (device.Connection != AdbConnectionType.Usb || details.ApiLevel < Compatibility.MinimumApiLevel)
         {
             return Task.FromResult(AcceptanceOutcome.Failed);

@@ -42,6 +42,8 @@
             Visibility="{x:Bind Diagnostics.CanUndoPreparation, Mode=OneWay}" />
       </StackPanel>
 
+      <controls:HardwareTestPanel Test="{x:Bind Diagnostics.HardwareTest}" />
+
       <TextBlock Style="{StaticResource SectionTitle}" Text="Connection" />
       <controls:FactList Facts="{x:Bind Diagnostics.Facts, Mode=OneWay}" />
 

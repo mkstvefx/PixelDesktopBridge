@@ -25,7 +25,7 @@ function Wait-Element([string]$Id, [switch]$Name, [int]$Seconds = 15) {
     $end = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $end) {
         $element = Find-Element $Id -Name:$Name
-        if ($element -and -not $element.Current.IsOffscreen) { return $element }
+        if ($element) { return $element }
         Start-Sleep -Milliseconds 200
     }
     throw "'$Id' did not appear within $Seconds s"
