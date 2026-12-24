@@ -9,13 +9,16 @@ IMAGE=${1:?system image package}
 GPU=${GPU:-swiftshader_indirect}
 LIMIT=${LIMIT:-480}
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+# avdmanager follows XDG_CONFIG_HOME where it is set, the emulator does not. Name the place explicitly.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 
 echo "::group::Install $IMAGE"
-(yes || true) | sdkmanager --licenses > /dev/null 2>&1 || true
+(yes 2> /dev/null || true) | sdkmanager --licenses > /dev/null 2>&1 || true
 sdkmanager "emulator" "platform-tools" "$IMAGE" > /dev/null
 echo no | avdmanager create avd --force -n pdb -k "$IMAGE" > /dev/null
 # A modest panel keeps the software renderer fast. Nothing measured here depends on the panel's size.
-cat >> "$HOME/.android/avd/pdb.avd/config.ini" <<INI
+cat >> "$ANDROID_AVD_HOME/pdb.avd/config.ini" <<INI
 hw.lcd.width=720
 hw.lcd.height=1600
 hw.lcd.density=280
