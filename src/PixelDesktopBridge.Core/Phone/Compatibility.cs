@@ -25,6 +25,9 @@ public static class Compatibility
     /// <summary>The phone this application is made for.</summary>
     public const string PrimaryDevice = "komodo";
 
+    /// <summary>The check that a failed one of can be put right by preparing the phone.</summary>
+    public const string WindowsCheck = "windows";
+
     /// <summary>USB 2.0 carries 480 Mbit/s, many times the video stream. Slower links are USB 1.</summary>
     private const int MinimumUsbSpeed = 480;
 
@@ -94,7 +97,7 @@ public static class Compatibility
 
     private static CompatibilityCheck CheckWindows(PhoneDetails details)
     {
-        const string Id = "windows";
+        const string Id = WindowsCheck;
         const string Title = "Floating windows";
         return details.Preparation switch
         {

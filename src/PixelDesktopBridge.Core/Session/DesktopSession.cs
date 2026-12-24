@@ -97,6 +97,18 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
     }
 
+    public bool IsFullscreen
+    {
+        get
+        {
+            ObserveWindow();
+            lock (_lock)
+            {
+                return _isFullscreen;
+            }
+        }
+    }
+
     public static DesktopSession Start(SessionServices services, AdbDevice device, SessionOptions options)
     {
         if (device.Connection == AdbConnectionType.Network)

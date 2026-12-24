@@ -1,6 +1,5 @@
 using PixelDesktopBridge.Core.Adb;
 using PixelDesktopBridge.Core.Client;
-using PixelDesktopBridge.Core.Phone;
 using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Tests.Fakes;
 using Xunit;
@@ -10,42 +9,23 @@ namespace PixelDesktopBridge.Core.Tests.Session;
 /// <summary>A session with a fake phone and a real process in the place of scrcpy.</summary>
 public abstract class SessionTest : IAsyncLifetime
 {
-    private readonly FakeAdbServer _server = new();
-    private readonly AdbClient _adb;
-    private readonly AdbServer _adbServer;
-    private readonly DeviceMonitor _monitor;
+    private readonly FakeEngine _engine = new();
     private DesktopSession? _session;
-
-    protected SessionTest()
-    {
-        Phone = new FakePhone(_server);
-        _adb = new AdbClient(_server.Port);
-        _adbServer = new AdbServer(_adb, "adb-is-not-needed", new LoggerFor<AdbServer>(Log));
-        _monitor = new DeviceMonitor(_adb, _adbServer, new LoggerFor<DeviceMonitor>(Log));
-    }
 
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
     protected static SessionOptions Options { get; } = new() { Client = new ClientOptions { Width = 1920, Height = 1080, Density = 160 } };
 
-    protected static SessionTimings Fast { get; } = new()
-    {
-        Display = TimeSpan.FromSeconds(10),
-        Desktop = TimeSpan.FromSeconds(1),
-        Reconnect = TimeSpan.FromSeconds(10),
-        Close = TimeSpan.FromSeconds(3),
-        Watch = TimeSpan.FromMilliseconds(40),
-        Wait = TimeSpan.FromMilliseconds(20),
-    };
+    protected static SessionTimings Fast => FakeEngine.Fast;
 
-    private protected FakePhone Phone { get; }
+    private protected FakePhone Phone => _engine.Phone;
 
-    private protected TestLog Log { get; } = new();
+    private protected TestLog Log => _engine.Log;
 
     public async ValueTask InitializeAsync()
     {
         await Phone.PlugInAsync();
-        _monitor.Start();
+        _engine.Monitor.Start();
     }
 
     public async ValueTask DisposeAsync()
@@ -55,10 +35,7 @@ public abstract class SessionTest : IAsyncLifetime
             await _session.DisposeAsync();
         }
 
-        await _monitor.DisposeAsync();
-        await _adbServer.DisposeAsync();
-        await _server.DisposeAsync();
-        TestContext.Current.TestOutputHelper?.WriteLine(string.Join('\n', Log.Lines.Prepend("--- log").Append("--- phone").Concat(Phone.Log)));
+        await _engine.DisposeAsync();
         GC.SuppressFinalize(this);
     }
 
@@ -70,22 +47,13 @@ public abstract class SessionTest : IAsyncLifetime
         return state;
     }
 
-    protected static async Task UntilAsync(Func<bool> condition)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        while (!condition())
-        {
-            await Task.Delay(10, timeout.Token);
-        }
-    }
+    protected static Task UntilAsync(Func<bool> condition) => FakeEngine.UntilAsync(condition);
 
-    protected SessionServices Services(ClientInstallation installation, SessionTimings timings) =>
-        new(_adb, _monitor, new PhoneShell(_adb), installation, Log) { Timings = timings };
+    protected SessionServices Services(ClientInstallation installation, SessionTimings timings) => _engine.Services(installation, timings);
 
     protected async Task<DesktopSession> StartAsync(SessionOptions? options = null, SessionTimings? timings = null, ClientInstallation? installation = null)
     {
-        DeviceSnapshot snapshot = await _monitor.WaitForAsync(s => s.Devices.Count > 0, Token);
-        return _session = DesktopSession.Start(Services(installation ?? FakeClient.Installation, timings ?? Fast), snapshot.Devices[0], options ?? Options);
+        DeviceSnapshot snapshot = await _engine.Monitor.WaitForAsync(s => s.Devices.Count > 0, Token);
+        return _session = DesktopSession.Start(_engine.Services(installation, timings), snapshot.Devices[0], options ?? Options);
     }
 }

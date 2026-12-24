@@ -53,15 +53,44 @@ internal sealed partial class FakePhone
 
     public int BootCount { get; set; } = 41;
 
+    /// <summary>False while Android is still starting.</summary>
+    public bool IsStarted { get; set; } = true;
+
+    public int ApiLevel { get; set; } = 37;
+
+    /// <summary>Whether floating windows are part of this phone's Android.</summary>
+    public bool HasFreeformFeature { get; set; } = true;
+
+    /// <summary>The developer option. Android looks at it only while starting.</summary>
+    public bool HasFreeformSetting { get; set; }
+
+    public bool DrawsTitleBars { get; set; } = true;
+
     /// <summary>What a new scrcpy does instead of showing a desktop.</summary>
     public Func<FakeClient, Task>? ClientScript { get; set; }
 
     /// <summary>The desk is always this number above the display's.</summary>
     public static int DeskOf(int display) => display + 100;
 
-    public Task PlugInAsync() => _server.SetDevicesAsync(
-        "device { serial: \"" + Serial + "\" state: DEVICE model: \"Pixel_9_Pro_XL\" connection_type: USB negotiated_speed: 10000 max_speed: 10000 }",
-        Serial + " device model:Pixel_9_Pro_XL\n");
+    /// <param name="state">The state as ADB names it. Anything but DEVICE is a phone that does not answer.</param>
+    /// <param name="others">More entries of the device list.</param>
+    public Task PlugInAsync(string state = "DEVICE", string others = "") => _server.SetDevicesAsync(
+        "device { serial: \"" + Serial + "\" state: " + state + (state == "DEVICE" ? " model: \"Pixel_9_Pro_XL\"" : "")
+            + " connection_type: USB negotiated_speed: 10000 max_speed: 10000 }" + others,
+        Serial + " device model:Pixel_9_Pro_XL\n" + others);
+
+    /// <summary>What happens on the phone between a restart and the moment the cable makes contact again.</summary>
+    public void Restart()
+    {
+        lock (_lock)
+        {
+            _windows.Clear();
+        }
+
+        BootCount++;
+        DrawsTitleBars = HasFreeformFeature || HasFreeformSetting;
+        IsStarted = false;
+    }
 
     /// <summary>Pulls the cable: the phone vanishes, what ran over the connection ends, and Android takes its display back.</summary>
     public async Task UnplugAsync()
@@ -239,10 +268,11 @@ internal sealed partial class FakePhone
                 ro.product.model=Pixel 9 Pro XL
                 ro.product.device=komodo
                 ro.build.version.release=17
-                ro.build.version.sdk=37
-                sys.boot_completed=1
-                freeform_feature=true
-                freeform_shell=1
+                ro.build.version.sdk={ApiLevel}
+                sys.boot_completed={(IsStarted ? 1 : 0)}
+                freeform_feature={(HasFreeformFeature ? "true" : "false")}
+                freeform_setting={(HasFreeformSetting ? "1" : "null")}
+                freeform_shell={(DrawsTitleBars ? 1 : 0)}
                 boot_count={BootCount}
 
                 """);
@@ -254,7 +284,11 @@ internal sealed partial class FakePhone
         }
 
         Log.Enqueue(command);
-        if (command == "input keyevent 224")
+        if (command.EndsWith("enable_freeform_support 1", StringComparison.Ordinal) || command.EndsWith("delete global enable_freeform_support", StringComparison.Ordinal))
+        {
+            HasFreeformSetting = command.EndsWith('1');
+        }
+        else if (command == "input keyevent 224")
         {
             IsAsleep = false;
         }

@@ -22,6 +22,7 @@ public sealed partial class DeviceMonitor(AdbClient client, AdbServer server, IL
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _lock = new();
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _hasAnswered;
     private Task? _loop;
 
     /// <summary>Raised on a background thread after <see cref="Current"/> has changed.</summary>
@@ -101,11 +102,13 @@ public sealed partial class DeviceMonitor(AdbClient client, AdbServer server, IL
         TaskCompletionSource changed;
         lock (_lock)
         {
-            if (snapshot.Problem is null && Current.Problem is null && snapshot.Devices.SequenceEqual(Current.Devices))
+            // The first answer is news even if it is that there is no device.
+            if (_hasAnswered && snapshot.Problem is null && Current.Problem is null && snapshot.Devices.SequenceEqual(Current.Devices))
             {
                 return;
             }
 
+            _hasAnswered = true;
             Current = snapshot;
             changed = _changed;
             _changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
