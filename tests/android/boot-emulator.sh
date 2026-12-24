@@ -21,7 +21,8 @@ if [ "${OS:-}" = Windows_NT ]; then
     SDK=$(cygpath -u "$ANDROID_HOME") BAT=.bat
     # Off by default on Windows. Without it the emulator cannot hand pictures back to Android, whose display
     # service then ends with "Assertion failed: !hasReadColorBufferDma" as soon as something reads the screen.
-    FEATURES=(-feature GLDirectMem)
+    # Only the two together have an effect, although the emulator claims that the second one is on anyway.
+    FEATURES=(-feature GLDirectMem,HasSharedSlotsHostMemoryAllocator)
 fi
 export PATH="$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:$SDK/emulator:$PATH"
 # avdmanager follows XDG_CONFIG_HOME where it is set, the emulator does not. Name the place explicitly.
