@@ -11,10 +11,12 @@ internal static class ClientArguments
     /// <summary>The window with Android's desktop.</summary>
     public static IReadOnlyList<string> ForDesktop(string serial, ClientOptions options)
     {
+        // A desktop that follows the window determines the window's first size. scrcpy refuses to be told both.
+        (int width, int height) = options is { FollowsWindow: true, Placement: { } window } ? (window.Width, window.Height) : (options.Width, options.Height);
         var arguments = new List<string>
         {
             $"--serial={serial}",
-            Invariant($"--new-display={options.Width}x{options.Height}/{options.Density}"),
+            Invariant($"--new-display={width}x{height}/{options.Density}"),
             "--vd-desktop-mode",
             $"--vd-name={DisplayName}",
 
@@ -84,13 +86,11 @@ internal static class ClientArguments
 
         if (options.Placement is { } placement)
         {
-            arguments.AddRange(
-            [
-                Invariant($"--window-x={placement.X}"),
-                Invariant($"--window-y={placement.Y}"),
-                Invariant($"--window-width={placement.Width}"),
-                Invariant($"--window-height={placement.Height}"),
-            ]);
+            arguments.AddRange([Invariant($"--window-x={placement.X}"), Invariant($"--window-y={placement.Y}")]);
+            if (!options.FollowsWindow)
+            {
+                arguments.AddRange([Invariant($"--window-width={placement.Width}"), Invariant($"--window-height={placement.Height}")]);
+            }
         }
 
         if (options.Fullscreen)

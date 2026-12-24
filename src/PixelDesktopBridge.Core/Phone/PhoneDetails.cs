@@ -10,7 +10,7 @@ public sealed record PhoneDetails
     /// <summary>Prints "name=value" lines. Everything is read-only.</summary>
     internal const string Command =
         "for p in ro.product.manufacturer ro.product.model ro.product.device ro.build.version.release ro.build.version.sdk "
-        + "ro.build.version.sdk_full ro.build.version.security_patch ro.build.display.id ro.boot.qemu; do echo \"$p=$(getprop $p)\"; done; "
+        + "ro.build.version.sdk_full ro.build.version.security_patch ro.build.display.id ro.boot.qemu sys.boot_completed; do echo \"$p=$(getprop $p)\"; done; "
         + "echo \"desktop=$(cmd overlay lookup android android:bool/config_isDesktopModeSupported 2>/dev/null)\"; "
         + "echo \"freeform_feature=$(pm has-feature " + FreeformFeature + ")\"; "
         + "echo \"freeform_setting=$(settings get global enable_freeform_support)\"; "
@@ -39,6 +39,9 @@ public sealed record PhoneDetails
     public string BuildId { get; init; } = "";
 
     public bool IsEmulator { get; init; }
+
+    /// <summary>False while the phone is still starting up.</summary>
+    public bool IsStarted { get; init; }
 
     /// <summary>Whether Google built Desktop Mode into this phone. Null if the phone does not say.</summary>
     public bool? SupportsDesktopMode { get; init; }
@@ -95,6 +98,7 @@ public sealed record PhoneDetails
             SecurityPatch = Text("ro.build.version.security_patch"),
             BuildId = Text("ro.build.display.id"),
             IsEmulator = Text("ro.boot.qemu") == "1",
+            IsStarted = Text("sys.boot_completed") == "1",
             SupportsDesktopMode = Text("desktop") switch { "true" => true, "false" => false, _ => null },
             HasFreeformFeature = Text("freeform_feature") == "true",
             FreeformSettingEnabled = Integer("freeform_setting") != 0,

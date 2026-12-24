@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\PixelDesktopBridge.Core\PixelDesktopBridge.Core.csproj" />
+    <ProjectReference Include="..\FakeScrcpy\FakeScrcpy.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Samples\**" CopyToOutputDirectory="PreserveNewest" />

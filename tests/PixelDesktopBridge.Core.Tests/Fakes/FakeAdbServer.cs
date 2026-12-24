@@ -16,6 +16,7 @@ internal sealed class FakeAdbServer : IAsyncDisposable
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<int, Socket> _clients = new();
+    private readonly ConcurrentDictionary<int, Socket> _shells = new();
     private readonly List<(StreamGate Gate, bool Proto)> _trackers = [];
     private readonly Lock _lock = new();
     private readonly Task _acceptLoop;
@@ -44,6 +45,9 @@ internal sealed class FakeAdbServer : IAsyncDisposable
     /// <summary>Handles interactive commands, tried before <see cref="OnShell"/>. Return null to decline.</summary>
     public Func<string, string, InteractiveShell?> OnInteractiveShell { get; set; } = (_, _) => null;
 
+    /// <summary>Called for every scrcpy that a test starts, see tests/FakeScrcpy.</summary>
+    public Func<FakeClient, Task> OnClient { get; set; } = _ => Task.CompletedTask;
+
     /// <summary>Every shell command received, in order.</summary>
     public ConcurrentQueue<string> Commands { get; } = new();
 
@@ -64,14 +68,10 @@ internal sealed class FakeAdbServer : IAsyncDisposable
     }
 
     /// <summary>Cuts every open connection, like a killed ADB server.</summary>
-    public void DropAllConnections()
-    {
-        foreach (Socket client in _clients.Values)
-        {
-            client.LingerState = new LingerOption(true, 0);
-            client.Close();
-        }
-    }
+    public void DropAllConnections() => Drop(_clients);
+
+    /// <summary>Cuts the connections to programs on phones, as happens when a cable is pulled.</summary>
+    public void DropShells() => Drop(_shells);
 
     public async ValueTask DisposeAsync()
     {
@@ -88,6 +88,22 @@ internal sealed class FakeAdbServer : IAsyncDisposable
         _stop.Dispose();
     }
 
+    private static void Drop(ConcurrentDictionary<int, Socket> connections)
+    {
+        foreach (Socket connection in connections.Values)
+        {
+            try
+            {
+                connection.LingerState = new LingerOption(true, 0);
+                connection.Close();
+            }
+            catch (ObjectDisposedException)
+            {
+                // It has just ended by itself.
+            }
+        }
+    }
+
     private async Task AcceptAsync()
     {
         try
@@ -101,7 +117,7 @@ internal sealed class FakeAdbServer : IAsyncDisposable
                 {
                     try
                     {
-                        await ServeAsync(socket);
+                        await ServeAsync(id, socket);
                     }
                     catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
                     {
@@ -110,6 +126,7 @@ internal sealed class FakeAdbServer : IAsyncDisposable
                     finally
                     {
                         _clients.TryRemove(id, out _);
+                        _shells.TryRemove(id, out _);
                         socket.Dispose();
                     }
                 });
@@ -121,7 +138,7 @@ internal sealed class FakeAdbServer : IAsyncDisposable
         }
     }
 
-    private async Task ServeAsync(Socket socket)
+    private async Task ServeAsync(int id, Socket socket)
     {
         await using var stream = new NetworkStream(socket, ownsSocket: false);
         using var gate = new StreamGate(stream);
@@ -168,8 +185,19 @@ internal sealed class FakeAdbServer : IAsyncDisposable
                     return;
                 }
 
+                _shells[id] = socket;
                 await gate.SendAsync("OKAY"u8.ToArray());
                 continue;
+            }
+
+            if (request.StartsWith("fake-scrcpy:", StringComparison.Ordinal))
+            {
+                var client = new FakeClient(request["fake-scrcpy:".Length..].Split('\n'), line => gate.SendAsync(Encoding.UTF8.GetBytes(line + "\n")));
+                Task script = OnClient(client);
+                await stream.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false, _stop.Token); // held open until the process ends
+                client.SetGone();
+                await script;
+                return;
             }
 
             if (request.StartsWith("shell,v2,raw:", StringComparison.Ordinal))
@@ -209,37 +237,42 @@ internal sealed class FakeAdbServer : IAsyncDisposable
         await shell.OnStart(Send);
         var pending = new StringBuilder();
         byte[] header = new byte[5];
-        while (true)
+        bool hasExited = false;
+        try
         {
-            int read = await stream.ReadAtLeastAsync(header, 5, throwOnEndOfStream: false, _stop.Token);
-            if (read < 5)
+            while (await stream.ReadAtLeastAsync(header, 5, throwOnEndOfStream: false, _stop.Token) == 5)
+            {
+                byte[] payload = new byte[BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(1))];
+                await stream.ReadExactlyAsync(payload, _stop.Token);
+                if (header[0] != 0)
+                {
+                    continue;
+                }
+
+                pending.Append(Encoding.UTF8.GetString(payload));
+                string text = pending.ToString();
+                int newline;
+                while ((newline = text.IndexOf('\n', StringComparison.Ordinal)) >= 0)
+                {
+                    string line = text[..newline];
+                    text = text[(newline + 1)..];
+                    if (await shell.OnLine(line, Send) is { } exitCode)
+                    {
+                        hasExited = true;
+                        await gate.SendPacketAsync(3, [(byte)exitCode]);
+                        return;
+                    }
+                }
+
+                pending.Clear().Append(text);
+            }
+        }
+        finally
+        {
+            if (!hasExited)
             {
                 shell.OnClosed();
-                return;
             }
-
-            byte[] payload = new byte[BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(1))];
-            await stream.ReadExactlyAsync(payload, _stop.Token);
-            if (header[0] != 0)
-            {
-                continue;
-            }
-
-            pending.Append(Encoding.UTF8.GetString(payload));
-            string text = pending.ToString();
-            int newline;
-            while ((newline = text.IndexOf('\n', StringComparison.Ordinal)) >= 0)
-            {
-                string line = text[..newline];
-                text = text[(newline + 1)..];
-                if (await shell.OnLine(line, Send) is { } exitCode)
-                {
-                    await gate.SendPacketAsync(3, [(byte)exitCode]);
-                    return;
-                }
-            }
-
-            pending.Clear().Append(text);
         }
     }
 
@@ -312,6 +345,6 @@ internal sealed class InteractiveShell
     /// <summary>Receives a line of input. A non-null result ends the command with that exit code.</summary>
     public Func<string, Func<string, Task>, Task<int?>> OnLine { get; init; } = (_, _) => Task.FromResult<int?>(null);
 
-    /// <summary>Called when the client closed the connection, like end of input on the phone.</summary>
+    /// <summary>Called when the connection ends before the command does, like end of input on the phone.</summary>
     public Action OnClosed { get; init; } = () => { };
 }

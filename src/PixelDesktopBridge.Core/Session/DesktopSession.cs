@@ -1,0 +1,901 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using Microsoft.Extensions.Logging;
+using PixelDesktopBridge.Core.Adb;
+using PixelDesktopBridge.Core.Client;
+using PixelDesktopBridge.Core.Phone;
+
+namespace PixelDesktopBridge.Core.Session;
+
+/// <summary>What a session works with.</summary>
+public sealed record SessionServices(
+    AdbClient Adb,
+    DeviceMonitor Monitor,
+    PhoneShell Shell,
+    ClientInstallation Installation,
+    ILoggerFactory Loggers)
+{
+    public SessionTimings Timings { get; init; } = SessionTimings.Default;
+}
+
+/// <summary>
+/// One stay on the phone's desktop, from pressing Start until the phone is back to normal. Survives a lost connection: the phone
+/// restores itself at once, and when it is back the desktop opens again with the same windows.
+/// </summary>
+public sealed partial class DesktopSession : IAsyncDisposable
+{
+    /// <summary>Attempts in a row that may fail before the session gives up.</summary>
+    private const int MaxFailures = 3;
+
+    private readonly SessionServices _services;
+    private readonly SessionTimings _timings;
+    private readonly string _serial;
+    private readonly ILogger<DesktopSession> _logger;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly SemaphoreSlim _phoneScreenLock = new(1, 1);
+    private readonly Lock _lock = new();
+    private readonly Task _run;
+
+    // Guarded by _lock.
+    private SessionState _state = new();
+    private SessionOptions _options;
+    private TaskCompletionSource _optionsChanged = NewSignal();
+    private WindowPlacement? _placement;
+    private bool _isFullscreen;
+    private bool _wantsPanelOff;
+    private Guardian? _guardian;
+    private ClientProcess? _client;
+
+    // Used by the session's own flow only.
+    private IReadOnlyList<AppWindow> _windowsToBringBack = [];
+    private int? _bootCount;
+
+    // Guarded by _phoneScreenLock.
+    private ClientProcess? _phoneScreen;
+    private bool _phoneScreenIsForUnlocking;
+
+    private DesktopSession(SessionServices services, AdbDevice device, SessionOptions options)
+    {
+        _services = services;
+        _timings = services.Timings;
+        _serial = device.Serial;
+        _options = options;
+        _wantsPanelOff = options.StartsWithPanelOff;
+        _placement = options.Client.Placement;
+        _isFullscreen = options.Client.Fullscreen;
+        _logger = services.Loggers.CreateLogger<DesktopSession>();
+        _run = Task.Run(RunAsync);
+    }
+
+    /// <summary>Raised on a background thread after <see cref="State"/> has changed.</summary>
+    public event EventHandler? Changed;
+
+    public SessionState State
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _state;
+            }
+        }
+    }
+
+    /// <summary>Completes when the session has ended and the phone is back to normal. Never fails.</summary>
+    public Task Completion => _run;
+
+    /// <summary>Where the desktop window is or was, for opening the next one in the same place.</summary>
+    public WindowPlacement? Placement
+    {
+        get
+        {
+            ObserveWindow();
+            lock (_lock)
+            {
+                return _placement;
+            }
+        }
+    }
+
+    public static DesktopSession Start(SessionServices services, AdbDevice device, SessionOptions options)
+    {
+        if (device.Connection == AdbConnectionType.Network)
+        {
+            throw new ArgumentException("Sessions run over USB only.", nameof(device));
+        }
+
+        return new DesktopSession(services, device, options);
+    }
+
+    /// <summary>Closes the desktop and restores the phone. Completes when both is done.</summary>
+    public async Task StopAsync()
+    {
+        SetPhase(SessionPhase.Stopping);
+        await _stop.CancelAsync().ConfigureAwait(false);
+        await _run.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Switches the phone's own screen off or on. The choice also holds after a reconnection. Returns false if the phone did not
+    /// follow.
+    /// </summary>
+    public async Task<bool> SetPanelAsync(bool on, CancellationToken cancellationToken = default)
+    {
+        Guardian? guardian;
+        lock (_lock)
+        {
+            _wantsPanelOff = !on;
+            guardian = _state.Phase == SessionPhase.Running ? _guardian : null;
+        }
+
+        // Before the desktop is visible the choice is only remembered.
+        return guardian is null || await SwitchPanelAsync(guardian, on, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Uses other options from now on. The desktop window closes and opens again if it has to; apps stay open.</summary>
+    public async Task ApplyAsync(SessionOptions options, CancellationToken cancellationToken = default)
+    {
+        SessionOptions before;
+        Guardian? guardian;
+        PhoneDisplay? desktop;
+        lock (_lock)
+        {
+            before = _options;
+            _options = options;
+            guardian = _guardian;
+            desktop = _state.Phase == SessionPhase.Running ? _state.Desktop : null;
+        }
+
+        if (guardian is not null && before.LocksPhoneAtEnd != options.LocksPhoneAtEnd)
+        {
+            await guardian.SetLockAtEndAsync(options.LocksPhoneAtEnd, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (guardian is not null && before.ShowsOnScreenKeyboard != options.ShowsOnScreenKeyboard)
+        {
+            await SetOnScreenKeyboardAsync(guardian, options, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (options.Client.Density != before.Client.Density && desktop is not null
+            && SameWindow(before.Client with { Density = options.Client.Density }, options.Client))
+        {
+            await _services.Shell.SetDensityAsync(_serial, desktop.Id, options.Client.Density, cancellationToken).ConfigureAwait(false);
+        }
+        else if (!SameWindow(before.Client, options.Client))
+        {
+            lock (_lock)
+            {
+                _optionsChanged.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>Wakes a phone that was put to sleep with its power button. Its screen stays off if it was.</summary>
+    public async Task WakePhoneAsync(CancellationToken cancellationToken = default)
+    {
+        bool wantsPanelOff;
+        lock (_lock)
+        {
+            wantsPanelOff = _wantsPanelOff;
+        }
+
+        await _services.Shell.WakeAsync(_serial, cancellationToken).ConfigureAwait(false);
+        if (wantsPanelOff)
+        {
+            await SetPanelAsync(on: false, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Shows the phone's own screen in a small window, so that a locked phone can be unlocked with this computer's keyboard. What
+    /// is typed goes from that window to the phone; this application never sees it.
+    /// </summary>
+    public async Task ShowPhoneScreenAsync(CancellationToken cancellationToken = default)
+    {
+        await _phoneScreenLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_phoneScreen is { Exited.IsCompleted: false } open)
+            {
+                ClientWindow.Activate(open.Window);
+                return;
+            }
+
+            Guardian? guardian;
+            SessionState state;
+            lock (_lock)
+            {
+                guardian = _guardian;
+                state = _state;
+            }
+
+            if (guardian is not null && state.IsPanelOff)
+            {
+                // Android stops drawing the phone's own display while its panel is off.
+                await SwitchPanelAsync(guardian, on: true, cancellationToken).ConfigureAwait(false);
+            }
+
+            await _services.Shell.WakeAsync(_serial, cancellationToken).ConfigureAwait(false);
+            _phoneScreenIsForUnlocking = state.IsPhoneLocked;
+            _phoneScreen = ClientProcess.Start(
+                _services.Installation,
+                ClientArguments.ForPhoneScreen(_serial, "Phone screen"),
+                _services.Adb.Port,
+                _services.Loggers.CreateLogger<ClientProcess>());
+            _ = CleanUpWhenClosedAsync(_phoneScreen);
+            await _services.Shell.AskToUnlockAsync(_serial, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _phoneScreenLock.Release();
+        }
+
+        async Task CleanUpWhenClosedAsync(ClientProcess process)
+        {
+            await process.Exited.ConfigureAwait(false);
+            await ClosePhoneScreenAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Opens Android's page for the layout of the keyboard on the desktop.</summary>
+    public async Task ShowKeyboardSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        if (State.Desktop is { } desktop)
+        {
+            await _services.Shell.ShowKeyboardSettingsAsync(_serial, desktop.Id, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Brings the desktop window to the front.</summary>
+    public bool ActivateWindow() => ClientWindow.Activate(GetWindow());
+
+    /// <summary>Switches the desktop window between fullscreen and a normal window.</summary>
+    public bool ToggleFullscreen() => ClientWindow.ToggleFullscreen(GetWindow());
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync().ConfigureAwait(false);
+        _stop.Dispose();
+        _phoneScreenLock.Dispose();
+    }
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Whether two sets of options lead to the same window. Where it is and whether it is fullscreen can change any time.</summary>
+    private static bool SameWindow(ClientOptions a, ClientOptions b) =>
+        a with { Placement = null, Fullscreen = false } == b with { Placement = null, Fullscreen = false };
+
+    private async Task RunAsync()
+    {
+        SessionError? error = null;
+        int failures = 0;
+        try
+        {
+            if (_services.Installation.FindMissingFiles() is { Count: > 0 } missing)
+            {
+                throw new SessionException(SessionFailure.Installation, "Parts of PixelDesktopBridge are missing. Install it again.", missing);
+            }
+
+            while (true)
+            {
+                long start = Stopwatch.GetTimestamp();
+                SessionError problem;
+                try
+                {
+                    await RunOnceAsync(isReconnection: failures > 0, _stop.Token).ConfigureAwait(false);
+                    return;
+                }
+                catch (AdbException e)
+                {
+                    problem = new SessionError(
+                        e.Failure == AdbFailure.DeviceGone ? SessionFailure.PhoneGone : SessionFailure.PhoneRefused, e.Message, []);
+                }
+                catch (SessionException e) when (e.Error.Kind == SessionFailure.Client)
+                {
+                    problem = e.Error;
+                }
+
+                LogInterrupted(problem.Kind, problem.Message);
+                failures = Stopwatch.GetElapsedTime(start) >= _timings.Stable ? 1 : failures + 1;
+                if (failures >= MaxFailures)
+                {
+                    error = problem;
+                    return;
+                }
+
+                SetPhase(SessionPhase.Reconnecting);
+                Update(s => s with { Reconnections = s.Reconnections + 1 });
+                await Task.Delay(_timings.Wait, _stop.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // Stopped on request.
+        }
+        catch (SessionException e)
+        {
+            error = e.Error;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // A bug. The phone has been restored on the way here; say what happened instead of leaving a dead window behind.
+            LogUnexpected(e);
+            error = new SessionError(SessionFailure.Client, "The session ended because of an unexpected error.", [e.Message]);
+        }
+        finally
+        {
+            if (error is not null)
+            {
+                LogFailed(error.Kind, error.Message);
+            }
+
+            Update(s => s with { Phase = SessionPhase.Ended, Error = error });
+        }
+    }
+
+    /// <summary>
+    /// From a connected phone to a restored one. Returns when the person has closed the window; everything else that ends it is
+    /// an exception.
+    /// </summary>
+    private async Task RunOnceAsync(bool isReconnection, CancellationToken stop)
+    {
+        await WaitForPhoneAsync(isReconnection, stop).ConfigureAwait(false);
+        await using Guardian guardian = await Guardian
+            .StartAsync(_services.Adb, _serial, _services.Loggers.CreateLogger<Guardian>(), stop).ConfigureAwait(false);
+        guardian.Reported += OnGuardianReported;
+        lock (_lock)
+        {
+            _guardian = guardian;
+        }
+
+        try
+        {
+            await PrepareAsync(guardian, stop).ConfigureAwait(false);
+            await WaitForUnlockAsync(guardian, stop).ConfigureAwait(false);
+            while (await ShowDesktopAsync(guardian, stop).ConfigureAwait(false))
+            {
+                // Again, with other options.
+            }
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _guardian = null;
+            }
+
+            await ClosePhoneScreenAsync().ConfigureAwait(false);
+            guardian.Reported -= OnGuardianReported;
+            bool isRestored = await guardian.EndAsync().ConfigureAwait(false);
+            LogRestored(isRestored);
+        }
+    }
+
+    private async Task WaitForPhoneAsync(bool isReconnection, CancellationToken stop)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        deadline.CancelAfter(_timings.Reconnect);
+        try
+        {
+            PhoneDetails? details = null;
+            while (details is not { IsStarted: true })
+            {
+                await _services.Monitor.WaitForAsync(s => s.Devices.Any(d => d.Serial == _serial && d.IsOnline), deadline.Token).ConfigureAwait(false);
+                details = await TryGetDetailsAsync(deadline.Token).ConfigureAwait(false);
+                if (details is not { IsStarted: true })
+                {
+                    // It is restarting, or the cable is still being plugged in.
+                    await Task.Delay(_timings.Wait, deadline.Token).ConfigureAwait(false);
+                }
+            }
+
+            if (isReconnection && details.BootCount != _bootCount)
+            {
+                _windowsToBringBack = [];
+            }
+
+            _bootCount = details.BootCount;
+        }
+        catch (OperationCanceledException e) when (!stop.IsCancellationRequested)
+        {
+            throw new SessionException(SessionFailure.PhoneGone, "The phone is no longer connected.", null, e);
+        }
+    }
+
+    private async Task<PhoneDetails?> TryGetDetailsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _services.Shell.GetDetailsAsync(_serial, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AdbException e)
+        {
+            LogNoStatus(e.Message);
+            return null;
+        }
+    }
+
+    private async Task PrepareAsync(Guardian guardian, CancellationToken stop)
+    {
+        SessionOptions options = GetOptions();
+        await guardian.SetLockAtEndAsync(options.LocksPhoneAtEnd, stop).ConfigureAwait(false);
+
+        // Awake while it charges from any source.
+        await guardian.SetAsync("global", "stay_on_while_plugged_in", "7", stop).ConfigureAwait(false);
+
+        // Otherwise Android would copy the phone's screen to the new display.
+        await guardian.SetAsync("secure", "mirror_built_in_display", "0", stop).ConfigureAwait(false);
+        await SetOnScreenKeyboardAsync(guardian, options, stop).ConfigureAwait(false);
+
+        PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, stop).ConfigureAwait(false);
+        if (status.IsAsleep)
+        {
+            await _services.Shell.WakeAsync(_serial, stop).ConfigureAwait(false);
+        }
+    }
+
+    private static Task<bool> SetOnScreenKeyboardAsync(Guardian guardian, SessionOptions options, CancellationToken cancellationToken) =>
+        guardian.SetAsync("secure", "show_ime_with_hard_keyboard", options.ShowsOnScreenKeyboard ? "1" : "0", cancellationToken);
+
+    /// <summary>Android creates no desktop on a display that is connected while the phone is locked.</summary>
+    private async Task WaitForUnlockAsync(Guardian guardian, CancellationToken stop)
+    {
+        bool hasAsked = false;
+        while (true)
+        {
+            PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, stop).ConfigureAwait(false);
+            Observe(status, null);
+            if (!status.IsLocked)
+            {
+                break;
+            }
+
+            if (!hasAsked)
+            {
+                // Removes a lock screen without protection, and brings up the PIN pad of one with protection.
+                hasAsked = true;
+                await _services.Shell.AskToUnlockAsync(_serial, stop).ConfigureAwait(false);
+            }
+            else
+            {
+                SetPhase(SessionPhase.WaitingForUnlock);
+            }
+
+            if (await Task.WhenAny(guardian.Ended, Task.Delay(_timings.Wait, stop)).ConfigureAwait(false) == guardian.Ended)
+            {
+                throw new AdbException(AdbFailure.DeviceGone, "The connection to the phone was lost.");
+            }
+
+            stop.ThrowIfCancellationRequested();
+        }
+
+        await ClosePhoneScreenAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>One client from start to end. Returns true if another one with other options should follow.</summary>
+    private async Task<bool> ShowDesktopAsync(Guardian guardian, CancellationToken stop)
+    {
+        ClientOptions options;
+        Task optionsChanged;
+        lock (_lock)
+        {
+            _optionsChanged = NewSignal();
+            optionsChanged = _optionsChanged.Task;
+            options = _options.Client with { Fullscreen = _isFullscreen };
+            options = options with { Placement = _placement is null ? null : Fit(_placement, options) };
+        }
+
+        SetPhase(SessionPhase.Starting);
+        await using ClientProcess client = StartClient(options);
+        client.Reported += OnClientReported;
+        lock (_lock)
+        {
+            _client = client;
+        }
+
+        // Everything below ends as soon as the window or the connection to the phone is gone.
+        using var alive = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        Task ending = CancelWhenOverAsync(client, guardian, alive);
+        try
+        {
+            int display = await WaitAsync(client.Display, _timings.Display, "The phone did not create a display in time.", alive.Token).ConfigureAwait(false);
+            int desk = await WaitForDesktopAsync(display, alive.Token).ConfigureAwait(false);
+            await BringWindowsBackAsync(display, desk, alive.Token).ConfigureAwait(false);
+            await WaitAsync(FirstPictureAsync(client), _timings.Display, "The phone did not send a picture in time.", alive.Token).ConfigureAwait(false);
+            SetPhase(SessionPhase.Running);
+            Update(s => s with { RunningSince = s.RunningSince ?? DateTimeOffset.Now });
+
+            bool wantsPanelOff;
+            lock (_lock)
+            {
+                wantsPanelOff = _wantsPanelOff;
+            }
+
+            if (wantsPanelOff)
+            {
+                await SwitchPanelAsync(guardian, on: false, alive.Token).ConfigureAwait(false);
+            }
+
+            await WatchAsync(display, optionsChanged, alive.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+        {
+            if (!client.Exited.IsCompleted)
+            {
+                throw new AdbException(AdbFailure.DeviceGone, "The connection to the phone was lost.");
+            }
+
+            ClientExit exit = await client.Exited.ConfigureAwait(false);
+            switch (exit.End)
+            {
+                case ClientEnd.Closed:
+                    SetPhase(SessionPhase.Stopping);
+                    return false;
+                case ClientEnd.Disconnected:
+                    throw new AdbException(AdbFailure.DeviceGone, "The phone was disconnected.");
+                default:
+                    throw new SessionException(SessionFailure.Client, "The desktop window closed because of an error.", exit.Errors);
+            }
+        }
+        finally
+        {
+            ObserveWindow();
+            lock (_lock)
+            {
+                _client = null;
+            }
+
+            client.Reported -= OnClientReported;
+            await client.CloseAsync(_timings.Close).ConfigureAwait(false);
+            await ending.ConfigureAwait(false);
+            Update(s => s with { Desktop = null, Windows = [], FramesPerSecond = null });
+        }
+    }
+
+    /// <summary>Gives the window the shape of the desktop, so that there are no black bars.</summary>
+    internal static WindowPlacement Fit(WindowPlacement placement, ClientOptions options) =>
+        options.FollowsWindow ? placement : placement with { Height = (int)Math.Round((double)placement.Width * options.Height / options.Width) };
+
+    private ClientProcess StartClient(ClientOptions options)
+    {
+        try
+        {
+            return ClientProcess.Start(
+                _services.Installation,
+                ClientArguments.ForDesktop(_serial, options),
+                _services.Adb.Port,
+                _services.Loggers.CreateLogger<ClientProcess>());
+        }
+        catch (Win32Exception e)
+        {
+            throw new SessionException(SessionFailure.Client, "scrcpy, which shows the desktop, could not be started.", [e.Message], e);
+        }
+    }
+
+    private static async Task CancelWhenOverAsync(ClientProcess client, Guardian guardian, CancellationTokenSource alive)
+    {
+        await Task.WhenAny(client.Exited, guardian.Ended).ConfigureAwait(false);
+        await alive.CancelAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<bool> FirstPictureAsync(ClientProcess client)
+    {
+        await client.FirstPicture.ConfigureAwait(false);
+        return true;
+    }
+
+    private static async Task<T> WaitAsync<T>(Task<T> task, TimeSpan timeout, string complaint, CancellationToken alive)
+    {
+        try
+        {
+            return await task.WaitAsync(timeout, alive).ConfigureAwait(false);
+        }
+        catch (TimeoutException e)
+        {
+            throw new SessionException(SessionFailure.Client, complaint, null, e);
+        }
+        catch (OperationCanceledException) when (!alive.IsCancellationRequested)
+        {
+            // The client has ended a moment ago; its end is about to be noticed.
+            await Task.Delay(Timeout.Infinite, alive).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Waits until Android's own window manager says that the display is a desktop with floating windows, and returns the number
+    /// of the desk. Nothing else counts as a desktop.
+    /// </summary>
+    private async Task<int> WaitForDesktopAsync(int display, CancellationToken alive)
+    {
+        long since = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
+            Observe(status, display);
+            DisplayWindows? windows = status.FindWindows(display);
+            if (windows is { IsDesktop: true, DeskId: { } desk })
+            {
+                LogDesktop(display, desk);
+                return desk;
+            }
+
+            if (status.IsLocked)
+            {
+                // Locked again in between. Android goes on once the phone is unlocked.
+                SetPhase(SessionPhase.WaitingForUnlock);
+                since = Stopwatch.GetTimestamp();
+            }
+            else
+            {
+                SetPhase(SessionPhase.Starting);
+                if (Stopwatch.GetElapsedTime(since) > _timings.Desktop)
+                {
+                    PhoneDisplay? seen = status.FindDisplay(display);
+                    throw new SessionException(
+                        SessionFailure.NoDesktop,
+                        "Android did not turn the display into a desktop.",
+                        [$"display: {(seen is null ? "missing" : $"{seen.Width}x{seen.Height}, can host apps: {seen.CanHostTasks}, may be a desktop: {seen.AllowsDesktop}")}",
+                         $"windows: {windows?.DefaultWindowingMode ?? "unknown"}, desk: {windows?.DeskId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}"]);
+                }
+            }
+
+            await Task.Delay(_timings.Wait / 2, alive).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Android has moved the apps of the last desktop to the phone's own screen, where they went on running. Moves those that are
+    /// still there back.
+    /// </summary>
+    private async Task BringWindowsBackAsync(int display, int desk, CancellationToken alive)
+    {
+        if (_windowsToBringBack.Count == 0)
+        {
+            return;
+        }
+
+        PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
+        var elsewhere = status.Windows.Where(d => d.DisplayId != display).SelectMany(d => d.Windows).Select(w => w.TaskId).ToHashSet();
+
+        // From the lowest to the topmost, so that they end up in the same order.
+        foreach (AppWindow window in _windowsToBringBack.Reverse().Where(w => elsewhere.Contains(w.TaskId)))
+        {
+            LogBringingBack(window.Package);
+            await _services.Shell.MoveToDeskAsync(_serial, window.TaskId, desk, alive).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Keeps the state up to date. Returns when other options are to be used.</summary>
+    private async Task WatchAsync(int display, Task optionsChanged, CancellationToken alive)
+    {
+        while (true)
+        {
+            TimeSpan pause = _timings.Watch;
+            ObserveWindow(); // Once somebody has closed it there is nothing left to look at.
+            try
+            {
+                PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
+                Observe(status, display);
+                _windowsToBringBack = status.FindWindows(display)?.Windows ?? [];
+                pause = await IsStillUnlockingAsync(status).ConfigureAwait(false) ? _timings.Wait : _timings.Watch;
+            }
+            catch (AdbException e) when (e.Failure is AdbFailure.Timeout or AdbFailure.Protocol)
+            {
+                // A busy phone. If the connection is broken the guardian will notice.
+                LogNoStatus(e.Message);
+            }
+
+            if (await Task.WhenAny(optionsChanged, Task.Delay(pause, alive)).ConfigureAwait(false) == optionsChanged)
+            {
+                return;
+            }
+
+            alive.ThrowIfCancellationRequested();
+        }
+    }
+
+    private async Task<bool> SwitchPanelAsync(Guardian guardian, bool on, CancellationToken cancellationToken)
+    {
+        bool isDone = await guardian.SetPanelAsync(on, cancellationToken).ConfigureAwait(false);
+        if (isDone)
+        {
+            Update(s => s with { IsPanelOff = !on });
+        }
+        else
+        {
+            LogPanelRefused(on);
+            lock (_lock)
+            {
+                _wantsPanelOff = false;
+            }
+        }
+
+        return isDone;
+    }
+
+    /// <summary>Closes the window with the phone's own screen if it is open, and switches the panel off again if it was.</summary>
+    private async Task ClosePhoneScreenAsync()
+    {
+        await _phoneScreenLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_phoneScreen is null)
+            {
+                return;
+            }
+
+            await _phoneScreen.CloseAsync(_timings.Close).ConfigureAwait(false);
+            await _phoneScreen.DisposeAsync().ConfigureAwait(false);
+            _phoneScreen = null;
+        }
+        finally
+        {
+            _phoneScreenLock.Release();
+        }
+
+        Guardian? guardian;
+        lock (_lock)
+        {
+            guardian = _wantsPanelOff && _state.Phase == SessionPhase.Running ? _guardian : null;
+        }
+
+        if (guardian is not null)
+        {
+            try
+            {
+                await SwitchPanelAsync(guardian, on: false, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (AdbException e)
+            {
+                LogNoStatus(e.Message);
+            }
+        }
+    }
+
+    /// <summary>Closes the window with the phone's own screen once it has served its purpose. Returns whether it is still open.</summary>
+    private async Task<bool> IsStillUnlockingAsync(PhoneStatus status)
+    {
+        await _phoneScreenLock.WaitAsync().ConfigureAwait(false);
+        bool isOpen = _phoneScreen is not null && _phoneScreenIsForUnlocking;
+        _phoneScreenLock.Release();
+        if (isOpen && !status.IsLocked)
+        {
+            await ClosePhoneScreenAsync().ConfigureAwait(false);
+            return false;
+        }
+
+        return isOpen;
+    }
+
+    private void OnGuardianReported(GuardianEvent report)
+    {
+        if (report == GuardianEvent.PanelOn)
+        {
+            lock (_lock)
+            {
+                _wantsPanelOff = false;
+            }
+
+            Update(s => s with { IsPanelOff = false });
+        }
+    }
+
+    private void OnClientReported(ClientMessage message)
+    {
+        switch (message)
+        {
+            case ClientMessage.FrameRate rate:
+                Update(s => s with { FramesPerSecond = rate.FramesPerSecond });
+                break;
+            case ClientMessage.Renderer renderer:
+                Update(s => s with { Renderer = renderer.Name });
+                break;
+            case ClientMessage.Decoder decoder:
+                Update(s => s with { Decoder = decoder.Name });
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void Observe(PhoneStatus status, int? display) => Update(s => s with
+    {
+        IsPhoneLocked = status.IsLocked,
+        IsPhoneAsleep = status.IsAsleep,
+        IsPanelOff = status.Panel?.CommittedState == DisplayPower.Off,
+        Desktop = display is { } id ? status.FindDisplay(id) : null,
+        Windows = display is { } number ? status.FindWindows(number)?.Windows ?? [] : [],
+    });
+
+    /// <summary>Remembers where the desktop window is, for the next one.</summary>
+    private void ObserveWindow()
+    {
+        nint window = GetWindow();
+        if (window == 0)
+        {
+            return;
+        }
+
+        bool isFullscreen = ClientWindow.IsFullscreen(window);
+        WindowPlacement? placement = ClientWindow.GetPlacement(window);
+        lock (_lock)
+        {
+            _isFullscreen = isFullscreen;
+            _placement = placement ?? _placement;
+        }
+    }
+
+    private nint GetWindow()
+    {
+        ClientProcess? client;
+        lock (_lock)
+        {
+            client = _client;
+        }
+
+        return client?.Window ?? 0;
+    }
+
+    private SessionOptions GetOptions()
+    {
+        lock (_lock)
+        {
+            return _options;
+        }
+    }
+
+    private void SetPhase(SessionPhase phase)
+    {
+        SessionPhase before = State.Phase;
+        Update(s => s.Phase == SessionPhase.Ended || (s.Phase == SessionPhase.Stopping && phase != SessionPhase.Ended) ? s : s with { Phase = phase });
+        if (before != phase && State.Phase == phase)
+        {
+            LogPhase(phase);
+        }
+    }
+
+    private void Update(Func<SessionState, SessionState> change)
+    {
+        lock (_lock)
+        {
+            SessionState next = change(_state);
+            if (next == _state)
+            {
+                return;
+            }
+
+            _state = next;
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    [LoggerMessage(LogLevel.Information, "Session: {Phase}")]
+    private partial void LogPhase(SessionPhase phase);
+
+    [LoggerMessage(LogLevel.Information, "Android has made display {Display} a desktop (desk {Desk}).")]
+    private partial void LogDesktop(int display, int desk);
+
+    [LoggerMessage(LogLevel.Information, "Moving {Package} back to the desktop.")]
+    private partial void LogBringingBack(string package);
+
+    [LoggerMessage(LogLevel.Warning, "The session was interrupted ({Kind}): {Reason}")]
+    private partial void LogInterrupted(SessionFailure kind, string reason);
+
+    [LoggerMessage(LogLevel.Error, "The session has failed ({Kind}): {Reason}")]
+    private partial void LogFailed(SessionFailure kind, string reason);
+
+    [LoggerMessage(LogLevel.Error, "The session ended unexpectedly.")]
+    private partial void LogUnexpected(Exception error);
+
+    [LoggerMessage(LogLevel.Information, "Phone restored, confirmed by the phone: {Confirmed}")]
+    private partial void LogRestored(bool confirmed);
+
+    [LoggerMessage(LogLevel.Warning, "The phone's state could not be read: {Reason}")]
+    private partial void LogNoStatus(string reason);
+
+    [LoggerMessage(LogLevel.Warning, "The phone's screen did not follow the request (on: {On}).")]
+    private partial void LogPanelRefused(bool on);
+}
