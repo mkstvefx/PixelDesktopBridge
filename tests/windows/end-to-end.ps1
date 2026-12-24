@@ -58,7 +58,7 @@ function Complete-HardwareTest([int]$Minutes = 12) {
                 Start-Sleep 5; [void](Show-Desktop); Save-Screen desktop | Out-Host
                 [bool]((Invoke-Phone 'dumpsys window windows') -match "Window #\d+ Window\{.*Taskbar")
             }
-            'Move a window' { Start-Sleep 8; $moved = Move-PhoneWindow documentsui 170 90; Write-Host "$($moved.App) $($moved.From) -> $($moved.To)"; Save-Screen moved | Out-Host; $moved.HasMoved }
+            'Move a window' { Start-Sleep 8; $moved = Move-PhoneWindow documentsui 170 90 3; if (-not $moved.HasMoved) { $moved = Move-PhoneWindow settings 60 40 }; Write-Host "$($moved.App) $($moved.From) -> $($moved.To)"; Save-Screen moved | Out-Host; $moved.HasMoved }
             'Type something' { Write-ToPhone 'lazy-42'; Save-Screen typed | Out-Host; $true }
             'Which keyboard and pointer?' { $false } # Neither: the input came from this script.
             'Look at the phone' {
@@ -164,12 +164,13 @@ try {
         $first = Get-Desktop; "desktop: $($first.Width)x$($first.Height), $($first.Density) dpi"
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F9
         Assert-Soon 'Ctrl+Shift+F9 switches the phone''s screen off' { (Get-PanelPower) -eq 'Off' }
-        Send-Keys Ctrl+Shift+F9
+        Start-Sleep 3; Send-Keys Ctrl+Shift+F9
         Assert-Soon 'and on again' { (Get-PanelPower) -eq 'On' }
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F11
         Assert-Soon 'Ctrl+Shift+F11 makes the desktop fill the screen' { Test-Fullscreen }
         Assert-Soon 'and Android follows the new size' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1920x1080' }
-        Start-Sleep 2; Save-Screen fullscreen
+        Assert-Soon 'the picture fills it as well' { Test-Picture } 30
+        Start-Sleep 5; Save-Screen fullscreen
         Send-Keys Ctrl+Shift+F11
         Assert-Soon 'and back' { -not (Test-Fullscreen) }
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F10
@@ -188,7 +189,8 @@ try {
         Set-Choice Resolution '1280 × 720'
         Assert-Soon 'the desktop has 1280 x 720 pixels' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1280x720' } 60
         Assert-Soon 'the app that was open is on it' { Get-PhoneWindow settings (Get-Desktop).Id } 30
-        Invoke-Element Desktop; Start-Sleep 3; [void](Show-Desktop); Save-Screen resolution
+        Assert-Soon 'with a picture' { Test-Picture } 30
+        Invoke-Element Desktop; [void](Show-Desktop); Save-Screen resolution
         $page = Get-AllText; '::group::page Desktop'; $page; '::endgroup::'
         # scrcpy ends on a computer that cannot play sound, like this one. The application has to cope with that and to say so.
         Assert-That 'the page says that Windows has no sound output' ("$page" -match 'no working sound output')
@@ -230,7 +232,8 @@ try {
 
     Test-Part 'closing the application while the desktop is open and the phone''s screen is off' {
         Open-Desktop
-        [void](Show-Desktop); Start-Sleep 3; Send-Keys Ctrl+Shift+F9
+        Assert-Soon 'it shows a picture' { Test-Picture } 30
+        Send-Keys Ctrl+Shift+F9
         Assert-Soon 'the phone''s screen is off' { (Get-PanelPower) -eq 'Off' }
         [void]$app.CloseMainWindow()
         [void](Wait-Element 'Close both' -Name); Save-Screen closing

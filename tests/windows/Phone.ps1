@@ -64,7 +64,9 @@ function Wait-Phone([string]$What, [scriptblock]$Condition, [int]$Seconds = 40) 
 
 # Brings the window with Android's desktop to the front.
 function Show-Desktop {
-    $window = (Get-Process scrcpy).MainWindowHandle | Where-Object { $_ -ne 0 } | Select-Object -First 1
+    $window = Wait-Phone 'opening the window of the desktop' {
+        Get-Process scrcpy -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 -ExpandProperty MainWindowHandle
+    }
     foreach ($i in 1..5) {
         if ([Input32]::GetForegroundWindow() -eq $window) { return $window }
         # Windows lets a program do this only right after somebody has pressed a key.
@@ -78,6 +80,17 @@ function ConvertTo-Screen([double]$X, [double]$Y) {
     $left, $top, $width, $height = [Input32]::ClientArea((Show-Desktop))
     $desktop = Get-Desktop
     [int]($left + $X * $width / $desktop.Width), [int]($top + $Y * $height / $desktop.Height)
+}
+
+# Whether the window of the desktop shows anything. Until the first picture arrives it is black.
+function Test-Picture {
+    $left, $top, $width, $height = [Input32]::ClientArea((Show-Desktop))
+    $shot = [System.Drawing.Bitmap]::new($width, $height); $graphics = [System.Drawing.Graphics]::FromImage($shot)
+    $graphics.CopyFromScreen($left, $top, 0, 0, $shot.Size)
+    # The taskbar at the bottom is bright.
+    $bright = 1..9 | Where-Object { $shot.GetPixel([int]($width * $_ / 10), $height - 6).GetBrightness() -gt 0.5 }
+    $graphics.Dispose(); $shot.Dispose()
+    @($bright).Count -ge 5
 }
 
 # Takes a window by its title bar and moves it, with the mouse of this computer.
@@ -95,6 +108,14 @@ function Move-PhoneWindow([string]$App, [int]$ByX, [int]$ByY, [int]$Tries = 10) 
         $after = Get-PhoneWindow $App $desktop.Id | Select-Object -First 1
         if ($after.Left -ne $before.Left -or $after.Top -ne $before.Top) { break }
         Write-Host "no window there yet, try $try"
+    }
+    if ($after.Left -eq $before.Left -and $after.Top -eq $before.Top) {
+        '::group::what Android says about this window' | Out-Host
+        Invoke-Phone 'dumpsys activity containers' | Where-Object { $_ -match 'Display \d+ name|Task=|ActivityRecord' } | ForEach-Object { $_.Substring(0, [Math]::Min(230, $_.Length)) } | Out-Host
+        Invoke-Phone "dumpsys activity activities | grep -A60 -E 'Hist .*$App' | grep -E 'Hist|state=|mVisible|nowVisible|mLastReported.*isible|Drawn' | head -20" | Out-Host
+        Invoke-Phone "dumpsys window windows | grep -A40 -E 'Window #.*$App' | grep -E 'Window #|isOnScreen|isVisible|mHasSurface|mDrawState|Frames' | cut -c1-200 | head -20" | Out-Host
+        Invoke-Phone "logcat -d | grep -E '$App|DesktopTasksController|Transition|START u0' | cut -c1-300 | tail -150" | Out-Host
+        '::endgroup::' | Out-Host
     }
     [pscustomobject]@{ App = $before.App; From = "$($before.Left),$($before.Top)"; To = "$($after.Left),$($after.Top)"; HasMoved = $before.Left -ne $after.Left -or $before.Top -ne $after.Top }
 }
