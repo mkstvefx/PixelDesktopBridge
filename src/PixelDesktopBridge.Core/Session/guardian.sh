@@ -18,14 +18,14 @@
 # Lines beginning with "event" are not replies:
 #
 #   event panel relit        Android had switched the panel on by itself; it is off again
-#   event panel on           somebody used the phone's power button; the panel is left alone from now on
+#   event panel on           somebody woke the phone with its power button; the panel is left alone from now on
 
 STATE=${PDB_STATE:-/data/local/tmp/pixeldesktopbridge.state}
 SILENCE=${PDB_SILENCE:-20}
 TICK=${PDB_TICK:-2}
 PANEL=on
 LOCK=no
-HISTORY=
+DARK_SINCE=0
 
 # adbd sends SIGHUP and closes the pipes when the computer disappears. Survive both to do the clean-up.
 trap '' HUP PIPE INT TERM
@@ -82,9 +82,20 @@ panel_state() {
     cmd display get-displays 2>/dev/null | sed -n 's/^Display id 0: .*, committedState \([A-Z_]*\).*/\1/p'
 }
 
-# Changes whenever the phone went to sleep or woke up.
-sleep_history() {
-    dumpsys power 2>/dev/null | sed -n -e 's/^ *mLastWakeTime=\([0-9]*\).*/\1/p' -e 's/^ *mLastSleepTime=\([0-9]*\).*/\1/p' | tr '\n' ' '
+# True if the phone was asleep and has been woken since the panel was switched off. That takes a person at the
+# phone, while a brightness change only alters the panel. Android's power manager notes for every group of
+# displays how long the present screen policy has been in force (ms) and which one preceded it; 0 and 1 are the
+# policies of a sleeping phone. The phone's own displays are group 0. The global sleep and wake times are no
+# help: from Android 17's second quarterly release on, the desktop is a group of its own and stays awake.
+woken_by_hand() {
+    # shellcheck disable=SC2046
+    set -- $(dumpsys power 2>/dev/null | sed -n '/powerGroupId: 0$/,/previous screen policy:/{
+        s/^ *current screen policy duration: *\([0-9]*\)$/\1/p
+        s/^ *previous screen policy: *\([0-9]*\)$/\1/p
+    }')
+    # Without that record there is no telling. Give way to the person rather than fight the power button.
+    [ $# -eq 2 ] || return 0
+    [ "$2" -le 1 ] && [ "$1" -le $(((SECONDS - DARK_SINCE) * 1000)) ]
 }
 
 switch_off() {
@@ -116,9 +127,12 @@ panel() {
             # a dimming screen or the light sensor would switch the panel on again. Rule both out.
             change system screen_off_timeout 2147483647
             change system screen_brightness_mode 0
-            if switch_off; then PANEL=off; HISTORY=$(sleep_history); else switch_on; release_panel; return 1; fi ;;
+            if switch_off; then PANEL=off; DARK_SINCE=$SECONDS; else switch_on; release_panel; return 1; fi ;;
         on)
-            switch_on; release_panel ;;
+            switch_on
+            # A phone that is asleep keeps its panel dark until it is woken.
+            [ "$(panel_state)" = ON ] || input keyevent 224 >/dev/null 2>&1
+            release_panel ;;
         *)
             return 1 ;;
     esac
@@ -127,11 +141,11 @@ panel() {
 watch_panel() {
     [ "$PANEL" = off ] || return
     [ "$(panel_state)" = OFF ] && return
-    if [ "$(sleep_history)" = "$HISTORY" ]; then
-        switch_off && say "event panel relit"
-    else
+    if woken_by_hand; then
         release_panel
         say "event panel on"
+    else
+        switch_off && say "event panel relit"
     fi
 }
 

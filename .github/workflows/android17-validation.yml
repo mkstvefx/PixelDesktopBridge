@@ -9,6 +9,7 @@ on:
     paths:
       - tests/android/boot-emulator.sh
       - tests/android/probe-desktop-mode.sh
+      - src/PixelDesktopBridge.Core/Session/guardian.sh
       - .github/workflows/android17-validation.yml
 
 permissions:
@@ -32,7 +33,7 @@ jobs:
       matrix:
         # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
         api: ["37.0", "37.2"]
-        scenario: ["device flags", desktop, panel, sleep, lock, overlay]
+        scenario: ["device flags", desktop, input, flex, keep, panel, power, lock, overlay]
     steps:
       - uses: actions/checkout@v4
 

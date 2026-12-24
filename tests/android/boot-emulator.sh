@@ -59,6 +59,18 @@ for _ in $(seq 1 30); do
     timeout 10 adb shell dumpsys activity activities 2>/dev/null | grep -q 'ResumedActivity.*[Ll]auncher' && break
     sleep 2
 done
+
+# The emulator lacks the feature android.software.freeform_window_management, which phones with a native
+# desktop declare. The developer option "Enable freeform windows" replaces it, but the system's window shell
+# looks at it only while starting. On a phone that takes a restart; here a new System UI process does.
+adb shell settings put global enable_freeform_support 1
+adb root > /dev/null; adb wait-for-device; adb shell pkill -f com.android.systemui
+adb unroot > /dev/null; sleep 2; adb wait-for-device
+for _ in $(seq 1 30); do
+    timeout 10 adb shell dumpsys activity service SystemUIService WMShell 2>/dev/null | grep -q FreeformTaskListener && break
+    sleep 2
+done
+sleep 3
 adb shell input keyevent 82
 adb shell wm dismiss-keyguard
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
