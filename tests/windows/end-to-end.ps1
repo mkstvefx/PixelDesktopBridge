@@ -37,7 +37,7 @@ function Complete-HardwareTest([int]$Minutes = 12) {
                 Start-Sleep 5; [void](Show-Desktop); Save-Screen desktop | Out-Host
                 [bool]((Invoke-Phone 'dumpsys window windows') -match "Window #\d+ Window\{.*Taskbar")
             }
-            'Move a window' { Start-Sleep 8; $moved = Move-PhoneWindow documentsui 170 90; Write-Host "$($moved.App) $($moved.From) -> $($moved.To)"; Save-Screen moved | Out-Host; $true }
+            'Move a window' { Start-Sleep 8; $moved = Move-PhoneWindow documentsui 170 90; Write-Host "$($moved.App) $($moved.From) -> $($moved.To)"; Save-Screen moved | Out-Host; $moved.HasMoved }
             'Type something' { Write-ToPhone 'lazy-42'; Save-Screen typed | Out-Host; $true }
             'Which keyboard and pointer?' { $false } # Neither: the input came from this script.
             'Look at the phone' {
@@ -86,7 +86,7 @@ function Write-ToPhone([string]$Word) {
         [void](Invoke-Phone "pm grant com.google.android.contacts android.permission.$permission")
     }
     [void](Invoke-Phone "am start --display $((Get-Desktop).Id) -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact")
-    $field = Wait-Phone 'opening a form' { Find-OnPhone -Class 'android.widget.EditText' } 60
+    $field = Wait-Phone 'opening a form' { Find-OnPhone -Class 'android.widget.EditText' } 180
     $x, $y = ConvertTo-Screen $field.X $field.Y
     Send-Click $x $y; Start-Sleep 5; Send-Text $Word; Start-Sleep 2
 }

@@ -41,6 +41,9 @@ public sealed record AcceptanceTimings
     /// <summary>For the phone to do what it was told.</summary>
     public TimeSpan Reaction { get; init; } = TimeSpan.FromSeconds(20);
 
+    /// <summary>How long windows have to stay where they are before somebody is asked to move them.</summary>
+    public TimeSpan Settle { get; init; } = TimeSpan.FromSeconds(3);
+
     /// <summary>How long the phone's screen stays off.</summary>
     public TimeSpan Dark { get; init; } = TimeSpan.FromSeconds(60);
 

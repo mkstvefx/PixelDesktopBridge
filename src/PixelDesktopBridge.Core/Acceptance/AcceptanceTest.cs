@@ -196,6 +196,8 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
             return AcceptanceOutcome.Failed;
         }
 
+        before = await ReadSettledAsync(cancellationToken).ConfigureAwait(false);
+        Measured("at rest: " + Describe(before));
         for (int i = 0; i < Attempts; i++)
         {
             if (!await AskAsync(
@@ -263,7 +265,7 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
     private async Task<AcceptanceOutcome> CheckPersistenceAsync(CancellationToken cancellationToken)
     {
         int? display = Session.State.Desktop?.Id;
-        IReadOnlyList<AppWindow> before = await ReadFloatingAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<AppWindow> before = await ReadSettledAsync(cancellationToken).ConfigureAwait(false);
         long start = Stopwatch.GetTimestamp();
         int samples = 0;
         int good = 0;
@@ -376,6 +378,26 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
 
     private async Task<IReadOnlyList<AppWindow>> ReadFloatingAsync(CancellationToken cancellationToken) =>
         [.. (await ReadDesktopAsync(cancellationToken).ConfigureAwait(false)).Windows.Windows.Where(w => w.IsFreeform)];
+
+    /// <summary>
+    /// Android arranges new windows itself for a moment. Waits until that is over, so that it is not mistaken for something that the
+    /// person has done.
+    /// </summary>
+    private async Task<IReadOnlyList<AppWindow>> ReadSettledAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<AppWindow> windows = await ReadFloatingAsync(cancellationToken).ConfigureAwait(false);
+        await UntilAsync(
+            async () =>
+            {
+                IReadOnlyList<AppWindow> earlier = windows;
+                await Task.Delay(Timings.Settle, cancellationToken).ConfigureAwait(false);
+                windows = await ReadFloatingAsync(cancellationToken).ConfigureAwait(false);
+                return windows.SequenceEqual(earlier);
+            },
+            Timings.Reaction,
+            cancellationToken).ConfigureAwait(false);
+        return windows;
+    }
 
     private async Task<bool> AskAsync(string title, string text, CancellationToken cancellationToken, string yes = "Yes", string no = "No")
     {

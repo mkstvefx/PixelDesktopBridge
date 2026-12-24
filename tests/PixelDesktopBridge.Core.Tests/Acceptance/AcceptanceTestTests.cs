@@ -15,6 +15,7 @@ public sealed class AcceptanceTestTests : BridgeTest
     {
         Start = TimeSpan.FromSeconds(8),
         Reaction = TimeSpan.FromMilliseconds(800),
+        Settle = TimeSpan.FromMilliseconds(150),
         Dark = TimeSpan.FromMilliseconds(300),
         Sample = TimeSpan.FromMilliseconds(50),
         Cable = TimeSpan.FromSeconds(6),
@@ -59,6 +60,18 @@ public sealed class AcceptanceTestTests : BridgeTest
         Assert.Equal(AcceptanceOutcome.Failed, OutcomeOf(test, "E"));
         Assert.Contains("the phone's screen as On", EvidenceOf(test, "E"));
         Assert.Equal([AcceptanceOutcome.Open, AcceptanceOutcome.Open, AcceptanceOutcome.Open], [OutcomeOf(test, "F"), OutcomeOf(test, "G"), OutcomeOf(test, "H")]);
+    }
+
+    [Fact]
+    public async Task A_window_that_Android_has_moved_was_not_moved_by_the_person()
+    {
+        Phone.ArrangesWindowsLate = true;
+        AcceptanceTest test = await CreateAsync(new Person(Phone) { Drags = false });
+
+        await test.RunAsync(Token);
+
+        Assert.Equal(AcceptanceOutcome.Failed, OutcomeOf(test, "C"));
+        Assert.Contains("no window has moved", EvidenceOf(test, "C"));
     }
 
     [Fact]
@@ -147,6 +160,8 @@ public sealed class AcceptanceTestTests : BridgeTest
 
         public bool LeavesCableIn { get; init; }
 
+        public bool Drags { get; init; } = true;
+
         public bool TypesOnAnotherLayout { get; init; }
 
         public Action<AcceptanceQuestion>? OnQuestion { get; init; }
@@ -157,7 +172,7 @@ public sealed class AcceptanceTestTests : BridgeTest
             cancellationToken.ThrowIfCancellationRequested();
             switch (question.Title)
             {
-                case "Move a window":
+                case "Move a window" when Drags:
                     phone.Drag("com.google.android.documentsui", 150, 100);
                     break;
                 case "Type something":

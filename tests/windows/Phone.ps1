@@ -81,13 +81,20 @@ function ConvertTo-Screen([double]$X, [double]$Y) {
 }
 
 # Takes a window by its title bar and moves it, with the mouse of this computer.
-function Move-PhoneWindow([string]$App, [int]$ByX, [int]$ByY) {
+function Move-PhoneWindow([string]$App, [int]$ByX, [int]$ByY, [int]$Tries = 10) {
     $desktop = Get-Desktop
     $before = Get-PhoneWindow $App $desktop.Id | Select-Object -First 1
-    $x, $y = ConvertTo-Screen ($before.Left + ($before.Right - $before.Left) * 0.4) ($before.Top + 21 * $desktop.Density / 160)
-    $toX, $toY = ConvertTo-Screen ($before.Left + ($before.Right - $before.Left) * 0.4 + $ByX) ($before.Top + 21 * $desktop.Density / 160 + $ByY)
-    Send-Drag $x $y $toX $toY
-    Start-Sleep 2
-    $after = Get-PhoneWindow $App $desktop.Id | Select-Object -First 1
+    $gripX = $before.Left + ($before.Right - $before.Left) * 0.4; $gripY = $before.Top + 21 * $desktop.Density / 160
+    # An app that was just opened has a place before it has a picture, which on a slow computer takes a while. Until then there is
+    # nothing to take hold of.
+    foreach ($try in 1..$Tries) {
+        $x, $y = ConvertTo-Screen $gripX $gripY
+        $toX, $toY = ConvertTo-Screen ($gripX + $ByX) ($gripY + $ByY)
+        Send-Drag $x $y $toX $toY
+        Start-Sleep 3
+        $after = Get-PhoneWindow $App $desktop.Id | Select-Object -First 1
+        if ($after.Left -ne $before.Left -or $after.Top -ne $before.Top) { break }
+        Write-Host "no window there yet, try $try"
+    }
     [pscustomobject]@{ App = $before.App; From = "$($before.Left),$($before.Top)"; To = "$($after.Left),$($after.Top)"; HasMoved = $before.Left -ne $after.Left -or $before.Top -ne $after.Top }
 }

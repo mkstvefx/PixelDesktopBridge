@@ -129,6 +129,9 @@ internal sealed partial class FakePhone
         }
     }
 
+    /// <summary>Android gives a new window its final place only after a moment.</summary>
+    public bool ArrangesWindowsLate { get; set; }
+
     /// <summary>What happens when the person drags a window.</summary>
     public void Drag(string package, int x, int y)
     {
@@ -350,7 +353,12 @@ internal sealed partial class FakePhone
         }
         else if (command.StartsWith("am start --display", StringComparison.Ordinal))
         {
-            Open(_nextTask++, command.EndsWith("VIEW_DOWNLOADS", StringComparison.Ordinal) ? "com.google.android.documentsui" : "com.android.settings");
+            string app = command.EndsWith("VIEW_DOWNLOADS", StringComparison.Ordinal) ? "com.google.android.documentsui" : "com.android.settings";
+            Open(_nextTask++, app);
+            if (ArrangesWindowsLate)
+            {
+                _ = Task.Delay(60).ContinueWith(_ => Drag(app, 30, 30), TaskScheduler.Default);
+            }
         }
         else if (command.StartsWith("uiautomator dump", StringComparison.Ordinal))
         {

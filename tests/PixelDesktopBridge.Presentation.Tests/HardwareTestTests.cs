@@ -90,6 +90,7 @@ public sealed class HardwareTestTests : AppTest
         {
             Start = TimeSpan.FromSeconds(8),
             Reaction = TimeSpan.FromSeconds(2),
+            Settle = TimeSpan.FromMilliseconds(100),
             Dark = TimeSpan.FromMilliseconds(200),
             Sample = TimeSpan.FromMilliseconds(50),
             Cable = TimeSpan.FromSeconds(6),
