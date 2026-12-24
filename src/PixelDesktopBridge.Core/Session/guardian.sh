@@ -39,8 +39,6 @@ say() { echo "$1" 2>/dev/null; }
 allowed() {
     case "$1:$2" in
         global:stay_on_while_plugged_in) return 0 ;;
-        global:enable_freeform_support) return 0 ;;
-        global:overlay_display_devices) return 0 ;;
         secure:mirror_built_in_display) return 0 ;;
         secure:show_ime_with_hard_keyboard) return 0 ;;
         system:screen_off_timeout) return 0 ;;

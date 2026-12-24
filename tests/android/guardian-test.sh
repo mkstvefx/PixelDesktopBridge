@@ -75,14 +75,14 @@ value() { if [ -f "$DB/$1" ]; then cat "$DB/$1"; else echo absent; fi; }
 orderly_end() {
     begin "orderly end"
     echo 3 > "$DB/global.stay_on_while_plugged_in"; echo 30000 > "$DB/system.screen_off_timeout"; echo 1 > "$DB/system.screen_brightness_mode"
-    out=$(printf 'ping\nset global stay_on_while_plugged_in 7\nset global enable_freeform_support 1\npanel off\nend\n' | guardian | tr '\n' '|')
-    expect "replies" "$out" "ready|ok ping|ok set stay_on_while_plugged_in|ok set enable_freeform_support|ok panel off|restored|"
+    out=$(printf 'ping\nset global stay_on_while_plugged_in 7\nset secure mirror_built_in_display 1\npanel off\nend\n' | guardian | tr '\n' '|')
+    expect "replies" "$out" "ready|ok ping|ok set stay_on_while_plugged_in|ok set mirror_built_in_display|ok panel off|restored|"
     expect "existing value restored" "$(value global.stay_on_while_plugged_in)" 3
-    expect "absent value removed again" "$(value global.enable_freeform_support)" absent
+    expect "absent value removed again" "$(value secure.mirror_built_in_display)" absent
     expect "timeout and brightness mode restored" "$(value system.screen_off_timeout)/$(value system.screen_brightness_mode)" 30000/1
     expect "panel back on" "$(value panel)" ON
     expect "state file gone" "$(value state)" absent
-    expect "changes were applied before" "$(grep -c -e 'put global stay_on_while_plugged_in 7' -e 'put global enable_freeform_support 1' -e 'put system screen_off_timeout 2147483647' -e 'put system screen_brightness_mode 0' "$DB/log")" 4
+    expect "changes were applied before" "$(grep -c -e 'put global stay_on_while_plugged_in 7' -e 'put secure mirror_built_in_display 1' -e 'put system screen_off_timeout 2147483647' -e 'put system screen_brightness_mode 0' "$DB/log")" 4
 }
 
 panel_on_again() {
@@ -189,21 +189,21 @@ hangup_signal_with_closed_pipes() {
     mkfifo "$DB/in" "$DB/outp"
     PATH="$WORK/bin:$PATH" "$SHELL_UNDER_TEST" -c "$(cat "$GUARDIAN")" < "$DB/in" > "$DB/outp" & pid=$!
     exec 7> "$DB/in" 8< "$DB/outp"
-    printf 'panel off\nset global enable_freeform_support 1\n' >&7
+    printf 'panel off\nset secure mirror_built_in_display 1\n' >&7
     for _ in 1 2 3; do read -r -t 5 _ <&8; done
-    expect "changes active" "$(value panel)/$(value global.enable_freeform_support)" OFF/1
+    expect "changes active" "$(value panel)/$(value secure.mirror_built_in_display)" OFF/1
     exec 8<&-; kill -HUP "$pid"; exec 7>&-
     wait "$pid"
-    expect "restored" "$(value panel)/$(value global.enable_freeform_support)" ON/absent
+    expect "restored" "$(value panel)/$(value secure.mirror_built_in_display)" ON/absent
 }
 
 crash_recovery() {
     begin "crash recovery"
-    printf 'global stay_on_while_plugged_in 0\nglobal enable_freeform_support null\n' > "$DB/state"
-    echo 7 > "$DB/global.stay_on_while_plugged_in"; echo 1 > "$DB/global.enable_freeform_support"; echo OFF > "$DB/panel"
+    printf 'global stay_on_while_plugged_in 0\nsecure mirror_built_in_display null\n' > "$DB/state"
+    echo 7 > "$DB/global.stay_on_while_plugged_in"; echo 1 > "$DB/secure.mirror_built_in_display"; echo OFF > "$DB/panel"
     out=$(printf 'end\n' | guardian | tr '\n' '|')
     expect "announces recovery" "$out" "recovered|ready|restored|"
-    expect "old session repaired" "$(value global.stay_on_while_plugged_in)/$(value global.enable_freeform_support)/$(value panel)" 0/absent/ON
+    expect "old session repaired" "$(value global.stay_on_while_plugged_in)/$(value secure.mirror_built_in_display)/$(value panel)" 0/absent/ON
 }
 
 connection_that_is_back_at_once() {
@@ -227,17 +227,17 @@ number_of_a_guardian_that_is_long_gone() {
 
 hostile_input() {
     begin "hostile input"
-    out=$(printf '%s\n' 'set global adb_enabled 0' 'set global enable_freeform_support $(id)' 'set global enable_freeform_support 1;id' \
+    out=$(printf '%s\n' 'set global adb_enabled 0' 'set global enable_freeform_support 1' 'set secure mirror_built_in_display $(id)' 'set secure mirror_built_in_display 1;id' \
         'panel ../../x' 'rm -rf /' 'set secure lock_screen_owner_info x' '`id`' 'lock-at-end maybe' 'end' | guardian | tr '\n' '|')
-    expect "everything refused" "$out" "ready|error set adb_enabled|error set enable_freeform_support|error set enable_freeform_support|error panel|error unknown|error set lock_screen_owner_info|error unknown|error lock-at-end|restored|"
+    expect "everything refused" "$out" "ready|error set adb_enabled|error set enable_freeform_support|error set mirror_built_in_display|error set mirror_built_in_display|error panel|error unknown|error set lock_screen_owner_info|error unknown|error lock-at-end|restored|"
     expect "nothing executed" "$(wc -l < "$DB/log")" 0
 }
 
 tampered_state_file() {
     begin "tampered state file"
-    printf 'global adb_enabled 0\nsecure location_mode 0\nglobal enable_freeform_support 0\n' > "$DB/state"
+    printf 'global adb_enabled 0\nsecure location_mode 0\nsecure mirror_built_in_display 0\n' > "$DB/state"
     printf 'end\n' | guardian > /dev/null
-    expect "only known settings touched" "$(grep -v power-reset "$DB/log" | tr '\n' '|')" "put global enable_freeform_support 0|"
+    expect "only known settings touched" "$(grep -v power-reset "$DB/log" | tr '\n' '|')" "put secure mirror_built_in_display 0|"
 }
 
 repeated_change_keeps_the_first_original() {
