@@ -5,7 +5,7 @@ namespace PixelDesktopBridge.Core.Phone;
 
 /// <summary>
 /// Every command that is run on the phone, apart from those of the guardian and of scrcpy. They consist of constants and
-/// numbers only.
+/// numbers only, and nothing that comes from outside gets into them.
 /// </summary>
 public sealed class PhoneShell(AdbClient adb)
 {
@@ -65,6 +65,42 @@ public sealed class PhoneShell(AdbClient adb)
     /// <summary>Opens Android's page for the layout of hardware keyboards.</summary>
     public Task ShowKeyboardSettingsAsync(string serial, int displayId, CancellationToken cancellationToken = default) =>
         RunAsync(serial, Invariant($"am start --display {displayId} -a android.settings.HARD_KEYBOARD_SETTINGS"), cancellationToken);
+
+    /// <summary>Opens Android's settings on a display.</summary>
+    public Task OpenSettingsAsync(string serial, int displayId, CancellationToken cancellationToken = default) =>
+        RunAsync(serial, Invariant($"am start --display {displayId} -a android.settings.SETTINGS"), cancellationToken);
+
+    /// <summary>Opens the folder for downloads on a display.</summary>
+    public Task OpenFilesAsync(string serial, int displayId, CancellationToken cancellationToken = default) =>
+        RunAsync(serial, Invariant($"am start --display {displayId} -a android.intent.action.VIEW_DOWNLOADS"), cancellationToken);
+
+    public async Task<PhoneSecurity> GetSecurityAsync(string serial, CancellationToken cancellationToken = default)
+    {
+        ShellResult result = await adb.ShellAsync(serial, PhoneSecurity.Command, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return PhoneSecurity.Parse(result.Output);
+    }
+
+    /// <summary>
+    /// How many elements on the phone's displays contain a word. Only the number leaves the phone, not what is on the displays.
+    /// </summary>
+    /// <param name="serial">The phone.</param>
+    /// <param name="word">Lower case letters, digits and hyphens.</param>
+    /// <param name="cancellationToken">Stops waiting for the phone.</param>
+    public async Task<int> CountOnScreenAsync(string serial, string word, CancellationToken cancellationToken = default)
+    {
+        if (word.Length == 0 || word.Any(c => c is not (>= 'a' and <= 'z' or >= '0' and <= '9' or '-')))
+        {
+            throw new ArgumentException("The word would have to be quoted.", nameof(word));
+        }
+
+        const string File = "/data/local/tmp/pixeldesktopbridge-ui.xml";
+        ShellResult result = await adb.ShellAsync(
+            serial,
+            $"uiautomator dump --windows {File} > /dev/null 2>&1; grep -o 'text=\"[^\"]*{word}' {File} | wc -l; rm -f {File}",
+            TimeSpan.FromSeconds(30),
+            cancellationToken).ConfigureAwait(false);
+        return int.TryParse(result.Output.Trim(), CultureInfo.InvariantCulture, out int count) ? count : 0;
+    }
 
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 

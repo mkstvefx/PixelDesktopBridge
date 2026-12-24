@@ -19,6 +19,7 @@ internal sealed partial class FakePhone
     private readonly List<Window> _windows = [];
     private readonly List<Func<string, Task>> _guardians = [];
     private int _nextDisplay = 2;
+    private int _nextTask = 900;
     private int? _desktop;
     private string _desktopSize = "";
     private int _density;
@@ -66,6 +67,11 @@ internal sealed partial class FakePhone
 
     public bool DrawsTitleBars { get; set; } = true;
 
+    public string DeviceCode { get; set; } = "komodo";
+
+    /// <summary>What a text field on the desktop shows.</summary>
+    public string Typed { get; set; } = "";
+
     /// <summary>What a new scrcpy does instead of showing a desktop.</summary>
     public Func<FakeClient, Task>? ClientScript { get; set; }
 
@@ -111,6 +117,16 @@ internal sealed partial class FakePhone
         lock (_lock)
         {
             _windows.Insert(0, new Window(taskId, package, _desktop ?? 0));
+        }
+    }
+
+    /// <summary>What happens when the person drags a window.</summary>
+    public void Drag(string package, int x, int y)
+    {
+        lock (_lock)
+        {
+            int i = _windows.FindIndex(w => w.Package == package);
+            _windows[i] = _windows[i] with { Left = _windows[i].Left + x, Top = _windows[i].Top + y };
         }
     }
 
@@ -266,7 +282,7 @@ internal sealed partial class FakePhone
             return new ShellReply(0, $"""
                 ro.product.manufacturer=Google
                 ro.product.model=Pixel 9 Pro XL
-                ro.product.device=komodo
+                ro.product.device={DeviceCode}
                 ro.build.version.release=17
                 ro.build.version.sdk={ApiLevel}
                 sys.boot_completed={(IsStarted ? 1 : 0)}
@@ -283,6 +299,11 @@ internal sealed partial class FakePhone
             return new ShellReply(0, DescribeStatus());
         }
 
+        if (command == PhoneSecurity.Command)
+        {
+            return new ShellReply(0, "2000\ngreen\n1\n");
+        }
+
         Log.Enqueue(command);
         if (command.EndsWith("enable_freeform_support 1", StringComparison.Ordinal) || command.EndsWith("delete global enable_freeform_support", StringComparison.Ordinal))
         {
@@ -295,6 +316,15 @@ internal sealed partial class FakePhone
         else if (command == "wm dismiss-keyguard")
         {
             IsLocked = IsLocked && HasPin;
+        }
+        else if (command.StartsWith("am start --display", StringComparison.Ordinal))
+        {
+            Open(_nextTask++, command.EndsWith("VIEW_DOWNLOADS", StringComparison.Ordinal) ? "com.google.android.documentsui" : "com.android.settings");
+        }
+        else if (command.StartsWith("uiautomator dump", StringComparison.Ordinal))
+        {
+            string word = WordCommand().Match(command).Groups["word"].Value;
+            return new ShellReply(0, Typed.Contains(word, StringComparison.Ordinal) ? "1\n" : "0\n");
         }
         else if (MoveCommand().Match(command) is { Success: true } move)
         {
@@ -339,7 +369,7 @@ internal sealed partial class FakePhone
 
                 foreach (Window window in _windows.Where(w => w.Display == id))
                 {
-                    text.Append(CultureInfo.InvariantCulture, $"   │     │  │  ├─ Task={window.TaskId} type=standard mode={mode} override-mode=undefined bounds=[10,20][810,620]\n");
+                    text.Append(CultureInfo.InvariantCulture, $"   │     │  │  ├─ Task={window.TaskId} type=standard mode={mode} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + 800},{window.Top + 600}]\n");
                     text.Append(CultureInfo.InvariantCulture, $$"""   │     │  │  │  └─ ActivityRecord{1 u0 {{window.Package}}/.Main t{{window.TaskId}}} type=standard{{"\n"}}""");
                 }
             }
@@ -351,5 +381,8 @@ internal sealed partial class FakePhone
     [GeneratedRegex(@"desktopmode moveTaskToDesk (?<task>\d+) (?<desk>\d+)$", RegexOptions.CultureInvariant)]
     private static partial Regex MoveCommand();
 
-    private sealed record Window(int TaskId, string Package, int Display);
+    [GeneratedRegex(@"\[\^""\]\*(?<word>[^']+)'", RegexOptions.CultureInvariant)]
+    private static partial Regex WordCommand();
+
+    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20);
 }

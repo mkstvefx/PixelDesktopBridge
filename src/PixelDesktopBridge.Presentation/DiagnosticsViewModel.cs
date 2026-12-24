@@ -31,9 +31,12 @@ public sealed partial class DiagnosticsViewModel : ObservableObject, IDisposable
         _engine = engine;
         _platform = platform;
         _version = version;
+        HardwareTest = new HardwareTestViewModel(app, engine, platform, version);
         Log = [.. engine.Log.Recent.TakeLast(LinesShown).Select(ToLine)];
         engine.Log.Added += OnLogged;
     }
+
+    public HardwareTestViewModel HardwareTest { get; }
 
     /// <summary>Oldest first.</summary>
     public ObservableCollection<LogLine> Log { get; }
@@ -70,6 +73,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject, IDisposable
         CanUndoPreparation = HasPhone && state.Phone!.Details is { FreeformSettingEnabled: true };
         SetIfChanged(Checks, [.. (state.Phone?.Checks ?? []).Select(ToFact)], v => Checks = v);
         SetIfChanged(Facts, Describe(state), v => Facts = v);
+        HardwareTest.Update(state);
         if (!HasPhone)
         {
             Displays = [];

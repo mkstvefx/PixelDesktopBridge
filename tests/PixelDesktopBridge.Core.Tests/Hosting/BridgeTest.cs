@@ -32,6 +32,8 @@ public abstract class BridgeTest : IAsyncLifetime
 
     private protected TestLog Log => _engine.Log;
 
+    private protected Core.Phone.PhoneShell FakeShell => new(_engine.Adb);
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public async ValueTask DisposeAsync()

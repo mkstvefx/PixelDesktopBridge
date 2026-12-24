@@ -115,6 +115,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _engine.Bridge.Changed -= OnEngineChanged;
         _engine.Settings.Changed -= OnEngineChanged;
         Diagnostics.Dispose();
+        await Diagnostics.HardwareTest.StopAsync();
         await _closing.CancelAsync();
         await _engine.DisposeAsync();
         _closing.Dispose();
