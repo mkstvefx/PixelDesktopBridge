@@ -115,30 +115,25 @@ function Set-Choice([string]$Title, [string]$Entry) {
     throw "'$Title' does not offer '$Entry'"
 }
 
-# Puts a path into Windows' own dialog for saving files and confirms it.
-function Save-ToFile([string]$Path, [int]$Seconds = 20) {
-    $isDialog = [System.Windows.Automation.PropertyCondition]::new($Automation::ClassNameProperty, '#32770')
+# Puts a path into Windows' own dialog for saving files and confirms it. Its controls are classic windows, which UI Automation
+# shows late and without any abilities. So they get classic messages. Needs Input.ps1.
+function Save-ToFile([string]$Path, [int]$Seconds = 60) {
     $end = (Get-Date).AddSeconds($Seconds)
     do {
         Start-Sleep -Milliseconds 400
-        $dialog = (Get-AppWindow).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $isDialog)
-        if (-not $dialog) { $dialog = $Automation::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $isDialog) }
-        if ((Get-Date) -gt $end) { throw 'the dialog for saving a file did not open' }
-    } until ($dialog)
-    # Its controls are classic windows, which UI Automation shows without any abilities. So they get classic messages.
-    function Find-InDialog($In, [string]$Id) {
-        do {
-            $found = $In.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.PropertyCondition]::new($Automation::AutomationIdProperty, $Id))
-            if ($found) { return $found }
-            Start-Sleep -Milliseconds 300
-        } while ((Get-Date) -lt $end)
-        throw "the dialog for saving a file has no element $Id"
-    }
-    $name = Find-InDialog (Find-InDialog $dialog 'FileNameControlHost') '1001'
-    [Input32]::SetText($name.Current.NativeWindowHandle, $Path)
-    [Input32]::ClickButton((Find-InDialog $dialog '1').Current.NativeWindowHandle)
-    foreach ($i in 1..20) { if (Test-Path $Path) { return }; Start-Sleep -Milliseconds 300 }
-    throw "$Path was not written"
+        foreach ($dialog in [Input32]::Dialogs()) {
+            $name = [Input32]::Control($dialog, 'Edit', 1001); $save = [Input32]::Control($dialog, 'Button', 1)
+            if ($name -eq [IntPtr]::Zero -or $save -eq [IntPtr]::Zero) { continue }
+            Start-Sleep 1
+            [Input32]::SetText($name, $Path); [Input32]::ClickButton($save)
+            foreach ($i in 1..30) { if (Test-Path $Path) { return }; Start-Sleep -Milliseconds 300 }
+            # Did the dialog keep the name that the application has suggested?
+            Get-ChildItem ([Environment]::GetFolderPath('MyDocuments')) -Filter 'PixelDesktopBridge*' | Out-Host
+            throw "$Path was not written"
+        }
+    } while ((Get-Date) -lt $end)
+    foreach ($dialog in [Input32]::Dialogs()) { "dialog ${dialog}: $([Input32]::Controls($dialog) -join ', ')" | Out-Host }
+    throw 'the dialog for saving a file did not open'
 }
 
 # All texts of the window from top to bottom, for the log.

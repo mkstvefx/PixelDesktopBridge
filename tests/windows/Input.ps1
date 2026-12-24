@@ -4,6 +4,7 @@ Add-Type @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 public static class Input32 {
     [StructLayout(LayoutKind.Sequential)] struct MouseInput { public int X, Y, Data, Flags, Time; public IntPtr Extra; }
@@ -20,6 +21,30 @@ public static class Input32 {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr w, string text);
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, int message, IntPtr w, IntPtr l);
+    delegate bool Visitor(IntPtr window, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visitor, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visitor visitor, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    static string ClassOf(IntPtr window) { var name = new StringBuilder(256); GetClassNameW(window, name, 256); return name.ToString(); }
+    // The visible dialogs of all programs.
+    public static IntPtr[] Dialogs() {
+        var found = new List<IntPtr>();
+        EnumWindows((w, l) => { if (IsWindowVisible(w) && ClassOf(w) == "#32770") found.Add(w); return true; }, IntPtr.Zero);
+        return found.ToArray();
+    }
+    // The control of a dialog with this class and number, at any depth. Zero if there is none.
+    public static IntPtr Control(IntPtr dialog, string type, int id) {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(dialog, (w, l) => { if (GetDlgCtrlID(w) != id || ClassOf(w) != type) return true; found = w; return false; }, IntPtr.Zero);
+        return found;
+    }
+    public static string[] Controls(IntPtr dialog) {
+        var all = new List<string>();
+        EnumChildWindows(dialog, (w, l) => { all.Add(ClassOf(w) + " " + GetDlgCtrlID(w)); return true; }, IntPtr.Zero);
+        return all.ToArray();
+    }
     public static void SetText(IntPtr window, string text) { SendMessageW(window, 0x000C, IntPtr.Zero, text); }
     public static void ClickButton(IntPtr window) { PostMessageW(window, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
 

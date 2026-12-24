@@ -88,7 +88,12 @@ function Write-ToPhone([string]$Word) {
     [void](Invoke-Phone "am start --display $((Get-Desktop).Id) -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact")
     $field = Wait-Phone 'opening a form' { Find-OnPhone -Class 'android.widget.EditText' } 180
     $x, $y = ConvertTo-Screen $field.X $field.Y
-    Send-Click $x $y; Start-Sleep 5; Send-Text $Word; Start-Sleep 2
+    Send-Click $x $y; Start-Sleep 5
+    # What arrives at the phone's kernel tells a letter that was sent twice from one that Android has repeated.
+    $log = '/data/local/tmp/keys.log'
+    [void](Invoke-Phone "nohup setsid timeout 20 getevent -lt > $log 2>/dev/null < /dev/null &"); Start-Sleep 1
+    Send-Text $Word; Start-Sleep 2
+    '::group::keys that the phone has received' | Out-Host; Invoke-Phone "grep EV_KEY $log | head -40; rm $log" | Out-Host; '::endgroup::' | Out-Host
 }
 
 Write-Title 'install and start'
