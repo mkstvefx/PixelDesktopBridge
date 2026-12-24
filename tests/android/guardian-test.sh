@@ -66,6 +66,9 @@ expect() { # description, actual, expected
 }
 pings() { for _ in $(seq "$1"); do sleep 0.5; echo ping; done; } # half a second apart
 talk() { guardian | grep -v 'ok ping' | tr '\n' '|'; }
+await() { # what the guardian does next, how often it has done it by then
+    for _ in $(seq 100); do [ "$(grep -c -e "$1" "$DB/log")" -ge "${2:-1}" ] && break; sleep 0.1; done; sleep 0.1
+}
 value() { if [ -f "$DB/$1" ]; then cat "$DB/$1"; else echo absent; fi; }
 
 orderly_end() {
@@ -84,14 +87,14 @@ orderly_end() {
 panel_on_again() {
     begin "panel on again"
     echo 30000 > "$DB/system.screen_off_timeout"
-    out=$( (printf 'set global stay_on_while_plugged_in 7\npanel off\npanel on\n'; sleep 0.5; printf '%s/%s/%s\n' "$(value panel)" "$(value system.screen_off_timeout)" "$(value global.stay_on_while_plugged_in)" >&2; echo end) 2> "$DB/during" | guardian | tr '\n' '|')
+    out=$( (printf 'set global stay_on_while_plugged_in 7\npanel off\npanel on\n'; await 'delete system screen_brightness_mode'; printf '%s/%s/%s\n' "$(value panel)" "$(value system.screen_off_timeout)" "$(value global.stay_on_while_plugged_in)" >&2; echo end) 2> "$DB/during" | guardian | tr '\n' '|')
     expect "replies" "$out" "ready|ok set stay_on_while_plugged_in|ok panel off|ok panel on|restored|"
     expect "only the panel's settings are restored, the session keeps the rest" "$(value during)" ON/30000/7
 }
 
 panel_on_while_the_phone_sleeps() {
     begin "panel on while the phone sleeps"
-    out=$( (echo 'panel off'; sleep 0.5; touch "$DB/asleep"; echo 'panel on'; sleep 0.5; value panel >&2; echo end) 2> "$DB/during" | guardian | tr '\n' '|')
+    out=$( (echo 'panel off'; await power-off; touch "$DB/asleep"; echo 'panel on'; await 'keyevent 224'; value panel >&2; echo end) 2> "$DB/during" | guardian | tr '\n' '|')
     expect "replies" "$out" "ready|ok panel off|ok panel on|restored|"
     expect "the phone is woken" "$(value during)" ON
 }
@@ -113,7 +116,7 @@ panel_that_does_not_obey() {
 
 Android_relights_the_panel() {
     begin "Android relights the panel"
-    out=$( (echo 'panel off'; pings 2; echo ON > "$DB/panel"; pings 1; sleep 0.5; value panel > "$DB/after"; echo end) | talk)
+    out=$( (echo 'panel off'; pings 2; echo ON > "$DB/panel"; pings 1; await power-off 2; value panel > "$DB/after"; echo end) | talk)
     expect "switched off again and reported" "$out" "ready|ok panel off|event panel relit|restored|"
     expect "off again while the session runs" "$(value after)" OFF
 }
