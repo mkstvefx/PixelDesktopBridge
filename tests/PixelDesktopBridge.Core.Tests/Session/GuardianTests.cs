@@ -79,7 +79,10 @@ public sealed class GuardianTests : IAsyncLifetime
 
         Assert.False(await guardian.Ended.WaitAsync(Token));
         Assert.False(await guardian.EndAsync());
-        Assert.Equal("restored by itself", _phone.Log.Last());
+        while (_phone.Log.Last() != "restored by itself")
+        {
+            await Task.Delay(10, Token);
+        }
     }
 
     [Fact]

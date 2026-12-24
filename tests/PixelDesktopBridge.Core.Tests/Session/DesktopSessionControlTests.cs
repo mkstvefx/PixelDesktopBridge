@@ -1,0 +1,122 @@
+using PixelDesktopBridge.Core.Session;
+using Xunit;
+
+namespace PixelDesktopBridge.Core.Tests.Session;
+
+/// <summary>What can be done while a session runs.</summary>
+public sealed class DesktopSessionControlTests : SessionTest
+{
+    [Fact]
+    public async Task The_phone_can_be_unlocked_in_a_window_of_its_own()
+    {
+        Phone.IsLocked = Phone.HasPin = true;
+        DesktopSession session = await StartAsync(Options with { StartsWithPanelOff = true });
+        await UntilAsync(session, s => s.Phase == SessionPhase.WaitingForUnlock);
+
+        await session.ShowPhoneScreenAsync(Token);
+        await UntilAsync(() => Phone.Log.Contains("phone screen shown"));
+        Phone.IsLocked = false;
+
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, IsPanelOff: true });
+        List<string> log = [.. Phone.Log];
+        Assert.True(log.IndexOf("phone screen closed") < log.IndexOf("panel off"));
+        Assert.Equal(2, Phone.Clients.Count);
+    }
+
+    [Fact]
+    public async Task Locking_the_phone_during_a_session_does_not_end_it()
+    {
+        DesktopSession session = await StartAsync(Options with { StartsWithPanelOff = true });
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, IsPanelOff: true });
+
+        Phone.IsLocked = Phone.HasPin = true;
+        Assert.Equal(SessionPhase.Running, (await UntilAsync(session, s => s.IsPhoneLocked)).Phase);
+
+        // The phone's own screen has to be on to show the lock screen, and goes off again afterwards.
+        await session.ShowPhoneScreenAsync(Token);
+        await UntilAsync(session, s => !s.IsPanelOff);
+        await UntilAsync(() => Phone.Log.Contains("phone screen shown"));
+        Phone.IsLocked = false;
+
+        await UntilAsync(session, s => s is { IsPhoneLocked: false, IsPanelOff: true });
+        Assert.Contains("phone screen closed", Phone.Log);
+        Assert.False(Phone.Clients.First().Gone.IsCompleted);
+    }
+
+    [Fact]
+    public async Task The_panel_follows_the_buttons()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Assert.False(Phone.IsPanelOff);
+
+        Assert.True(await session.SetPanelAsync(on: false, Token));
+        Assert.True(session.State.IsPanelOff);
+        Assert.True(Phone.IsPanelOff);
+
+        Assert.True(await session.SetPanelAsync(on: true, Token));
+        Assert.False(session.State.IsPanelOff);
+        Assert.False(Phone.IsPanelOff);
+        Assert.Equal(SessionPhase.Running, session.State.Phase);
+    }
+
+    [Fact]
+    public async Task A_panel_that_stays_on_is_not_reported_as_off()
+    {
+        Phone.RefusesPanelOff = true;
+        DesktopSession session = await StartAsync(Options with { StartsWithPanelOff = true });
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+
+        Assert.False(await session.SetPanelAsync(on: false, Token));
+
+        Assert.False(session.State.IsPanelOff);
+        Assert.Equal(SessionPhase.Running, session.State.Phase);
+    }
+
+    [Fact]
+    public async Task A_panel_switched_on_at_the_phone_stays_on()
+    {
+        DesktopSession session = await StartAsync(Options with { StartsWithPanelOff = true });
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, IsPanelOff: true });
+
+        await Phone.ReportAsync("event panel on");
+        await UntilAsync(session, s => !s.IsPanelOff);
+        await Phone.Clients.Last().ExitAsync(1);
+        await UntilAsync(session, s => s is { Reconnections: 1, Phase: SessionPhase.Running });
+
+        Assert.Single(Phone.Log, l => l == "panel off");
+        Assert.False(Phone.IsPanelOff);
+    }
+
+    [Fact]
+    public async Task A_new_resolution_reopens_the_window_with_the_same_apps()
+    {
+        SessionOptions options = Options;
+        DesktopSession session = await StartAsync(options);
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Phone.Open(51, "com.example.app");
+        await UntilAsync(session, s => s.Windows.Count == 1);
+
+        await session.ApplyAsync(options with { Client = options.Client with { Width = 2560, Height = 1440 } }, Token);
+
+        SessionState changed = await UntilAsync(session, s => s is { Phase: SessionPhase.Running, Desktop.Width: 2560, Windows.Count: 1 });
+        Assert.Equal((0, SessionPhase.Running), (changed.Reconnections, changed.Phase));
+        Assert.Equal(["com.example.app"], Phone.AppsOn(3));
+        Assert.Single(Phone.Log, l => l == "guardian started");
+    }
+
+    [Fact]
+    public async Task A_new_scale_keeps_the_window()
+    {
+        SessionOptions options = Options;
+        DesktopSession session = await StartAsync(options);
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+
+        await session.ApplyAsync(options with { Client = options.Client with { Density = 240 }, LocksPhoneAtEnd = true, ShowsOnScreenKeyboard = true }, Token);
+
+        Assert.Contains("wm density 240 -d 2", Phone.Log);
+        Assert.Contains("lock-at-end yes", Phone.Log);
+        Assert.Contains("set secure show_ime_with_hard_keyboard 1", Phone.Log);
+        Assert.Single(Phone.Clients);
+    }
+}

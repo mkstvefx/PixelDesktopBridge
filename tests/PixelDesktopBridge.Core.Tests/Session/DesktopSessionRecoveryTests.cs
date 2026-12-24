@@ -1,0 +1,132 @@
+using PixelDesktopBridge.Core.Client;
+using PixelDesktopBridge.Core.Session;
+using PixelDesktopBridge.Core.Tests.Fakes;
+using Xunit;
+
+namespace PixelDesktopBridge.Core.Tests.Session;
+
+/// <summary>What a session does when something breaks.</summary>
+public sealed class DesktopSessionRecoveryTests : SessionTest
+{
+    [Fact]
+    public async Task After_a_lost_connection_the_desktop_comes_back_with_its_windows()
+    {
+        DesktopSession session = await StartAsync(Options with { StartsWithPanelOff = true });
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Phone.Open(51, "com.example.lower");
+        Phone.Open(52, "com.example.upper");
+        await UntilAsync(session, s => s is { Windows.Count: 2, IsPanelOff: true });
+
+        await Phone.UnplugAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Reconnecting);
+        await UntilAsync(() => Phone.Log.Contains("restored by itself"));
+        Assert.Equal(["com.example.upper", "com.example.lower"], Phone.AppsOn(0));
+
+        await Phone.PlugInAsync();
+        SessionState again = await UntilAsync(session, s => s is { Phase: SessionPhase.Running, IsPanelOff: true, Windows.Count: 2 });
+
+        Assert.Equal((3, 1), (again.Desktop?.Id, again.Reconnections));
+        Assert.Equal(["com.example.upper", "com.example.lower"], Phone.AppsOn(3));
+        Assert.Contains($"moveTaskToDesk 51 {FakePhone.DeskOf(3)}", Phone.Log.First(l => l.Contains("moveTaskToDesk", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Windows_from_before_a_restart_of_the_phone_are_forgotten()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Phone.Open(51, "com.example.app");
+        await UntilAsync(session, s => s.Windows.Count == 1);
+
+        await Phone.UnplugAsync();
+        Phone.BootCount++;
+        await UntilAsync(session, s => s.Phase == SessionPhase.Reconnecting);
+        await Phone.PlugInAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+
+        Assert.DoesNotContain(Phone.Log, l => l.Contains("moveTaskToDesk", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Gives_up_when_the_phone_does_not_come_back()
+    {
+        DesktopSession session = await StartAsync(timings: Fast with { Reconnect = TimeSpan.FromMilliseconds(300) });
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+
+        await Phone.UnplugAsync();
+        await session.Completion.WaitAsync(Token);
+
+        Assert.Equal(SessionFailure.PhoneGone, session.State.Error?.Kind);
+    }
+
+    [Fact]
+    public async Task Gives_up_when_the_client_fails_again_and_again()
+    {
+        Phone.ClientScript = async client =>
+        {
+            await client.PrintErrorAsync("ERROR: Could not open video device");
+            await client.ExitAsync(1);
+        };
+        DesktopSession session = await StartAsync();
+
+        await session.Completion.WaitAsync(Token);
+
+        Assert.Equal(SessionFailure.Client, session.State.Error?.Kind);
+        Assert.Equal(["Could not open video device"], session.State.Error?.Details);
+        Assert.Equal(3, Phone.Clients.Count);
+        Assert.Equal("restored on request", Phone.Log.Last());
+    }
+
+    [Fact]
+    public async Task Survives_a_crash_of_the_client()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Phone.Open(51, "com.example.app");
+        await UntilAsync(session, s => s.Windows.Count == 1);
+
+        await Phone.Clients.Last().ExitAsync(139);
+
+        SessionState again = await UntilAsync(session, s => s is { Reconnections: 1, Phase: SessionPhase.Running, Windows.Count: 1 });
+        Assert.Equal(3, again.Desktop?.Id);
+    }
+
+    [Fact]
+    public async Task A_client_that_does_not_close_is_ended()
+    {
+        DesktopSession session = await StartAsync(timings: Fast with { Close = TimeSpan.FromMilliseconds(300) });
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        await Phone.Clients.Last().BecomeStubbornAsync();
+        await UntilAsync(() => Log.Lines.Any(l => l.Contains("stubborn", StringComparison.Ordinal)));
+
+        await session.StopAsync().WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+        Assert.Null(session.State.Error);
+        Assert.Contains(Log.Lines, l => l.Contains("did not close in time", StringComparison.Ordinal) || OperatingSystem.IsWindows());
+        Assert.Equal("restored on request", Phone.Log.Last());
+    }
+
+    [Fact]
+    public async Task A_program_that_cannot_be_started_is_reported()
+    {
+        DesktopSession session = await StartAsync(installation: FakeClient.Installation with { ClientPath = FakeClient.Installation.ServerPath });
+
+        await session.Completion.WaitAsync(Token);
+
+        Assert.Equal(SessionFailure.Client, session.State.Error?.Kind);
+        Assert.Equal("restored on request", Phone.Log.Last());
+    }
+
+    [Fact]
+    public async Task Missing_files_are_reported_before_the_phone_is_touched()
+    {
+        ClientInstallation broken = FakeClient.Installation with { ServerPath = "/nowhere/pixeldesktopbridge-server" };
+        DesktopSession session = await StartAsync(installation: broken);
+
+        await session.Completion.WaitAsync(Token);
+
+        Assert.Equal(SessionFailure.Installation, session.State.Error?.Kind);
+        Assert.Equal(["/nowhere/pixeldesktopbridge-server"], session.State.Error?.Details);
+        Assert.Empty(Phone.Log);
+    }
+}
