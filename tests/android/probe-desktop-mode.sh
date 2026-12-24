@@ -377,6 +377,7 @@ power_() {
 killed() {
     title "killed: USB debugging is switched off while the panel is dark, which kills adbd and all it has started"
     "$ADB" root > /dev/null; sleep 3; "$ADB" wait-for-device
+    sh_ settings put system screen_off_timeout 600000 # The emulator's own value is the one the guardian sets.
     local pipe; pipe=$(mktemp -u); mkfifo "$pipe"
     "$ADB" shell "$(cat "$GUARDIAN")" < "$pipe" & exec 6> "$pipe"
     printf 'set global stay_on_while_plugged_in 7\npanel off\n' >&6; sleep 3; echo ping >&6

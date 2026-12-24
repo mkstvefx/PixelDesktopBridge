@@ -1,0 +1,31 @@
+# Builds and tests everything and drafts a release with the installer. To be started by hand under "Actions". Nothing becomes
+# public before the owner has looked at the draft and publishes it, which also creates the tag.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/build.yml
+
+  draft:
+    name: Draft
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: installer-x64
+          path: release
+      - run: packaging/draft-release.sh release
+        env:
+          GH_TOKEN: ${{ github.token }}
