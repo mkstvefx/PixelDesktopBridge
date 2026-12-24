@@ -288,7 +288,11 @@ edit() {
     xdotool type --delay 60 "abc"; sleep 1; echo "after typing: $(bounds_of SearchActivity)"; closings
     title "clipboard: from the phone to the computer"
     printf 'nothing yet' | xclip -selection clipboard
-    launch "$VD_ID" -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact; sleep 5; windows; shot edit-form
+    # The form for a new contact has simple text fields. Without these permissions the app would ask for them first.
+    for permission in READ_CONTACTS WRITE_CONTACTS GET_ACCOUNTS READ_PHONE_STATE READ_PHONE_NUMBERS CALL_PHONE POST_NOTIFICATIONS; do
+        sh_ pm grant com.google.android.contacts "android.permission.$permission" 2>/dev/null || true
+    done
+    launch "$VD_ID" -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact; await_text 'First name' || true; windows; shot edit-form
     read -r x y <<< "$(first_field)"; echo "first text field at $x,$y"; click "$x" "$y"
     xdotool type --delay 60 "written on the phone"; sleep 1; echo "text field: $(field)"
     xdotool key ctrl+a; sleep 0.5; xdotool key ctrl+c; sleep 2; echo "the computer's clipboard holds: $(timeout 5 xclip -selection clipboard -o)"

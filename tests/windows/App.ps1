@@ -67,3 +67,15 @@ function Show-AppLog([int]$Lines = 80) {
         Where-Object Message -match 'PixelDesktopBridge'
     if ($crashes) { '::group::crashes'; $crashes | Select-Object -First 3 | ForEach-Object { $_.Message.Substring(0, [Math]::Min(2500, $_.Message.Length)) }; '::endgroup::' }
 }
+
+# Starts the application under the debugger of the Windows SDK, which sees more than any log when it does not even get to its
+# window: the messages of the user interface framework, with the line of the markup that it stumbles over.
+function Show-Start([string]$Program, [int]$Seconds = 60) {
+    $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+    if (-not (Test-Path $cdb)) { 'the debugger is not installed'; return }
+    '::group::start under the debugger'
+    $debugger = Start-Process $cdb -PassThru -NoNewWindow -RedirectStandardOutput cdb.txt -ArgumentList '-g', '-G', '-c', '".lastevent; kc 40; q"', "`"$Program`""
+    if (-not $debugger.WaitForExit($Seconds * 1000)) { Stop-Process -Id $debugger.Id; "stopped after $Seconds s" }
+    Get-Content cdb.txt | Where-Object { $_ -notmatch '^ModLoad|^\s*$|Symbol|^\*' } | Select-Object -Last 120
+    '::endgroup::'
+}

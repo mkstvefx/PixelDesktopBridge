@@ -42,6 +42,10 @@ try {
     Start-Sleep 1
     if (Get-Process adb -ErrorAction SilentlyContinue) { throw 'adb is still running' }
 }
+catch {
+    if ($app.HasExited) { Show-Start "$folder\PixelDesktopBridge.exe" }
+    throw
+}
 finally {
     Show-AppLog
 }

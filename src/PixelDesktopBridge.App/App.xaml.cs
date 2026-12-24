@@ -17,7 +17,8 @@ public sealed partial class App : Application
     public App()
     {
         InitializeComponent();
-        UnhandledException += (_, e) => LogCrash(e.Exception);
+        DebugSettings.XamlResourceReferenceFailed += (_, e) => LogMissingResource(e.Message);
+        UnhandledException += (_, e) => LogCrash(e.Exception, e.Message);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => LogCrash(e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => LogForgottenError(e.Exception);
     }
@@ -50,14 +51,22 @@ public sealed partial class App : Application
     /// <summary>
     /// The phone needs no help when this happens: it notices that the connection is gone and restores itself.
     /// </summary>
-    private void LogCrash(Exception? exception)
+    private void LogCrash(Exception? exception, string message = "")
     {
         if (_logger is not null)
         {
-            LogCrash(_logger, exception);
+            LogCrash(_logger, exception, message);
         }
 
         Debug.WriteLine(exception);
+    }
+
+    private void LogMissingResource(string message)
+    {
+        if (_logger is not null)
+        {
+            LogMissingResource(_logger, message);
+        }
     }
 
     private void LogForgottenError(Exception exception)
@@ -71,8 +80,11 @@ public sealed partial class App : Application
     [LoggerMessage(LogLevel.Information, "PixelDesktopBridge {Version} on {System}.")]
     private static partial void LogStart(ILogger logger, string version, string system);
 
-    [LoggerMessage(LogLevel.Critical, "PixelDesktopBridge has to close because of an unexpected error.")]
-    private static partial void LogCrash(ILogger logger, Exception? exception);
+    [LoggerMessage(LogLevel.Critical, "PixelDesktopBridge has to close because of an unexpected error. {Message}")]
+    private static partial void LogCrash(ILogger logger, Exception? exception, string message);
+
+    [LoggerMessage(LogLevel.Error, "Part of the window is missing. {Message}")]
+    private static partial void LogMissingResource(ILogger logger, string message);
 
     [LoggerMessage(LogLevel.Warning, "An error in the background had no consequences.")]
     private static partial void LogForgottenError(ILogger logger, Exception exception);
