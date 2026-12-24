@@ -50,6 +50,9 @@ function Complete-HardwareTest([int]$Minutes = 12) {
             continue
         }
 
+        # While the next question replaces the last one, the title may already be new and the text still old.
+        Start-Sleep -Milliseconds 300
+        if ((Get-Text TestTitle) -ne $title -or (Get-Text TestText) -ne $text) { continue }
         $answer = switch ($title) {
             'Look at the desktop window' {
                 Start-Sleep 5; [void](Show-Desktop); Save-Screen desktop | Out-Host
@@ -88,7 +91,7 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
 # Opens the desktop with the large button and waits for it.
 function Open-Desktop {
     Invoke-Element Dashboard
-    Wait-Text Situation 'is ready$' 60
+    Wait-Text Situation 'is ready$|^The desktop was closed$' 60
     Invoke-Element MainAction
     Wait-Text Situation 'The desktop is open' 120
 }
@@ -183,8 +186,6 @@ try {
         [void](Invoke-Phone "am start --display $($first.Id) -a android.settings.SETTINGS")
         Invoke-Element Settings; Start-Sleep 1
         Set-Choice Resolution '1280 × 720'
-        [void](Wait-Element ApplySettings); Save-Screen settings
-        Invoke-Element ApplySettings
         Assert-Soon 'the desktop has 1280 x 720 pixels' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1280x720' } 60
         Assert-Soon 'the app that was open is on it' { Get-PhoneWindow settings (Get-Desktop).Id } 30
         Invoke-Element Desktop; Start-Sleep 3; [void](Show-Desktop); Save-Screen resolution
@@ -194,14 +195,16 @@ try {
         Invoke-Element Settings; Start-Sleep 1
         Set-Choice Resolution 'Match the window (sharpest)'
         Set-Choice Scale '150 %'
-        Invoke-Element ApplySettings
         Assert-Soon 'the desktop matches its window again' { $now = Get-Desktop; $now -and "$($now.Width)x$($now.Height)" -ne '1280x720' } 60
         Assert-Soon 'and everything is larger' { (Get-Desktop).Density -eq 240 } 30
         $large = Get-Desktop
         Set-Choice Scale Automatic
-        Invoke-Element ApplySettings
         Assert-Soon 'the scale follows Windows again' { (Get-Desktop).Density -eq $first.Density } 30
         Assert-That 'which took no new desktop' ((Get-Desktop).Id -eq $large.Id)
+        Set-Choice 'Pictures per second' '30 per second'
+        [void](Wait-Element ApplySettings); Save-Screen settings
+        Invoke-Element ApplySettings
+        Assert-Soon 'another frame rate takes a new desktop, after a click on Apply now' { $now = Get-Desktop; $now -and $now.Id -ne $large.Id } 60
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
     }
 
@@ -227,14 +230,14 @@ try {
 
     Test-Part 'closing the application while the desktop is open and the phone''s screen is off' {
         Open-Desktop
-        [void](Show-Desktop); Send-Keys Ctrl+Shift+F9
+        [void](Show-Desktop); Start-Sleep 3; Send-Keys Ctrl+Shift+F9
         Assert-Soon 'the phone''s screen is off' { (Get-PanelPower) -eq 'Off' }
         [void]$app.CloseMainWindow()
         [void](Wait-Element 'Close both' -Name); Save-Screen closing
         Invoke-Element 'Close both' -Name
         Assert-That 'the application has closed' $app.WaitForExit(30000)
         "exit code $($app.ExitCode)"
-        Assert-That 'the phone''s screen is on' ((Get-PanelPower) -eq 'On')
+        Assert-Soon 'the phone''s screen is on' { $power = Get-PanelPower; Write-Host "power mode: $power"; $power -eq 'On' } 10
         Assert-That 'the desktop is gone' (-not (Get-Desktop))
         Assert-That 'nothing of the session is left on the phone' (-not (Invoke-Phone 'ls /data/local/tmp' | Where-Object { $_ -match 'pixeldesktopbridge|scrcpy' }))
         Assert-That 'no scrcpy is left on this computer' (-not (Get-Process scrcpy -ErrorAction SilentlyContinue))

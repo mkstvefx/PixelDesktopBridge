@@ -115,25 +115,23 @@ function Set-Choice([string]$Title, [string]$Entry) {
     throw "'$Title' does not offer '$Entry'"
 }
 
-# Puts a path into Windows' own dialog for saving files and confirms it. Its controls are classic windows, which UI Automation
-# shows late and without any abilities. So they get classic messages. Needs Input.ps1.
+# Confirms Windows' own dialog for saving files and moves the file to a path. The dialog ignores another name that comes from
+# outside, so it is saved under the suggested one, in the folder for documents. UI Automation cannot press the button; a classic
+# message can. Needs Input.ps1.
 function Save-ToFile([string]$Path, [int]$Seconds = 60) {
+    $documents = [Environment]::GetFolderPath('MyDocuments')
     $end = (Get-Date).AddSeconds($Seconds)
     do {
-        Start-Sleep -Milliseconds 400
+        Start-Sleep -Milliseconds 500
         foreach ($dialog in [Input32]::Dialogs()) {
-            $name = [Input32]::Control($dialog, 'Edit', 1001); $save = [Input32]::Control($dialog, 'Button', 1)
-            if ($name -eq [IntPtr]::Zero -or $save -eq [IntPtr]::Zero) { continue }
-            Start-Sleep 1
-            [Input32]::SetText($name, $Path); [Input32]::ClickButton($save)
-            foreach ($i in 1..30) { if (Test-Path $Path) { return }; Start-Sleep -Milliseconds 300 }
-            # Did the dialog keep the name that the application has suggested?
-            Get-ChildItem ([Environment]::GetFolderPath('MyDocuments')) -Filter 'PixelDesktopBridge*' | Out-Host
-            throw "$Path was not written"
+            $save = [Input32]::Control($dialog, 'Button', 1)
+            if ($save -ne [IntPtr]::Zero) { Start-Sleep 1; [Input32]::ClickButton($save); Start-Sleep 1 }
         }
+        $file = Get-ChildItem $documents -Filter 'PixelDesktopBridge*' | Select-Object -First 1
+        if ($file) { Start-Sleep 1; Write-Host "saved as $($file.Name)"; Move-Item $file.FullName $Path -Force; return }
     } while ((Get-Date) -lt $end)
     foreach ($dialog in [Input32]::Dialogs()) { "dialog ${dialog}: $([Input32]::Controls($dialog) -join ', ')" | Out-Host }
-    throw 'the dialog for saving a file did not open'
+    throw 'the file was not saved'
 }
 
 # All texts of the window from top to bottom, for the log.
