@@ -54,7 +54,7 @@ public sealed partial record DisplayWindows
             }
         }
 
-        foreach (string line in output.Split('\n'))
+        foreach (string line in PhoneText.Lines(output))
         {
             if (DisplayLine().Match(line) is { Success: true } displayLine)
             {
@@ -103,7 +103,7 @@ public sealed partial record DisplayWindows
     }
 
     // ├─ Display 2 name="Desktop" type=undefined mode=fullscreen …
-    [GeneratedRegex("""^\W*Display (?<id>\d+) name=""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""^\W*Display (?<id>[0-9]{1,9}) name=""", RegexOptions.CultureInvariant)]
     private static partial Regex DisplayLine();
 
     // ├─ DefaultTaskDisplayArea type=undefined mode=FREEFORM override-mode=…
@@ -111,7 +111,7 @@ public sealed partial record DisplayWindows
     private static partial Regex AreaLine();
 
     // ├─ Task=11(Desk) type=standard mode=FREEFORM override-mode=… requested-bounds=… bounds=[0,0][1920,1080]
-    [GeneratedRegex("""^\W*Task=(?<id>\d+)(?:\((?<name>[^)]*)\))? type=(?<type>\S+) mode=(?<mode>\S+) .* bounds=\[(?<l>-?\d+),(?<t>-?\d+)\]\[(?<r>-?\d+),(?<b>-?\d+)\]""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""^\W*Task=(?<id>[0-9]{1,9})(?:\((?<name>[^)]*)\))? type=(?<type>\S+) mode=(?<mode>\S+) .* bounds=\[(?<l>-?[0-9]{1,9}),(?<t>-?[0-9]{1,9})\]\[(?<r>-?[0-9]{1,9}),(?<b>-?[0-9]{1,9})\]""", RegexOptions.CultureInvariant)]
     private static partial Regex TaskLine();
 
     // └─ ActivityRecord{115291966 u0 com.android.settings/.Settings t13} type=…

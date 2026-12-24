@@ -9,6 +9,9 @@ namespace PixelDesktopBridge.Core.Adb;
 /// </summary>
 public sealed class AdbShellSession : IAsyncDisposable
 {
+    /// <summary>The scripts this is made for reply in short lines. Without a limit a line that never ends would fill the memory.</summary>
+    private const int LongestLine = 64 * 1024;
+
     private readonly AdbConnection _connection;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
@@ -63,6 +66,11 @@ public sealed class AdbShellSession : IAsyncDisposable
                 string line = pending.ToString(0, newline).TrimEnd('\r');
                 pending.Remove(0, newline + 1);
                 yield return line;
+            }
+
+            if (pending.Length > LongestLine)
+            {
+                throw new AdbException(AdbFailure.Protocol, "The phone sent a line that is too long.");
             }
         }
     }

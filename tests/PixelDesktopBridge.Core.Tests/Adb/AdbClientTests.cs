@@ -135,6 +135,18 @@ public sealed class AdbClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_line_that_never_ends_is_refused()
+    {
+        _server.OnInteractiveShell = (_, _) => new InteractiveShell { OnStart = send => send(new string('x', 100_000)) };
+        await using AdbShellSession session = await new AdbClient(_server.Port).OpenShellAsync(Serial, "guardian", Token);
+        await using IAsyncEnumerator<string> lines = session.ReadLinesAsync(Token).GetAsyncEnumerator(Token);
+
+        AdbException error = await Assert.ThrowsAsync<AdbException>(async () => await lines.MoveNextAsync());
+
+        Assert.Equal(AdbFailure.Protocol, error.Failure);
+    }
+
+    [Fact]
     public async Task Disposing_the_interactive_shell_closes_it_on_the_phone()
     {
         var closed = new TaskCompletionSource();

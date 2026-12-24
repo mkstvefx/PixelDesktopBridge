@@ -73,14 +73,14 @@ internal abstract partial record ClientMessage
     private static partial Regex LogLine();
 
     // New display: 1920x1080/160 (id=2)
-    [GeneratedRegex("""^New display: .*\(id=(?<id>\d{1,9})\)$""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""^New display: .*\(id=(?<id>[0-9]{1,9})\)$""", RegexOptions.CultureInvariant)]
     private static partial Regex DisplayText();
 
-    [GeneratedRegex("""^Texture: (?<w>\d{1,5})x(?<h>\d{1,5})$""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""^Texture: (?<w>[0-9]{1,5})x(?<h>[0-9]{1,5})$""", RegexOptions.CultureInvariant)]
     private static partial Regex SizeText();
 
     // 60 fps (+3 frames skipped)
-    [GeneratedRegex("""^(?<fps>\d{1,5}) fps\b""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""^(?<fps>[0-9]{1,5}) fps\b""", RegexOptions.CultureInvariant)]
     private static partial Regex FramesText();
 
     // INFO: Request to push C:\a.pdf      INFO: Pushing C:\a.pdf...      INFO: C:\a.pdf successfully pushed to /sdcard/Download/

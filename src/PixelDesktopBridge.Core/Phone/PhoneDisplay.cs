@@ -54,7 +54,7 @@ public sealed partial record PhoneDisplay
     public static IReadOnlyList<PhoneDisplay> ParseList(string output)
     {
         var displays = new List<PhoneDisplay>();
-        foreach (string line in output.Split('\n'))
+        foreach (string line in PhoneText.Lines(output))
         {
             Match match = Line().Match(line);
             if (!match.Success)
@@ -82,7 +82,7 @@ public sealed partial record PhoneDisplay
     }
 
     // "Display id 2: DisplayInfo{"name", displayId 2, displayGroupId 1, FLAG_…, real 1920 x 1080, …"
-    [GeneratedRegex("""^Display id (?<id>\d+): DisplayInfo\{"(?<name>.*?)", displayId \d+, displayGroupId (?<group>-?\d+),.*?, real (?<width>\d+) x (?<height>\d+),""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""^Display id (?<id>[0-9]{1,9}): DisplayInfo\{"(?<name>.*?)", displayId [0-9]+, displayGroupId (?<group>-?[0-9]{1,9}),.*?, real (?<width>[0-9]{1,9}) x (?<height>[0-9]{1,9}),""", RegexOptions.CultureInvariant)]
     private static partial Regex Line();
 
     /// <summary>Value of a plain "name value" pair. The delimiter before it keeps "state" from matching "committedState".</summary>

@@ -254,12 +254,27 @@ internal static class DeviceListParser
                 return;
             }
 
-            while (TryReadName(out _))
+            // Not recursive, because how deep the messages are nested is up to the sender.
+            for (int depth = 1; depth > 0 && _position < _text.Length;)
             {
-                SkipValue();
+                switch (_text[_position])
+                {
+                    case '"':
+                        ReadQuoted();
+                        break;
+                    case '{':
+                        depth++;
+                        _position++;
+                        break;
+                    case '}':
+                        depth--;
+                        _position++;
+                        break;
+                    default:
+                        _position++;
+                        break;
+                }
             }
-
-            CloseMessage();
         }
 
         private string ReadQuoted()

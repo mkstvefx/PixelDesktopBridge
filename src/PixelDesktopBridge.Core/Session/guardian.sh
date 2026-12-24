@@ -81,7 +81,8 @@ undo_all() {
 
 # What the panel really does, not what Android's power manager believes: ON, OFF, DOZE, ...
 panel_state() {
-    cmd display get-displays 2>/dev/null | sed -n 's/^Display id 0: .*, committedState \([A-Z_]*\).*/\1/p'
+    # Only the first such line: apps can give their own displays any name, and those come later.
+    cmd display get-displays 2>/dev/null | sed -n '/^Display id 0: /{s/.*, committedState \([A-Z_]*\).*/\1/p;q;}'
 }
 
 # Whether the phone was asleep and has been woken since the panel was switched off: 0 yes, 1 no, 2 cannot tell.
