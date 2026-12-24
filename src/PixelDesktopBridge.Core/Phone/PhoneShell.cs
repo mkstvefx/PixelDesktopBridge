@@ -70,10 +70,7 @@ public sealed class PhoneShell(AdbClient adb)
     public Task OpenSettingsAsync(string serial, int displayId, CancellationToken cancellationToken = default) =>
         RunAsync(serial, Invariant($"am start --display {displayId} -a android.settings.SETTINGS"), cancellationToken);
 
-    /// <summary>
-    /// Opens the folder for downloads on a display. The simpler VIEW_DOWNLOADS does not do: Android 17 answers it with an
-    /// activity that stays invisible, but counts as a floating window.
-    /// </summary>
+    /// <summary>Opens the folder for downloads on a display.</summary>
     public Task OpenFilesAsync(string serial, int displayId, CancellationToken cancellationToken = default) =>
         RunAsync(serial, Invariant($"am start --display {displayId} -a android.intent.action.VIEW -t vnd.android.document/root -d content://com.android.providers.downloads.documents/root/downloads"), cancellationToken);
 
