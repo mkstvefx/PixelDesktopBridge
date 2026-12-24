@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsAotCompatible>true</IsAotCompatible>
+    <!-- Needed by the generated code of LibraryImport. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Device engine of PixelDesktopBridge: ADB, capability detection, session control and device-side restore.</Description>
   </PropertyGroup>
   <ItemGroup>

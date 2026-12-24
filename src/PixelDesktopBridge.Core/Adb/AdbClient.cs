@@ -39,6 +39,13 @@ public sealed class AdbClient
             : throw new AdbException(AdbFailure.Protocol, "The ADB server reported an invalid version.");
     }
 
+    /// <summary>Asks the server to exit. That also ends every connection other programs have to it.</summary>
+    public async Task StopServerAsync(CancellationToken cancellationToken = default)
+    {
+        using AdbConnection connection = await AdbConnection.OpenAsync(_endpoint, cancellationToken).ConfigureAwait(false);
+        await connection.RequestAsync("host:kill", cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Yields the complete device list now and after every change. The stream only ends by throwing: when the server stops, or
     /// when <paramref name="cancellationToken"/> is cancelled.

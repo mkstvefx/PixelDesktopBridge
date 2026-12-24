@@ -1,0 +1,81 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace PixelDesktopBridge.Core.Client;
+
+/// <summary>Something the client reports on its standard output, reduced to what matters here.</summary>
+internal abstract partial record ClientMessage
+{
+    /// <summary>Android has created the display.</summary>
+    public sealed record DisplayCreated(int Id) : ClientMessage;
+
+    /// <summary>The first picture has arrived, or the picture has a new size.</summary>
+    public sealed record PictureSize(int Width, int Height) : ClientMessage;
+
+    public sealed record FrameRate(int FramesPerSecond) : ClientMessage;
+
+    /// <summary>What draws the window, for example "direct3d11".</summary>
+    public sealed record Renderer(string Name) : ClientMessage;
+
+    /// <summary>What decodes the video, for example "d3d11va". Null for the processor.</summary>
+    public sealed record Decoder(string? Name) : ClientMessage;
+
+    public sealed record Error(string Text) : ClientMessage;
+
+    /// <summary>Returns null for lines that carry nothing of interest.</summary>
+    public static ClientMessage? Parse(string line)
+    {
+        Match match = LogLine().Match(line);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        string text = match.Groups["text"].Value;
+        if (match.Groups["level"].Value == "ERROR")
+        {
+            return new Error(text);
+        }
+
+        if (match.Groups["server"].Success)
+        {
+            return DisplayText().Match(text) is { Success: true } display ? new DisplayCreated(Number(display.Groups["id"])) : null;
+        }
+
+        if (SizeText().Match(text) is { Success: true } size)
+        {
+            return new PictureSize(Number(size.Groups["w"]), Number(size.Groups["h"]));
+        }
+
+        if (FramesText().Match(text) is { Success: true } frames)
+        {
+            return new FrameRate(Number(frames.Groups["fps"]));
+        }
+
+        const string RendererPrefix = "Renderer: ";
+        const string DecoderPrefix = "Video decoding: ";
+        return text switch
+        {
+            _ when text.StartsWith(RendererPrefix, StringComparison.Ordinal) => new Renderer(text[RendererPrefix.Length..]),
+            _ when text.StartsWith(DecoderPrefix, StringComparison.Ordinal) => new Decoder(text[DecoderPrefix.Length..]),
+            _ when text.Contains("using software decoding", StringComparison.OrdinalIgnoreCase) => new Decoder(null),
+            _ => null,
+        };
+    }
+
+    [GeneratedRegex("""^(?<server>\[server\] )?(?<level>VERBOSE|DEBUG|INFO|WARN|ERROR): (?<text>.*)$""", RegexOptions.CultureInvariant)]
+    private static partial Regex LogLine();
+
+    // New display: 1920x1080/160 (id=2)
+    [GeneratedRegex("""^New display: .*\(id=(?<id>\d{1,9})\)$""", RegexOptions.CultureInvariant)]
+    private static partial Regex DisplayText();
+
+    [GeneratedRegex("""^Texture: (?<w>\d{1,5})x(?<h>\d{1,5})$""", RegexOptions.CultureInvariant)]
+    private static partial Regex SizeText();
+
+    // 60 fps (+3 frames skipped)
+    [GeneratedRegex("""^(?<fps>\d{1,5}) fps\b""", RegexOptions.CultureInvariant)]
+    private static partial Regex FramesText();
+
+    private static int Number(Group group) => int.Parse(group.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture);
+}

@@ -1,0 +1,95 @@
+namespace PixelDesktopBridge.Core.Client;
+
+/// <summary>How key presses reach Android.</summary>
+public enum KeyboardMode
+{
+    /// <summary>
+    /// The phone sees a real USB-like keyboard. Every key and shortcut works, and the phone applies the layout that is chosen
+    /// for the keyboard in its own settings.
+    /// </summary>
+    Hardware,
+
+    /// <summary>Text is typed for the phone with the layout of this computer. Only characters Android's virtual keyboard map has.</summary>
+    Text,
+}
+
+/// <summary>How the mouse or trackpad reaches Android.</summary>
+public enum PointerMode
+{
+    /// <summary>The pointer moves in and out of the window freely, positions are passed on exactly.</summary>
+    Seamless,
+
+    /// <summary>The window holds the pointer and Android draws its own, with Android's acceleration.</summary>
+    Captured,
+}
+
+/// <summary>Where the phone's sound is played.</summary>
+public enum AudioTarget
+{
+    Computer,
+
+    /// <summary>On both. Apps may refuse to be recorded this way and are then heard on the phone only.</summary>
+    Both,
+
+    Phone,
+}
+
+public enum VideoCodec
+{
+    H264,
+    H265,
+    Av1,
+}
+
+/// <summary>Modifier key that belongs to the client window instead of Android.</summary>
+public enum ClientKey
+{
+    RightCtrl,
+    RightAlt,
+    LeftAlt,
+    LeftWindows,
+    RightWindows,
+}
+
+/// <summary>Position and size of the picture inside the client window, in physical pixels.</summary>
+public sealed record WindowPlacement(int X, int Y, int Width, int Height);
+
+/// <summary>Everything that is decided before the desktop window opens. Changing any of it takes a restart of the client.</summary>
+public sealed record ClientOptions
+{
+    /// <summary>Size of Android's desktop in pixels.</summary>
+    public required int Width { get; init; }
+
+    public required int Height { get; init; }
+
+    /// <summary>Android's density in dots per inch. 160 is 100 %.</summary>
+    public required int Density { get; init; }
+
+    /// <summary>Android's desktop takes the size of the window whenever that changes.</summary>
+    public bool FollowsWindow { get; init; }
+
+    public int FramesPerSecond { get; init; } = 60;
+
+    public int MegabitsPerSecond { get; init; } = 20;
+
+    public VideoCodec Codec { get; init; } = VideoCodec.H264;
+
+    public bool UseHardwareDecoding { get; init; } = true;
+
+    public AudioTarget Audio { get; init; } = AudioTarget.Computer;
+
+    public bool SyncClipboard { get; init; } = true;
+
+    public KeyboardMode KeyboardMode { get; init; } = KeyboardMode.Hardware;
+
+    public PointerMode PointerMode { get; init; } = PointerMode.Seamless;
+
+    public ClientKey ClientKey { get; init; } = ClientKey.RightCtrl;
+
+    public bool Fullscreen { get; init; }
+
+    /// <summary>Where to open the window. Null leaves it to the client.</summary>
+    public WindowPlacement? Placement { get; init; }
+
+    public string Title { get; init; } = "Pixel desktop";
+}

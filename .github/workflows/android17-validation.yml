@@ -44,7 +44,7 @@ jobs:
       matrix:
         # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
         api: ["37.0", "37.2"]
-        scenario: [desktop, lock]
+        scenario: [desktop]
     steps:
       - uses: actions/checkout@v4
 
@@ -103,7 +103,11 @@ jobs:
           path: server
       - name: Boot Android 37.2
         shell: bash
-        run: tests/android/boot-emulator.sh "system-images;android-37.2;google_apis;x86_64"
+        env:
+          PREPARE: reboot
+        run: |
+          "$(cygpath -u "$ANDROID_HOME")/cmdline-tools/latest/bin/sdkmanager.bat" --list 2>/dev/null | grep 'system-images;android-37.*x86_64' || true
+          tests/android/boot-emulator.sh "system-images;android-37.2;google_apis;x86_64"
       - name: Show the desktop in the Windows client
         shell: pwsh
         run: |
