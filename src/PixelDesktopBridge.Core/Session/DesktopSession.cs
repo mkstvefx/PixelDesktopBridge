@@ -793,10 +793,25 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
             if (await Task.WhenAny(optionsChanged, Task.Delay(pause, alive)).ConfigureAwait(false) == optionsChanged)
             {
+                await RememberWindowsAsync(display, alive).ConfigureAwait(false);
                 return;
             }
 
             alive.ThrowIfCancellationRequested();
+        }
+    }
+
+    /// <summary>One more look before the display is replaced, for apps that were opened since the last one.</summary>
+    private async Task RememberWindowsAsync(int display, CancellationToken alive)
+    {
+        try
+        {
+            PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
+            _windowsToBringBack = status.FindWindows(display)?.Windows ?? _windowsToBringBack;
+        }
+        catch (AdbException e) when (e.Failure is AdbFailure.Timeout or AdbFailure.Protocol)
+        {
+            LogNoStatus(e.Message);
         }
     }
 

@@ -49,6 +49,21 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
     }
 
     [Fact]
+    public async Task An_app_that_was_opened_just_before_the_resolution_changes_comes_along()
+    {
+        SessionOptions options = Options;
+        DesktopSession session = await StartAsync(options, Fast with { Watch = TimeSpan.FromMinutes(1) });
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        await UntilAsync(() => session.State.Desktop is not null);
+        Phone.Open(51, "com.example.last");
+
+        await session.ApplyAsync(options with { Client = options.Client with { Width = 2560, Height = 1440 } }, Token);
+        await UntilAsync(() => Phone.AppsOn(3).Count == 1);
+
+        Assert.Equal(["com.example.last"], Phone.AppsOn(3));
+    }
+
+    [Fact]
     public async Task A_window_that_Android_left_behind_the_desktop_is_put_onto_it()
     {
         DesktopSession session = await StartAsync();
