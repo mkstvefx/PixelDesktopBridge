@@ -194,7 +194,15 @@ internal sealed class FakeAdbServer : IAsyncDisposable
             {
                 var client = new FakeClient(request["fake-scrcpy:".Length..].Split('\n'), line => gate.SendAsync(Encoding.UTF8.GetBytes(line + "\n")));
                 Task script = OnClient(client);
-                await stream.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false, _stop.Token); // held open until the process ends
+                try
+                {
+                    await stream.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false, _stop.Token); // held open until the process ends
+                }
+                catch (IOException)
+                {
+                    // Windows resets the connections of a process that is killed.
+                }
+
                 client.SetGone();
                 await script;
                 return;

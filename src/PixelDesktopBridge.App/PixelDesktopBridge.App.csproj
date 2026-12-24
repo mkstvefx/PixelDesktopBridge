@@ -44,8 +44,8 @@
   <!-- The licenses of .NET and of the packages, in exactly the versions that are shipped. -->
   <Target Name="AddLicenses" DependsOnTargets="ResolveFrameworkReferences" BeforeTargets="AssignTargetPaths">
     <ItemGroup>
-      <License Include="@(ResolvedRuntimePack->'%(PackageDirectory)/LICENSE.TXT')" Folder="dotnet" />
-      <License Include="@(ResolvedRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" Folder="dotnet" />
+      <DotnetPack Include="@(ResolvedRuntimePack->'%(PackageDirectory)')" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <License Include="@(DotnetPack->'%(Identity)/LICENSE.TXT');@(DotnetPack->'%(Identity)/THIRD-PARTY-NOTICES.TXT')" Folder="dotnet" />
       <License Include="$(PkgMicrosoft_WindowsAppSDK_Runtime)/license.txt;$(PkgMicrosoft_WindowsAppSDK_Runtime)/NOTICE.txt" Folder="windows-app-sdk" />
       <License Include="$(PkgCommunityToolkit_Mvvm)/License.md;$(PkgCommunityToolkit_Mvvm)/ThirdPartyNotices.txt" Folder="community-toolkit" />
       <Content Include="@(License)" Link="licenses/%(License.Folder)/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

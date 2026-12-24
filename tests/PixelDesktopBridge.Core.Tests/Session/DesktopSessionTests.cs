@@ -100,8 +100,8 @@ public sealed class DesktopSessionTests : SessionTest
         await session.StopAsync().WaitAsync(TimeSpan.FromSeconds(5), Token);
 
         Assert.Equal((SessionPhase.Ended, null), (session.State.Phase, session.State.Error));
-        Assert.True(Phone.Clients.Last().Gone.IsCompleted);
         Assert.Equal("restored on request", Phone.Log.Last());
+        await Phone.Clients.Last().Gone.WaitAsync(TimeSpan.FromSeconds(5), Token);
     }
 
     [Fact]

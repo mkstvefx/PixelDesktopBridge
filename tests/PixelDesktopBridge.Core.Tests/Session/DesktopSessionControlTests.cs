@@ -39,7 +39,7 @@ public sealed class DesktopSessionControlTests : SessionTest
         Phone.IsLocked = false;
 
         await UntilAsync(session, s => s is { IsPhoneLocked: false, IsPanelOff: true });
-        Assert.Contains("phone screen closed", Phone.Log);
+        await UntilAsync(() => Phone.Log.Contains("phone screen closed"));
         Assert.False(Phone.Clients.First().Gone.IsCompleted);
     }
 
