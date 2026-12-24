@@ -91,7 +91,7 @@ public sealed record Situation(string Title, string Text, Tone Tone = Tone.Neutr
     {
         SessionPhase.WaitingForUnlock => new(
             $"Unlock {name}",
-            "Android opens the desktop only on an unlocked phone. Unlock it by hand, or enter the PIN from this computer.",
+            "Android opens the desktop only on an unlocked phone. Unlock it by hand, or from this computer: the window with the phone's screen stays black while you type the PIN, because Android hides it. Press Enter at the end.",
             Tone.Attention,
             MainAction.Unlock,
             "Unlock from here"),

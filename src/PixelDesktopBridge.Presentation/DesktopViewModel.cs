@@ -17,7 +17,7 @@ public sealed partial class DesktopViewModel : ObservableObject
         Resolution = settings.Resolution;
         Scale = settings.Scale;
 
-        // Here the change is meant for the desktop that is open.
+        // These two are used by the open desktop at once, on whichever page they are chosen.
         Resolution.Chosen += OnChosen;
         Scale.Chosen += OnChosen;
     }
