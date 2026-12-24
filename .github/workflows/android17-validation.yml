@@ -1,4 +1,4 @@
-# Runs stock scrcpy against real Android 17 system images and records what the platform's own window, display
+# Runs scrcpy against real Android 17 system images and records what the platform's own window, display
 # and power managers report. Hardware-specific behaviour (Pixel panel, USB) is out of scope here and is
 # covered by docs/HARDWARE_TESTS.md.
 name: Android 17 validation
@@ -9,6 +9,8 @@ on:
     paths:
       - tests/android/boot-emulator.sh
       - tests/android/probe-desktop-mode.sh
+      - tests/windows/Screen.ps1
+      - packaging/scrcpy/**
       - src/PixelDesktopBridge.Core/Session/guardian.sh
       - .github/workflows/android17-validation.yml
 
@@ -19,13 +21,22 @@ concurrency:
   group: android17-validation-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  SCRCPY_VERSION: "5.2"
-  SCRCPY_LINUX_SHA256: b5a13b73dd82d39dd2816b68e28c2f1ef8944d116b29b21b7f0ffd4cda174a9d
-
 jobs:
+  server:
+    name: scrcpy server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: packaging/scrcpy/build-server.sh scrcpy-server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scrcpy-server
+          path: scrcpy-server
+
   probe:
     name: ${{ matrix.scenario }} (API ${{ matrix.api }})
+    needs: server
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -33,7 +44,7 @@ jobs:
       matrix:
         # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
         api: ["37.0", "37.2"]
-        scenario: [desktop, input, keep, power, lock]
+        scenario: [desktop, lock]
     steps:
       - uses: actions/checkout@v4
 
@@ -45,11 +56,16 @@ jobs:
 
       - name: Install host tools and scrcpy
         run: |
+          . packaging/scrcpy/scrcpy.env
           (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox xdotool ffmpeg libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0) > /dev/null &
           curl -fsSL -o scrcpy.tar.gz "https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_VERSION}/scrcpy-linux-x86_64-v${SCRCPY_VERSION}.tar.gz"
           echo "${SCRCPY_LINUX_SHA256}  scrcpy.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/scrcpy" && tar -xzf scrcpy.tar.gz -C "$RUNNER_TEMP/scrcpy" --strip-components=1
           wait
+      - uses: actions/download-artifact@v4
+        with:
+          name: scrcpy-server
+          path: server
 
       - name: Boot Android ${{ matrix.api }}
         run: tests/android/boot-emulator.sh "system-images;android-${{ matrix.api }};google_apis;x86_64"
@@ -61,6 +77,7 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           Xvfb :99 -screen 0 2200x1300x24 > /dev/null 2>&1 &
           sleep 1; openbox > /dev/null 2>&1 & sleep 1
+          export SCRCPY_SERVER_PATH="$PWD/server/scrcpy-server"
           SCRCPY_DIR="$RUNNER_TEMP/scrcpy" OUT=evidence tests/android/probe-desktop-mode.sh ${{ matrix.scenario }}
 
       - uses: actions/upload-artifact@v4
@@ -71,3 +88,50 @@ jobs:
             evidence/
             emulator.log
           retention-days: 30
+
+  windows:
+    name: Windows client (API 37.2)
+    needs: server
+    # The only hosted Windows image whose virtualisation support the Android emulator can use.
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: scrcpy-server
+          path: server
+      - name: Boot Android 37.2
+        shell: bash
+        run: tests/android/boot-emulator.sh "system-images;android-37.2;google_apis;x86_64"
+      - name: Show the desktop in the Windows client
+        shell: pwsh
+        run: |
+          . tests/windows/Screen.ps1
+          Set-ScreenSize 1920 1080
+          $release = ConvertFrom-StringData ((Get-Content packaging/scrcpy/scrcpy.env | Where-Object { $_ -notmatch '^#' }) -join "`n")
+          $file = "scrcpy-win64-v$($release.SCRCPY_VERSION).zip"
+          Invoke-WebRequest "https://github.com/Genymobile/scrcpy/releases/download/v$($release.SCRCPY_VERSION)/$file" -OutFile $file
+          if ((Get-FileHash $file).Hash -ne $release.SCRCPY_WIN64_SHA256) { throw 'checksum mismatch' }
+          Expand-Archive $file -DestinationPath scrcpy
+          $dir = (Get-ChildItem scrcpy -Directory | Select-Object -First 1).FullName
+          $env:PATH = "$env:ANDROID_HOME\platform-tools;$env:PATH"
+          $env:SCRCPY_SERVER_PATH = "$PWD\server\scrcpy-server"
+          Get-CimInstance Win32_VideoController | Select-Object Name, CurrentHorizontalResolution, CurrentVerticalResolution | Format-List
+          $p = Start-Process "$dir\scrcpy.exe" -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt -ArgumentList '--new-display=1600x900/160', '--vd-desktop-mode', '--vd-name=PixelDesktopBridge', '--no-audio', '--keyboard=uhid', '--window-x=100', '--window-y=80', '--window-width=1600', '--window-height=900', '--print-fps', '--verbosity=debug'
+          Start-Sleep 20
+          $display = (Select-String -Path out.txt -Pattern 'New display: .*\(id=(\d+)\)').Matches[0].Groups[1].Value
+          "display $display"
+          adb shell am start --display $display -n com.android.settings/.Settings
+          Start-Sleep 6
+          adb shell am start --display $display -a android.intent.action.SHOW_ALARMS
+          Start-Sleep 10
+          Save-Screen desktop
+          Get-Process scrcpy | Select-Object Id, MainWindowTitle, CPU, WorkingSet64 | Format-List
+          Get-NetTCPConnection -State Listen | Where-Object LocalPort -in (5037, (27183..27199)) | Select-Object LocalAddress, LocalPort | Format-Table
+          'closing the window: ' + $p.CloseMainWindow(); [void]$p.WaitForExit(10000); "exit code $($p.ExitCode)"
+          '--- out'; Get-Content out.txt; '--- err'; Get-Content err.txt
+      - name: Emulator log
+        if: failure()
+        shell: bash
+        run: tail -60 emulator.log

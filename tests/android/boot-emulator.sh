@@ -5,6 +5,7 @@
 #
 # Usage: tests/android/boot-emulator.sh "system-images;android-37.2;google_apis;x86_64"
 set -euo pipefail
+trap 'echo "::error::line $LINENO failed: $BASH_COMMAND"' ERR
 
 IMAGE=${1:?system image package}
 GPU=${GPU:-swiftshader_indirect}
@@ -77,12 +78,14 @@ done
 # The emulator lacks the feature android.software.freeform_window_management, which phones with a native
 # desktop declare. The developer option "Enable freeform windows" replaces it, but the system's window shell
 # looks at it only while starting. On a phone that takes a restart; here a new System UI process does.
+shell_supports_freeform() { timeout 20 adb shell dumpsys activity service SystemUIService WMShell 2>/dev/null | grep -q FreeformTaskListener; }
 adb shell settings put global enable_freeform_support 1
-become root; adb shell pkill -f com.android.systemui; become shell
-for _ in $(seq 1 30); do
-    timeout 10 adb shell dumpsys activity service SystemUIService WMShell 2>/dev/null | grep -q FreeformTaskListener && break
-    sleep 2
-done
+echo "freeform windows before the restart: $(shell_supports_freeform && echo supported || echo unsupported)"
+become root
+adb shell pkill -f com.android.systemui || true
+become shell
+for _ in $(seq 1 30); do shell_supports_freeform && break; sleep 2; done
+shell_supports_freeform || fail "the window shell does not support freeform windows"
 sleep 3
 adb shell input keyevent 82
 adb shell wm dismiss-keyguard

@@ -195,6 +195,15 @@ desktop() {
     title "resized at its right edge"
     drag $((r + 2)) $(((t + b) / 2)) $((r - 298)) $(((t + b) / 2))
     read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "after:  $l $t $r $b"
+    title "text selected with the pointer"
+    launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; sleep 4
+    read -r l t r b <<< "$(edges "$(bounds_of SearchActivity)")"
+    click $((l + 300)) $((t + 63)); xdotool type --delay 60 "one two three"; sleep 2
+    drag $((l + 74)) $((t + 63)) $((l + 100)) $((t + 63)); shot desktop-selected
+    xdotool key ctrl+x; sleep 2; echo "left after Ctrl+X:"; texts | grep -E '"[a-z ]*(one|two|three)[a-z ]*"'
+    click $((r - 30)) $((t + 21)); sleep 1
+    launch "$VD_ID" -n com.android.settings/.Settings; sleep 2
+    read -r l t r b <<< "$(edges "$(bounds_of com.android.settings/)")"
     title "maximised with its button"
     click $((r - 78)) $((t + 21)); sleep 1; windows; shot desktop-maximised
     read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"
@@ -323,7 +332,7 @@ lock() {
     title "unlocked from the computer: the phone's own screen in a second window, PIN typed on the keyboard"
     local desktop_pid=$SCRCPY_PID desktop_vd=$VD_ID desktop_w=$W
     start_scrcpy phone --max-size=1000
-    xdotool windowfocus --sync "$W"; xdotool key space; sleep 2; shot lock-bouncer
+    xdotool windowfocus --sync "$W"; drag 225 800 225 200; shot lock-bouncer
     xdotool type --delay 100 1234; xdotool key Return; sleep 4; locked; shot lock-after-pin
     stop_scrcpy; SCRCPY_PID=$desktop_pid VD_ID=$desktop_vd W=$desktop_w
     windows; desk_log 14; launch "$VD_ID" -a android.settings.SETTINGS; sleep 3; windows; shot lock-unlocked
