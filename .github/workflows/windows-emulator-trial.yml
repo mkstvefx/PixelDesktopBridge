@@ -1,50 +1,62 @@
-# Temporary: finds out whether GitHub's Windows runners can run an accelerated Android emulator.
+# Temporary: Android 17 in the emulator on a Windows runner, its desktop in the official Windows client.
 name: Windows emulator trial
 
 on:
   push:
     paths:
       - .github/workflows/windows-emulator-trial.yml
+      - tests/windows/Screen.ps1
 
 permissions:
   contents: read
 
+env:
+  SCRCPY_VERSION: "5.2"
+  SCRCPY_WIN64_SHA256: f5f70ed1f7fa09577f1b6d79743623bfd52f325c5e4d3c37eec6771d8234e0fa
+
 jobs:
   trial:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }} ${{ matrix.api }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
+        api: ["37.2"]
     steps:
-      - name: Virtualisation support
+      - uses: actions/checkout@v4
+      - name: Boot Android
+        shell: bash
+        run: tests/android/boot-emulator.sh "system-images;android-${{ matrix.api }};google_apis;x86_64"
+      - name: scrcpy ${{ env.SCRCPY_VERSION }}
         shell: pwsh
         run: |
-          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors, VirtualizationFirmwareEnabled, VMMonitorModeExtensions, SecondLevelAddressTranslationExtensions | Format-List
-          (Get-CimInstance Win32_ComputerSystem) | Select-Object Model, HypervisorPresent, TotalPhysicalMemory | Format-List
-          Get-WindowsOptionalFeature -Online | Where-Object FeatureName -match 'Hyper|VirtualMachine|Containers' | Select-Object FeatureName, State | Format-Table -AutoSize
-          bcdedit /enum '{current}' | Select-String hypervisor
-          "ANDROID_HOME=$env:ANDROID_HOME"; Get-ChildItem $env:ANDROID_HOME | Select-Object Name
-          Get-PSDrive C, D | Select-Object Name, Free
-      - name: Emulator's own opinion, before and after enabling the hypervisor platform
+          $file = "scrcpy-win64-v$env:SCRCPY_VERSION.zip"
+          Invoke-WebRequest "https://github.com/Genymobile/scrcpy/releases/download/v$env:SCRCPY_VERSION/$file" -OutFile $file
+          if ((Get-FileHash $file).Hash -ne $env:SCRCPY_WIN64_SHA256) { throw 'checksum mismatch' }
+          Expand-Archive $file -DestinationPath scrcpy
+      - name: The desktop in the Windows client
         shell: pwsh
         run: |
-          $sdk = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
-          "y`ny`ny`ny`ny`ny`ny`ny`n" | & $sdk --licenses | Out-Null
-          & $sdk "emulator" "platform-tools" | Out-Null
-          & "$env:ANDROID_HOME\emulator\emulator.exe" -accel-check
-          Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All -NoRestart -ErrorAction Continue | Format-List
-          & "$env:ANDROID_HOME\emulator\emulator.exe" -accel-check
-      - name: Emulator hypervisor driver
-        shell: pwsh
-        run: |
-          $sdk = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
-          & $sdk "extras;google;Android_Emulator_Hypervisor_Driver" | Select-Object -Last 3
-          $dir = "$env:ANDROID_HOME\extras\google\Android_Emulator_Hypervisor_Driver"
-          Get-ChildItem $dir | Select-Object Name
-          Push-Location $dir; cmd /c "silent_install.bat"; "exit $LASTEXITCODE"; Pop-Location
-          sc.exe query aehd
-          & "$env:ANDROID_HOME\emulator\emulator.exe" -accel-check
-          exit 0
+          . tests/windows/Screen.ps1
+          Set-ScreenSize 1920 1080
+          $env:PATH = "$env:ANDROID_HOME\platform-tools;$env:PATH"
+          $dir = (Get-ChildItem scrcpy -Directory | Select-Object -First 1).FullName
+          Get-CimInstance Win32_VideoController | Select-Object Name, CurrentHorizontalResolution, CurrentVerticalResolution | Format-List
+          $p = Start-Process "$dir\scrcpy.exe" -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt -ArgumentList '--new-display=1600x900/160', '--vd-desktop-mode', '--vd-name=PixelDesktopBridge', '--no-audio', '--keyboard=uhid', '--window-x=100', '--window-y=80', '--window-width=1600', '--window-height=900', '--print-fps', '--verbosity=debug'
+          Start-Sleep 15
+          $display = (Select-String -Path out.txt -Pattern 'New display: .*\(id=(\d+)\)').Matches[0].Groups[1].Value
+          "display $display"
+          adb shell am start --display $display -n com.android.settings/.Settings
+          Start-Sleep 6
+          adb shell am start --display $display -a android.intent.action.SHOW_ALARMS
+          Start-Sleep 8
+          Save-Screen desktop
+          Get-Process scrcpy | Select-Object Id, MainWindowTitle, CPU, WorkingSet64 | Format-List
+          'closing the window: ' + $p.CloseMainWindow(); [void]$p.WaitForExit(10000); "exit code $($p.ExitCode)"
+          '--- out'; Get-Content out.txt; '--- err'; Get-Content err.txt
+      - name: Emulator log
+        if: failure()
+        shell: bash
+        run: tail -60 emulator.log

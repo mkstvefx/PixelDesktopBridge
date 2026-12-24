@@ -9,7 +9,7 @@
 # Protocol: one word-separated command per line on stdin, one reply line on stdout. Only the commands and the
 # setting names below are accepted; everything else is answered with "error" and ignored.
 #
-#   ping                     -> ok ping
+#   ping                     -> ok ping; expected every two seconds, see below
 #   panel off | panel on     -> ok panel off
 #   set NAMESPACE KEY VALUE  -> ok set KEY
 #   lock-at-end yes | no     -> ok lock-at-end yes
@@ -19,10 +19,13 @@
 #
 #   event panel relit        Android had switched the panel on by itself; it is off again
 #   event panel on           somebody woke the phone with its power button; the panel is left alone from now on
+#
+# The computer sets the pace: every line makes the guardian look after the panel, and when no line has arrived
+# for a while the computer counts as gone. A timer of its own would need "read" with a short timeout, and this
+# shell loses the beginning of a line that arrives just as the time is up.
 
 STATE=${PDB_STATE:-/data/local/tmp/pixeldesktopbridge.state}
 SILENCE=${PDB_SILENCE:-20}
-TICK=${PDB_TICK:-2}
 PANEL=on
 LOCK=no
 DARK_SINCE=0
@@ -82,20 +85,22 @@ panel_state() {
     cmd display get-displays 2>/dev/null | sed -n 's/^Display id 0: .*, committedState \([A-Z_]*\).*/\1/p'
 }
 
-# True if the phone was asleep and has been woken since the panel was switched off. That takes a person at the
-# phone, while a brightness change only alters the panel. Android's power manager notes for every group of
-# displays how long the present screen policy has been in force (ms) and which one preceded it; 0 and 1 are the
-# policies of a sleeping phone. The phone's own displays are group 0. The global sleep and wake times are no
-# help: from Android 17's second quarterly release on, the desktop is a group of its own and stays awake.
+# Whether the phone was asleep and has been woken since the panel was switched off: 0 yes, 1 no, 2 cannot tell.
+# Waking takes a person at the phone, while a brightness change only alters the panel. Android's power manager
+# notes for every group of displays how long the present screen policy has been in force (ms) and which one
+# preceded it; 0 and 1 are the policies of a sleeping phone. The phone's own displays are group 0. The global
+# sleep and wake times are no help: from Android 17's second quarterly release on, the desktop is a group of
+# its own and stays awake.
 woken_by_hand() {
     # shellcheck disable=SC2046
     set -- $(dumpsys power 2>/dev/null | sed -n '/powerGroupId: 0$/,/previous screen policy:/{
         s/^ *current screen policy duration: *\([0-9]*\)$/\1/p
         s/^ *previous screen policy: *\([0-9]*\)$/\1/p
     }')
-    # Without that record there is no telling. Give way to the person rather than fight the power button.
-    [ $# -eq 2 ] || return 0
-    [ "$2" -le 1 ] && [ "$1" -le $(((SECONDS - DARK_SINCE) * 1000)) ]
+    [ $# -eq 2 ] || return 2
+    # SECONDS counts whole seconds. Rather overlook a waking right after the panel went dark than mistake an
+    # earlier one for it.
+    [ "$2" -le 1 ] && [ "$1" -le $(((SECONDS - DARK_SINCE - 1) * 1000)) ] || return 1
 }
 
 switch_off() {
@@ -140,13 +145,21 @@ panel() {
 
 watch_panel() {
     [ "$PANEL" = off ] || return
-    [ "$(panel_state)" = OFF ] && return
-    if woken_by_hand; then
-        release_panel
-        say "event panel on"
-    else
-        switch_off && say "event panel relit"
-    fi
+    seen=$(panel_state)
+    woken_by_hand
+    case "$?:$seen" in
+        # The person at the phone wins. After a quick double press Android leaves the panel dark, so light it.
+        0:*)
+            [ "$seen" = ON ] || switch_on
+            release_panel
+            say "event panel on" ;;
+        *:OFF) ;;
+        1:*) if switch_off; then say "event panel relit"; fi ;;
+        # Without a record there is no telling why the panel is lit. Do not fight the power button.
+        *)
+            release_panel
+            say "event panel on" ;;
+    esac
 }
 
 restore() {
@@ -159,24 +172,24 @@ restore() {
 # A state file that already exists belongs to a session that never got to clean up.
 if [ -f "$STATE" ]; then switch_on; undo_all; say "recovered"; fi
 
+obey() { # words of one line
+    case "$1" in
+        ping)        say "ok ping" ;;
+        panel)       if panel "$2"; then say "ok panel $2"; else say "error panel"; fi ;;
+        set)         if change "$2" "$3" "$4"; then say "ok set $3"; else say "error set $3"; fi ;;
+        lock-at-end) case "$2" in yes|no) LOCK=$2; say "ok lock-at-end $2" ;; *) say "error lock-at-end" ;; esac ;;
+        end)         return 1 ;;
+        *)           say "error unknown" ;;
+    esac
+    return 0
+}
+
 say "ready"
-heard=$SECONDS
-while :; do
-    if read -r -t "$TICK" verb a b c rest; then
-        heard=$SECONDS
-        case "$verb" in
-            ping)        say "ok ping" ;;
-            panel)       if panel "$a"; then say "ok panel $a"; else say "error panel"; fi ;;
-            set)         if change "$a" "$b" "$c"; then say "ok set $b"; else say "error set $b"; fi ;;
-            lock-at-end) case "$a" in yes|no) LOCK=$a; say "ok lock-at-end $a" ;; *) say "error lock-at-end" ;; esac ;;
-            end)         break ;;
-            *)           say "error unknown" ;;
-        esac
-    else
-        # Above 128: nothing arrived within the tick. Anything else: end of input, the computer is gone.
-        [ $? -gt 128 ] || break
-        [ $((SECONDS - heard)) -lt "$SILENCE" ] || break
-    fi
+set -f # words from outside are never file name patterns
+# Fails at the end of the input as well as after too long a silence.
+while IFS= read -r -t "$SILENCE" line; do
+    # shellcheck disable=SC2086
+    obey $line || break
     watch_panel
 done
 restore

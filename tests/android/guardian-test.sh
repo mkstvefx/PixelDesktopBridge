@@ -37,8 +37,10 @@ echo "Unknown command: $2"; exit 255
 STUB
 cat > "$WORK/bin/dumpsys" <<'STUB'
 #!/bin/sh
-# The relevant part of what Android 17 prints. $DB/policy: milliseconds in the present policy, the one before.
+# The relevant part of what Android 17 prints. $DB/policy: milliseconds in the present policy when the file was
+# written, and the policy before that.
 read -r duration previous < "$DB/policy"
+duration=$((duration + $(date +%s%3N) - $(stat -c %.3Y "$DB/policy" | tr -d .)))
 printf 'POWER MANAGER (dumpsys power)\n  mWakefulness=Awake\n  mLastWakeTime=0 (178100 ms ago)\n'
 [ "$previous" = missing ] && exit 0
 printf '  Wakefulness Session Power Group powerGroupId: 0\n    current wakefulness: 1\n    current screen policy: 3\n'
@@ -55,13 +57,15 @@ chmod +x "$WORK/bin/"*
 
 begin() { # test name, seconds of silence
     NAME=$1; DB=$(mktemp -d "$WORK/case.XXXXXX"); export DB; : > "$DB/log"
-    export PDB_STATE="$DB/state" PDB_SILENCE=${2:-20} PDB_TICK=1 ON_COMMAND=power-reset
+    export PDB_STATE="$DB/state" PDB_SILENCE=${2:-20} ON_COMMAND=power-reset
     echo ON > "$DB/panel"; echo "500000 0" > "$DB/policy"
 }
 guardian() { PATH="$WORK/bin:$PATH" "$SHELL_UNDER_TEST" -c "$(cat "$GUARDIAN")"; }
 expect() { # description, actual, expected
     if [ "$2" = "$3" ]; then echo "  ok   $NAME: $1"; else echo "  FAIL $NAME: $1"; echo "       expected: $3"; echo "       actual:   $2"; fi
 }
+pings() { for _ in $(seq "$1"); do sleep 0.5; echo ping; done; } # half a second apart
+talk() { guardian | grep -v 'ok ping' | tr '\n' '|'; }
 value() { if [ -f "$DB/$1" ]; then cat "$DB/$1"; else echo absent; fi; }
 
 orderly_end() {
@@ -109,28 +113,49 @@ panel_that_does_not_obey() {
 
 Android_relights_the_panel() {
     begin "Android relights the panel"
-    out=$( (echo 'panel off'; sleep 1; echo ON > "$DB/panel"; sleep 2; value panel > "$DB/after"; echo end) | guardian | tr '\n' '|')
+    out=$( (echo 'panel off'; pings 2; echo ON > "$DB/panel"; pings 1; sleep 0.5; value panel > "$DB/after"; echo end) | talk)
     expect "switched off again and reported" "$out" "ready|ok panel off|event panel relit|restored|"
     expect "off again while the session runs" "$(value after)" OFF
 }
 
 dimming_relights_the_panel() {
     begin "dimming relights the panel"
-    out=$( (echo 'panel off'; sleep 1; echo "300 3" > "$DB/policy"; echo ON > "$DB/panel"; sleep 2; echo end) | guardian | tr '\n' '|')
+    out=$( (echo 'panel off'; pings 5; echo "0 3" > "$DB/policy"; echo ON > "$DB/panel"; pings 2; echo end) | talk)
     expect "not mistaken for the power button" "$out" "ready|ok panel off|event panel relit|restored|"
 }
 
 power_button_on_the_phone() {
     begin "power button on the phone"
     echo 30000 > "$DB/system.screen_off_timeout"
-    out=$( (echo 'panel off'; sleep 2; echo "300 0" > "$DB/policy"; echo ON > "$DB/panel"; sleep 2.5; echo "$(value panel)/$(value system.screen_off_timeout)" > "$DB/after"; echo end) | guardian | tr '\n' '|')
+    out=$( (echo 'panel off'; pings 5; echo "0 0" > "$DB/policy"; echo ON > "$DB/panel"; pings 3; echo "$(value panel)/$(value system.screen_off_timeout)" > "$DB/after"; echo end) | talk)
     expect "respected and reported once" "$out" "ready|ok panel off|event panel on|restored|"
     expect "panel left on, timeout restored" "$(value after)" ON/30000
 }
 
+power_button_pressed_twice_quickly() {
+    begin "power button pressed twice quickly"
+    out=$( (echo 'panel off'; pings 5; echo "0 0" > "$DB/policy"; pings 2; value panel > "$DB/after"; echo end) | talk)
+    expect "reported although Android left the panel dark" "$out" "ready|ok panel off|event panel on|restored|"
+    expect "panel lit" "$(value after)" ON
+}
+
+woken_just_before_the_panel_goes_dark() {
+    begin "woken just before the panel goes dark"
+    echo "0 0" > "$DB/policy"
+    out=$( (echo 'panel off'; pings 6; value panel > "$DB/after"; echo end) | talk)
+    expect "not mistaken for somebody waking it now" "$out$(value after)" "ready|ok panel off|restored|OFF"
+}
+
+line_that_arrives_in_pieces() {
+    begin "line that arrives in pieces"
+    out=$( (printf 'pan'; sleep 1; printf 'el o'; sleep 1; printf 'ff\nlock-at-'; sleep 1; printf 'end no\n'; echo end) | guardian | tr '\n' '|')
+    expect "put together" "$out" "ready|ok panel off|ok lock-at-end no|restored|"
+}
+
 power_button_on_a_phone_that_keeps_no_such_record() {
     begin "power button on a phone that keeps no such record"
-    out=$( (echo 'panel off'; sleep 1; echo "0 missing" > "$DB/policy"; echo ON > "$DB/panel"; sleep 2; echo end) | guardian | tr '\n' '|')
+    echo "0 missing" > "$DB/policy"
+    out=$( (echo 'panel off'; pings 2; echo ON > "$DB/panel"; pings 2; echo end) | talk)
     expect "the person wins" "$out" "ready|ok panel off|event panel on|restored|"
 }
 
@@ -201,7 +226,9 @@ repeated_change_keeps_the_first_original() {
 
 CASES="orderly_end panel_on_again panel_on_while_the_phone_sleeps older_command_name \
     panel_that_does_not_obey Android_relights_the_panel dimming_relights_the_panel \
-    power_button_on_the_phone power_button_on_a_phone_that_keeps_no_such_record lock_at_the_end \
+    power_button_on_the_phone power_button_pressed_twice_quickly woken_just_before_the_panel_goes_dark \
+    power_button_on_a_phone_that_keeps_no_such_record lock_at_the_end \
+    line_that_arrives_in_pieces \
     cable_pulled computer_frozen hangup_signal_with_closed_pipes crash_recovery hostile_input \
     tampered_state_file repeated_change_keeps_the_first_original"
 for case in $CASES; do "$case" > "$WORK/$case.result" 2>&1 & done

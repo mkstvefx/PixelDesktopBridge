@@ -51,7 +51,7 @@ start_scrcpy() { # name, args...
 
 stop_scrcpy() {
     [ -n "$SCRCPY_PID" ] || return 0
-    kill -INT "$SCRCPY_PID" 2>/dev/null
+    kill -TERM "$SCRCPY_PID" 2>/dev/null
     for _ in $(seq 1 20); do kill -0 "$SCRCPY_PID" 2>/dev/null || break; sleep 0.5; done
     kill -KILL "$SCRCPY_PID" 2>/dev/null
     wait "$SCRCPY_PID" 2>/dev/null; echo "scrcpy exit code: $?"
@@ -124,6 +124,8 @@ apps() {
     launch "$1" -a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS; sleep 4
 }
 
+shell_ui() { sh_ dumpsys activity service SystemUIService WMShell desktopmode "$@"; } # Android's own window shell
+
 texts() { sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null; sh_ cat /data/local/tmp/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | sort -u; }
 
 guardian() { # starts the real guardian the way the application does: the script is the command, the pipe its input
@@ -131,7 +133,7 @@ guardian() { # starts the real guardian the way the application does: the script
     "$ADB" shell "$(cat "$GUARDIAN")" < "$OUT/guardian.in" >> "$OUT/guardian.log" 2>&1 &
     GUARDIAN_PID=$!
     exec 9> "$OUT/guardian.in"
-    (while sleep 5; do echo ping; done >&9) 2>/dev/null &
+    (while sleep 2; do echo ping; done >&9) 2>/dev/null &
     PINGER=$!
     sleep 2
 }
@@ -190,8 +192,8 @@ desktop() {
     local l t r b; read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "before: $l $t $r $b"
     drag $(((l + r) / 2)) $((t + 20)) $(((l + r) / 2 - 180)) $((t + 170))
     read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "after:  $l $t $r $b"; shot desktop-dragged
-    title "resized at its corner"
-    drag $((r - 2)) $((b - 2)) $((r - 302)) $((b - 202))
+    title "resized at its right edge"
+    drag $((r + 2)) $(((t + b) / 2)) $((r - 298)) $(((t + b) / 2))
     read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "after:  $l $t $r $b"
     title "maximised with its button"
     click $((r - 78)) $((t + 21)); sleep 1; windows; shot desktop-maximised
@@ -214,6 +216,7 @@ desktop() {
 
 input_() {
     title "input: the client as a real keyboard and mouse (UHID)"
+    sh_ settings put secure show_ime_with_hard_keyboard 0
     # shellcheck disable=SC2086
     start_scrcpy input $DESKTOP --keyboard=uhid --mouse=uhid --display-ime-policy=local
     launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; sleep 5
@@ -225,9 +228,8 @@ input_() {
     xdotool click 5 click 5; sleep 1
     title "Ctrl+A, Backspace"
     xdotool key ctrl+a; xdotool key BackSpace; sleep 2; texts | grep -i -E 'bluetooth|search' ; shot input-cleared
-    title "shortcuts of Android's desktop: Meta+Ctrl+Up maximises, Alt+Tab switches"
-    apps "$VD_ID" > /dev/null; windows
-    xdotool keydown Super_R key Up keyup Super_R; sleep 2; windows
+    title "keyboard shortcuts of Android's desktop"
+    sh_ dumpsys input | sed -n '/InputGestureManager/,/^$/p' | grep -iE 'desktop|snap|maximi|minimi|DISPLAY|ALL_APPS|LOCK_SCREEN|SCREENSHOT|RECENT' | cut -c1-200 | head -40
     stop_scrcpy
     title "seamless pointer (SDK mouse) with a UHID keyboard"
     # shellcheck disable=SC2086
@@ -250,23 +252,22 @@ flex() {
 }
 
 keep() {
-    title "keep: what becomes of open windows when the connection breaks"
-    for keep in "" --no-vd-destroy-content; do
-        title "scrcpy ${keep:-default}"
-        # shellcheck disable=SC2086
-        start_scrcpy keep $DESKTOP $keep
-        launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; sleep 4; click 960 540; xdotool type --delay 60 "unsaved"; sleep 1
-        launch "$VD_ID" -a android.intent.action.SHOW_ALARMS; sleep 4; echo "during:"; windows
-        kill -KILL "$SCRCPY_PID"; wait "$SCRCPY_PID" 2>/dev/null; SCRCPY_PID=; sleep 5
-        echo "after:"; windows; phone_shot "keep-phone${keep:+-kept}"
-        sh_ dumpsys activity recents | grep -E '^ *\* Recent #' | cut -c1-150 | head -5
-    done
-    title "next session"
+    title "keep: windows that are open when the connection breaks"
     # shellcheck disable=SC2086
-    start_scrcpy keep2 $DESKTOP --no-vd-destroy-content; windows; shot keep-next
-    for task in $(windows | awk '$2 == 0 && /settings|deskclock/ { print $4 }'); do sh_ am display move-stack "$task" "$VD_ID"; sleep 2; done
-    echo "moved back:"; windows; shot keep-moved
-    stop_scrcpy
+    start_scrcpy keep $DESKTOP --no-vd-destroy-content
+    launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; sleep 4; click 960 540; xdotool type --delay 60 "unsaved"; sleep 1
+    launch "$VD_ID" -a android.intent.action.SHOW_ALARMS; sleep 4; echo "during:"; windows
+    kill -KILL "$SCRCPY_PID"; wait "$SCRCPY_PID" 2>/dev/null; SCRCPY_PID=; sleep 5
+    echo "after:"; windows
+    title "next session: Android's window shell puts them back into the desk"
+    # shellcheck disable=SC2086
+    start_scrcpy keep2 $DESKTOP --no-vd-destroy-content; windows
+    local desk; desk=$(windows | awk '$3 == "desk" { print $4; exit }')
+    echo "active desk: $(shell_ui getActiveDeskId "$VD_ID")"
+    for task in $(windows | awk '$2 == 0 && /settings|deskclock/ { print $4 }'); do echo "task $task -> desk $desk: $(shell_ui moveTaskToDesk "$task" "$desk")"; sleep 2; done
+    echo "moved back:"; windows; texts | grep -i unsaved; shot keep-moved
+    title "orderly end: where do the windows go?"
+    stop_scrcpy; windows; phone_shot keep-phone
 }
 
 panel() {
@@ -313,7 +314,7 @@ power_() {
 lock() {
     title "lock: session started while the phone is locked with a PIN"
     sh_ locksettings set-pin 1234; sh_ input keyevent 223; sleep 7; sh_ input keyevent 224; sleep 2
-    locked() { sh_ dumpsys trust | sed -n 's/.*(id=0.*\(deviceLocked=[01]\).*/\1/p' | head -1; sh_ dumpsys window policy | grep -E '^ *showing=' | head -1; }
+    locked() { sh_ dumpsys trust | sed -n 's/.*(id=0.*\(deviceLocked=[01]\).*/\1/p' | sed -n 1p; sh_ dumpsys window policy | grep -E '^ *showing=' | sed -n 1p; }
     locked; clear_log
     # shellcheck disable=SC2086
     start_scrcpy lock $DESKTOP
@@ -321,14 +322,10 @@ lock() {
     launch "$VD_ID" -a android.settings.SETTINGS; sleep 3; windows; shot lock-locked-app
     title "unlocked from the computer: the phone's own screen in a second window, PIN typed on the keyboard"
     local desktop_pid=$SCRCPY_PID desktop_vd=$VD_ID desktop_w=$W
-    start_scrcpy phone --max-size=1000 --keyboard=uhid
-    shot lock-phone; xdotool windowfocus --sync "$W"; xdotool key space; sleep 2; shot lock-bouncer
+    start_scrcpy phone --max-size=1000
+    xdotool windowfocus --sync "$W"; xdotool key space; sleep 2; shot lock-bouncer
     xdotool type --delay 100 1234; xdotool key Return; sleep 4; locked; shot lock-after-pin
     stop_scrcpy; SCRCPY_PID=$desktop_pid VD_ID=$desktop_vd W=$desktop_w
-    if locked | grep -q deviceLocked=1; then
-        title "fallback: PIN injected"
-        sh_ wm dismiss-keyguard; sleep 1; sh_ input -d 0 text 1234; sh_ input -d 0 keyevent 66; sleep 4; locked
-    fi
     windows; desk_log 14; launch "$VD_ID" -a android.settings.SETTINGS; sleep 3; windows; shot lock-unlocked
     title "locked again with the power button while the session runs"
     apps "$VD_ID" > /dev/null; sh_ input keyevent 26; sleep 8; locked; now; windows; shot lock-again
