@@ -8,7 +8,7 @@
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
-# Scenarios: device flags desktop input flex keep panel power lock overlay
+# Scenarios: device flags desktop input edit flex keep panel power lock overlay
 set -uo pipefail
 
 : "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"
@@ -129,6 +129,11 @@ apps() {
 
 shell_ui() { sh_ dumpsys activity service SystemUIService WMShell desktopmode "$@"; } # Android's own window shell
 
+place_of() { # text: the middle of the element that shows it
+    sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null
+    sh_ cat /data/local/tmp/ui.xml | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds=//' | tr -c '0-9\n' ' ' |
+        awk 'NF == 4 { print int(($1 + $3) / 2), int(($2 + $4) / 2); exit }'
+}
 texts() { sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null; sh_ cat /data/local/tmp/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | sort -u; }
 
 guardian() { # starts the real guardian the way the application does: the script is the command, the pipe its input
@@ -251,6 +256,30 @@ input_() {
     stop_scrcpy
 }
 
+edit() {
+    title "edit: the mouse together with modifier keys, and the clipboard"
+    sh_ settings put secure show_ime_with_hard_keyboard 0
+    # shellcheck disable=SC2086
+    start_scrcpy edit $DESKTOP --keyboard=uhid --mouse=sdk --mouse-bind=++++ --display-ime-policy=local
+    sh_ 'cd /sdcard/Download && for name in first second third fourth; do echo $name > $name.txt; done'
+    launch "$VD_ID" -a android.intent.action.VIEW -t vnd.android.document/root -d content://com.android.providers.downloads.documents/root/downloads
+    await_text first.txt; shot edit-files
+    title "click, Ctrl+click, Shift+click"
+    local x y; selected() { texts | grep -iE '"[0-9]+ (item|selected|file)[^"]*"|"[^"]*selected[^"]*"' | paste -sd' '; }
+    read -r x y <<< "$(place_of first.txt)"; echo "first.txt at $x,$y"; click "$x" "$y"; echo "click: $(selected)"
+    read -r x y <<< "$(place_of second.txt)"; at "$x" "$y"; xdotool keydown ctrl; sleep 0.3; xdotool click 1; sleep 0.3; xdotool keyup ctrl; sleep 2; echo "Ctrl+click: $(selected)"; shot edit-ctrl
+    read -r x y <<< "$(place_of fourth.txt)"; at "$x" "$y"; xdotool keydown shift; sleep 0.3; xdotool click 1; sleep 0.3; xdotool keyup shift; sleep 2; echo "Shift+click: $(selected)"; shot edit-shift
+    title "clipboard: from the computer to the phone"
+    launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; await_window SearchActivity
+    local l t r b; read -r l t r b <<< "$(edges "$(bounds_of SearchActivity)")"; click $((l + 300)) $((t + 63))
+    printf 'copied on the computer' | xclip -selection clipboard; sleep 1
+    xdotool key ctrl+v; await_text "copied on the computer"; texts | grep -i 'copied'; shot edit-pasted
+    title "clipboard: from the phone to the computer"
+    xdotool key ctrl+a; xdotool type --delay 60 "written on the phone"; await_text "written on the phone"; xdotool key ctrl+a; sleep 0.5; xdotool key ctrl+c; sleep 2
+    echo "the computer's clipboard holds: $(timeout 5 xclip -selection clipboard -o)"
+    stop_scrcpy
+}
+
 flex() {
     title "flex: the desktop follows the size of the client window"
     start_scrcpy flex --new-display=1600x900/$DPI --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake --flex-display
@@ -365,7 +394,7 @@ overlay() {
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|flex|keep|panel|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|flex|keep|panel|lock|overlay) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

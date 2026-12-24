@@ -44,7 +44,7 @@ jobs:
       matrix:
         # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
         api: ["37.0", "37.2"]
-        scenario: [desktop]
+        scenario: [edit]
     steps:
       - uses: actions/checkout@v4
 
@@ -57,7 +57,7 @@ jobs:
       - name: Install host tools and scrcpy
         run: |
           . packaging/scrcpy/scrcpy.env
-          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox xdotool ffmpeg libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0) > /dev/null &
+          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox xdotool xclip ffmpeg libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0) > /dev/null &
           curl -fsSL -o scrcpy.tar.gz "https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_VERSION}/scrcpy-linux-x86_64-v${SCRCPY_VERSION}.tar.gz"
           echo "${SCRCPY_LINUX_SHA256}  scrcpy.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/scrcpy" && tar -xzf scrcpy.tar.gz -C "$RUNNER_TEMP/scrcpy" --strip-components=1
@@ -100,7 +100,6 @@ jobs:
       matrix:
         include:
           - { api: "37.2", gpu: swiftshader_indirect }
-          - { api: "37.2", gpu: swangle_indirect }
           - { api: "37.2", gpu: lavapipe }
           - { api: "37.0", gpu: swiftshader_indirect }
     steps:

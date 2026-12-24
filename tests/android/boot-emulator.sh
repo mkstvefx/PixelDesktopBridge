@@ -16,8 +16,13 @@ IMAGE=${1:?system image package}
 GPU=${GPU:-swiftshader_indirect}
 LIMIT=${LIMIT:-480}
 PREPARE=${PREPARE:-process}
-SDK=$ANDROID_HOME BAT=
-if [ "${OS:-}" = Windows_NT ]; then SDK=$(cygpath -u "$ANDROID_HOME") BAT=.bat; fi
+SDK=$ANDROID_HOME BAT="" FEATURES=()
+if [ "${OS:-}" = Windows_NT ]; then
+    SDK=$(cygpath -u "$ANDROID_HOME") BAT=.bat
+    # Off by default on Windows. Without it the emulator cannot hand pictures back to Android, whose display
+    # service then ends with "Assertion failed: !hasReadColorBufferDma" as soon as something reads the screen.
+    FEATURES=(-feature GLDirectMem)
+fi
 export PATH="$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:$SDK/emulator:$PATH"
 # avdmanager follows XDG_CONFIG_HOME where it is set, the emulator does not. Name the place explicitly.
 export ANDROID_AVD_HOME="$HOME/.android/avd"
@@ -40,7 +45,7 @@ emulator -version | sed -n 1p
 df -h / "$HOME" | sed -n '1,3p'
 echo "::endgroup::"
 
-nohup emulator -avd pdb -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$GPU" \
+nohup emulator -avd pdb -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$GPU" "${FEATURES[@]}" \
     -camera-back none -camera-front none -memory 6144 -cores 4 > emulator.log 2>&1 &
 EMULATOR=$!
 
@@ -61,13 +66,13 @@ fail() {
     echo "--- emulator.log"; tail -n 40 emulator.log | cut -c1-200
     echo "--- device"; timeout 10 adb devices -l || true
     echo "--- processes that ended, as the system saw it"
-    grep -aE 'WATCHDOG|Watchdog|Fatal signal|FATAL EXCEPTION|Exit zygote|am_crash|am_anr|am_wtf|lowmemorykiller|init *: Service .*(exited|killed)|sys\.(boot|init)' device.log |
-        cut -c1-220 | tail -n 120 || true
+    grep -aE 'WATCHDOG|Fatal signal|FATAL EXCEPTION|Exit zygote|am_crash|am_anr|lowmemorykiller: Kill|init *: Service .*(received|status [1-9])' device.log |
+        cut -c1-220 | tail -n 60 || true
     echo "--- the last crashes"
-    grep -aE '(AndroidRuntime|DEBUG|Watchdog|System\.err) *:' device.log | cut -c1-200 | tail -n 120 || true
+    grep -aE '(AndroidRuntime|DEBUG) *:' device.log | grep -avE 'START|Using default|lock profiling|VM exiting' | cut -c1-200 | tail -n 60 || true
     exit 1
 }
-trap 'fail "line $LINENO failed: $BASH_COMMAND"' ERR
+trap '[ "$BASH_SUBSHELL" -gt 0 ] || fail "line $LINENO failed: $BASH_COMMAND"' ERR
 
 # "adb root" and "adb unroot" return before the daemon on the device has restarted, so ask who we are.
 become() { # root | shell
