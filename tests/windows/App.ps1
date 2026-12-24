@@ -125,20 +125,18 @@ function Save-ToFile([string]$Path, [int]$Seconds = 20) {
         if (-not $dialog) { $dialog = $Automation::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $isDialog) }
         if ((Get-Date) -gt $end) { throw 'the dialog for saving a file did not open' }
     } until ($dialog)
-    function Find-InDialog([string]$Id, $Type) {
+    # Its controls are classic windows, which UI Automation shows without any abilities. So they get classic messages.
+    function Find-InDialog($In, [string]$Id) {
         do {
-            $found = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.AndCondition]::new(
-                [System.Windows.Automation.PropertyCondition]::new($Automation::AutomationIdProperty, $Id),
-                [System.Windows.Automation.PropertyCondition]::new($Automation::ControlTypeProperty, $Type)))
+            $found = $In.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.PropertyCondition]::new($Automation::AutomationIdProperty, $Id))
             if ($found) { return $found }
             Start-Sleep -Milliseconds 300
         } while ((Get-Date) -lt $end)
-        $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
-            ForEach-Object { "  $($_.Current.ControlType.ProgrammaticName) '$($_.Current.AutomationId)' '$($_.Current.Name)'" } | Out-Host
         throw "the dialog for saving a file has no element $Id"
     }
-    (Find-InDialog 1001 ([System.Windows.Automation.ControlType]::Edit)).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
-    (Find-InDialog 1 ([System.Windows.Automation.ControlType]::Button)).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $name = Find-InDialog (Find-InDialog $dialog 'FileNameControlHost') '1001'
+    [Input32]::SetText($name.Current.NativeWindowHandle, $Path)
+    [Input32]::ClickButton((Find-InDialog $dialog '1').Current.NativeWindowHandle)
     foreach ($i in 1..20) { if (Test-Path $Path) { return }; Start-Sleep -Milliseconds 300 }
     throw "$Path was not written"
 }

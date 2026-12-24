@@ -117,6 +117,7 @@ try {
         $expected = if ("$id" -in 'A', 'D', 'I') { 'not tested' } else { 'passed' }
         Assert-That "$id is '$result', expected '$expected'" ($result -eq $expected)
     }
+    '::group::the phone''s screen from the moment before the connection was cut until after the desktop was closed'; Get-PanelLog; '::endgroup::'
     (Find-Element TestSave).SetFocus(); Save-Screen result
     Invoke-Element TestSave
     New-Item -ItemType Directory -Force evidence | Out-Null

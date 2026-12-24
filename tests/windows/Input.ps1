@@ -18,6 +18,10 @@ public static class Input32 {
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Place place);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr w, string text);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, int message, IntPtr w, IntPtr l);
+    public static void SetText(IntPtr window, string text) { SendMessageW(window, 0x000C, IntPtr.Zero, text); }
+    public static void ClickButton(IntPtr window) { PostMessageW(window, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
 
     // Set 1 scan codes: the position of a key on the keyboard, whatever is printed on it.
     static readonly Dictionary<string, ushort> Keys = new Dictionary<string, ushort> {
