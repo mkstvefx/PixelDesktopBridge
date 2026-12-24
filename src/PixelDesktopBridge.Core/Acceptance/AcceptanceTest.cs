@@ -309,6 +309,7 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
         await SwitchPanelAsync(DisplayPower.Off, cancellationToken).ConfigureAwait(false);
         DesktopSession session = Session;
         int reconnections = session.State.Reconnections;
+        IReadOnlyList<AppWindow> before = await ReadFloatingAsync(cancellationToken).ConfigureAwait(false);
         guide.Tell("Pull the USB cable now", "Watch the phone's screen. It is off at the moment.");
         if (!await UntilAsync(() => Task.FromResult(session.State.Phase is SessionPhase.Reconnecting or SessionPhase.Ended), Timings.Cable, cancellationToken).ConfigureAwait(false))
         {
@@ -330,7 +331,9 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
                 cancellationToken).ConfigureAwait(false)
             && session.State.Phase == SessionPhase.Running)
         {
-            Measured(Invariant($"the desktop was open again {Stopwatch.GetElapsedTime(start).TotalSeconds:0} s later, windows: {Describe(await ReadFloatingAsync(cancellationToken).ConfigureAwait(false))}"));
+            Measured(Invariant($"the desktop was open again {Stopwatch.GetElapsedTime(start).TotalSeconds:0} s later"));
+            Measured("windows before: " + Describe(before));
+            Measured("windows now: " + Describe(await ReadSettledAsync(cancellationToken).ConfigureAwait(false)));
         }
         else
         {
