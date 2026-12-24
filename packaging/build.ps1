@@ -18,6 +18,9 @@ $source = Join-Path $root "artifacts/app-$Architecture"
 if (Test-Path $source) { Remove-Item -Recurse $source }
 dotnet publish "$root/src/PixelDesktopBridge.App" --configuration Release --runtime "win-$Architecture" --output $source --verbosity minimal
 if ($LASTEXITCODE -ne 0) { throw 'the build failed' }
+foreach ($file in 'PixelDesktopBridge.exe', 'PixelDesktopBridge.pri', 'scrcpy/scrcpy.exe', 'scrcpy/adb.exe', 'scrcpy/pixeldesktopbridge-server', 'licenses/THIRD-PARTY-NOTICES.txt') {
+    if (-not (Test-Path "$source/$file")) { throw "$file is missing, the application would not work" }
+}
 
 $version = (Get-Item "$source/PixelDesktopBridge.dll").VersionInfo.FileVersion -replace '\.0$'
 if ($NoInstaller) { return }
