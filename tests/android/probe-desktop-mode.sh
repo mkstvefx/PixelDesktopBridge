@@ -138,6 +138,14 @@ field() { # the text of the first text field, leaving out what else shows the sa
     sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null
     sh_ cat /data/local/tmp/ui.xml | grep -oE 'text="[^"]*"[^>]*class="android.widget.(EditText|AutoCompleteTextView|SearchView[^"]*)"' | sed -n '1s/^text="\([^"]*\)".*/\1/p'
 }
+first_field() { # its middle
+    sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null
+    sh_ cat /data/local/tmp/ui.xml | grep -oE 'class="android.widget.EditText"[^>]*bounds="[^"]*"' | sed 's/.*bounds=//' | tr -c '0-9\n' ' ' |
+        awk 'NF == 4 { print int(($1 + $3) / 2), int(($2 + $4) / 2); exit }'
+}
+closings() { # which windows were closed since the last clear_log, and what Android says about the reason
+    timeout 30 "$ADB" logcat -d -b events,crash 2>/dev/null | grep -E 'wm_finish_activity|wm_task_removed|wm_failed|am_crash|am_anr|am_kill|FATAL|Exception' | cut -c1-230 | tail -"${1:-12}"
+}
 texts() { sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null; sh_ cat /data/local/tmp/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | sort -u; }
 
 guardian() { # starts the real guardian the way the application does: the script is the command, the pipe its input
@@ -273,16 +281,20 @@ edit() {
     read -r x y <<< "$(place_of first.txt)"; echo "first.txt at $x,$y"; click "$x" "$y"; echo "click: $(selected)"
     read -r x y <<< "$(place_of second.txt)"; at "$x" "$y"; xdotool keydown ctrl; sleep 0.3; xdotool click 1; sleep 0.3; xdotool keyup ctrl; sleep 2; echo "Ctrl+click: $(selected)"; shot edit-ctrl
     read -r x y <<< "$(place_of fourth.txt)"; at "$x" "$y"; xdotool keydown shift; sleep 0.3; xdotool click 1; sleep 0.3; xdotool keyup shift; sleep 2; echo "Shift+click: $(selected)"; shot edit-shift
+    title "why the window of the settings search closes when it is clicked"
+    clear_log; launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; await_window SearchActivity
+    local l t r b; read -r l t r b <<< "$(edges "$(bounds_of SearchActivity)")"; echo "opened at $l $t $r $b"; shot edit-search
+    click $((l + 300)) $((t + 63)); echo "after a click: $(bounds_of SearchActivity)"; shot edit-search-clicked
+    xdotool type --delay 60 "abc"; sleep 1; echo "after typing: $(bounds_of SearchActivity)"; closings
     title "clipboard: from the phone to the computer"
     printf 'nothing yet' | xclip -selection clipboard
-    launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; await_window SearchActivity
-    local l t r b; read -r l t r b <<< "$(edges "$(bounds_of SearchActivity)")"; click $((l + 300)) $((t + 63))
+    launch "$VD_ID" -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact; sleep 5; windows; shot edit-form
+    read -r x y <<< "$(first_field)"; echo "first text field at $x,$y"; click "$x" "$y"
     xdotool type --delay 60 "written on the phone"; sleep 1; echo "text field: $(field)"
     xdotool key ctrl+a; sleep 0.5; xdotool key ctrl+c; sleep 2; echo "the computer's clipboard holds: $(timeout 5 xclip -selection clipboard -o)"
     title "clipboard: from the computer to the phone"
     printf 'copied on the computer' | xclip -selection clipboard; sleep 1
-    xdotool key ctrl+a; sleep 0.5; xdotool key ctrl+v; sleep 1; shot edit-pasted; echo "text field: $(field)"; windows
-    timeout 30 "$ADB" logcat -d -b crash 2>/dev/null | tail -12 | cut -c1-200
+    xdotool key ctrl+a; sleep 0.5; xdotool key ctrl+v; sleep 1; shot edit-pasted; echo "text field: $(field)"; closings
     stop_scrcpy
 }
 

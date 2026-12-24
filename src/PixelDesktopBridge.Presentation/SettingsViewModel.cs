@@ -237,6 +237,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     });
 
+    /// <summary>Opens a folder that belongs to the application.</summary>
     [RelayCommand]
-    private void OpenWebPage(string address) => _platform.Open(address);
+    private void Open(string folder) => _platform.Open(folder);
 }

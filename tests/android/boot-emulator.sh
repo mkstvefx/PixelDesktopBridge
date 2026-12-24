@@ -5,17 +5,14 @@
 #
 # Usage: tests/android/boot-emulator.sh "system-images;android-37.2;google_apis;x86_64"
 #
-# PREPARE decides how the system gets floating windows with title bars, see below:
-#   process  restart System UI only (default, fast)
-#   reboot   restart the whole system, as on a phone
-#   no       leave it to whoever uses the emulator
+# PREPARE=no leaves it to whoever uses the emulator to switch floating windows on, see below.
 set -Eeuo pipefail
 trap 'echo "::error::line $LINENO failed: $BASH_COMMAND"' ERR
 
 IMAGE=${1:?system image package}
 GPU=${GPU:-swiftshader_indirect}
 LIMIT=${LIMIT:-480}
-PREPARE=${PREPARE:-process}
+PREPARE=${PREPARE:-yes}
 SDK=$ANDROID_HOME BAT="" FEATURES=()
 if [ "${OS:-}" = Windows_NT ]; then
     SDK=$(cygpath -u "$ANDROID_HOME") BAT=.bat
@@ -75,17 +72,6 @@ fail() {
 }
 trap '[ "$BASH_SUBSHELL" -gt 0 ] || fail "line $LINENO failed: $BASH_COMMAND"' ERR
 
-# "adb root" and "adb unroot" return before the daemon on the device has restarted, so ask who we are.
-become() { # root | shell
-    local command=root; [ "$1" = root ] || command=unroot
-    for _ in $(seq 1 30); do
-        [ "$(timeout 10 adb shell id -un 2>/dev/null | tr -d '\r')" = "$1" ] && return 0
-        timeout 10 adb $command > /dev/null 2>&1 || true
-        sleep 2
-    done
-    fail "adb does not run as $1"
-}
-
 system_process() { timeout 10 adb shell pidof system_server 2>/dev/null | tr -d '\r' || true; }
 
 START=$SECONDS
@@ -109,27 +95,14 @@ wait_for_boot
 
 # The emulator lacks the feature android.software.freeform_window_management, which phones with a native
 # desktop declare. The developer option "Enable freeform windows" replaces it, but the system's window shell
-# looks at it only while starting. On a phone that takes a restart; here a new System UI process is enough.
+# looks at it only while starting. This is what the application does with a phone it has to prepare.
 shell_supports_freeform() { dump_has FreeformTaskListener dumpsys activity service SystemUIService WMShell; }
-ui_process() { timeout 10 adb shell pidof com.android.systemui 2>/dev/null | tr -d '\r' || true; }
 echo "freeform windows: $(shell_supports_freeform && echo supported || echo unsupported)"
 if [ "$PREPARE" != no ]; then
     adb shell settings put global enable_freeform_support 1
-    if [ "$PREPARE" = reboot ]; then
-        adb shell svc power reboot || true
-        for _ in $(seq 1 30); do [ "$(prop sys.boot_completed)" = 1 ] || break; sleep 1; done
-        wait_for_boot
-    else
-        OLD=$(ui_process)
-        become root
-        for _ in $(seq 1 15); do
-            timeout 10 adb shell pkill -f com.android.systemui || true
-            sleep 2
-            NEW=$(ui_process); [ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && break
-        done
-        echo "System UI restarted: process ${OLD:-?} -> ${NEW:-?}"
-        become shell
-    fi
+    adb shell svc power reboot || true
+    for _ in $(seq 1 60); do [ "$(prop sys.boot_completed)" = 1 ] || break; sleep 1; done
+    wait_for_boot
     for _ in $(seq 1 30); do shell_supports_freeform && break; sleep 2; done
     shell_supports_freeform || fail "the window shell does not support freeform windows"
     echo "freeform windows: supported after the restart"

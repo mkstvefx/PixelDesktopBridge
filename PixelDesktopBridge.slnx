@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/PixelDesktopBridge.App/PixelDesktopBridge.App.csproj" />
     <Project Path="src/PixelDesktopBridge.Core/PixelDesktopBridge.Core.csproj" />
     <Project Path="src/PixelDesktopBridge.Presentation/PixelDesktopBridge.Presentation.csproj" />
   </Folder>

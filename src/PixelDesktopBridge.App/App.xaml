@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="PixelDesktopBridge.App.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+      </ResourceDictionary.MergedDictionaries>
+
+      <!-- One column of content, as wide as text can be read comfortably. -->
+      <Style x:Key="PageColumn" TargetType="StackPanel">
+        <Setter Property="MaxWidth" Value="840" />
+        <Setter Property="Padding" Value="40,28,40,40" />
+      </Style>
+      <Style x:Key="PageTitle" BasedOn="{StaticResource TitleTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
+      </Style>
+      <Style x:Key="SectionTitle" BasedOn="{StaticResource BodyStrongTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="Margin" Value="0,32,0,4" />
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+      </Style>
+      <Style x:Key="SecondaryText" BasedOn="{StaticResource BodyTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Style>
+      <Style x:Key="ExplanationText" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Style>
+
+      <!-- A line of a list or of the settings. Thin lines separate them, nothing else. -->
+      <Style x:Key="Row" TargetType="Grid">
+        <Setter Property="Padding" Value="0,12" />
+        <Setter Property="ColumnSpacing" Value="24" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+      </Style>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

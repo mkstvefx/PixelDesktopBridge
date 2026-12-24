@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="PixelDesktopBridge.App.Pages.DashboardPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:PixelDesktopBridge.App"
+    xmlns:controls="using:PixelDesktopBridge.App.Controls">
+  <ScrollViewer>
+    <StackPanel Style="{StaticResource PageColumn}">
+      <ComboBox
+          Width="280"
+          Margin="0,0,0,24"
+          AutomationProperties.AutomationId="Phones"
+          Header="Phone"
+          ItemsSource="{x:Bind App.PhoneNames, Mode=OneWay}"
+          SelectedIndex="{x:Bind App.SelectedPhone, Mode=TwoWay}"
+          Visibility="{x:Bind App.HasSeveralPhones, Mode=OneWay}" />
+
+      <controls:SituationPanel App="{x:Bind App}" />
+
+      <StackPanel Margin="0,24,0,0" Spacing="12" Visibility="{x:Bind App.Dashboard.ShowsFirstSteps, Mode=OneWay}">
+        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="The first time" />
+        <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Steps}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="app:FirstStep">
+              <Grid Margin="0,0,0,10" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="20" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind Number}" />
+                <TextBlock Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" Text="{x:Bind Text}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+      <controls:FactList Margin="0,28,0,0" Facts="{x:Bind App.Dashboard.Facts, Mode=OneWay}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

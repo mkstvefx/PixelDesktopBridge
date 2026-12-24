@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="PixelDesktopBridge.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:PixelDesktopBridge.App"
+    Title="PixelDesktopBridge">
+  <Window.SystemBackdrop>
+    <MicaBackdrop />
+  </Window.SystemBackdrop>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <TitleBar x:Name="WindowTitleBar" Title="PixelDesktopBridge">
+      <TitleBar.IconSource>
+        <ImageIconSource ImageSource="ms-appx:///Assets/PixelDesktopBridge.png" />
+      </TitleBar.IconSource>
+    </TitleBar>
+
+    <NavigationView
+        x:Name="Navigation"
+        Grid.Row="1"
+        IsBackButtonVisible="Collapsed"
+        IsPaneToggleButtonVisible="False"
+        IsSettingsVisible="False"
+        OpenPaneLength="208"
+        PaneDisplayMode="Left"
+        SelectionChanged="OnPageSelected">
+      <NavigationView.MenuItems>
+        <NavigationViewItem x:Name="DashboardItem" AutomationProperties.AutomationId="Dashboard" Content="Dashboard">
+          <NavigationViewItem.Icon>
+            <FontIcon Glyph="&#xE80F;" />
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem x:Name="DesktopItem" AutomationProperties.AutomationId="Desktop" Content="Desktop">
+          <NavigationViewItem.Icon>
+            <FontIcon Glyph="&#xE7F4;" />
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem x:Name="SettingsItem" AutomationProperties.AutomationId="Settings" Content="Settings">
+          <NavigationViewItem.Icon>
+            <FontIcon Glyph="&#xE713;" />
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem x:Name="DiagnosticsItem" AutomationProperties.AutomationId="Diagnostics" Content="Diagnostics">
+          <NavigationViewItem.Icon>
+            <FontIcon Glyph="&#xE9D9;" />
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+      </NavigationView.MenuItems>
+
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <InfoBar
+            x:Name="NoticeBar"
+            Margin="40,16,40,0"
+            AutomationProperties.AutomationId="Notice"
+            CloseButtonClick="OnNoticeClosed"
+            IsOpen="{x:Bind app:Show.IsThere(App.Notice), Mode=OneWay}"
+            Message="{x:Bind App.Notice, Mode=OneWay}"
+            Severity="Warning" />
+        <InfoBar
+            Grid.Row="1"
+            Margin="40,16,40,0"
+            AutomationProperties.AutomationId="SettingsToApply"
+            IsClosable="False"
+            IsOpen="{x:Bind App.HasSettingsToApply, Mode=OneWay}"
+            Message="The open desktop still uses the previous settings. Its window opens again for the new ones, your apps stay open."
+            Severity="Informational">
+          <InfoBar.ActionButton>
+            <Button AutomationProperties.AutomationId="ApplySettings" Command="{x:Bind App.ApplySettingsCommand}" Content="Apply now" />
+          </InfoBar.ActionButton>
+        </InfoBar>
+        <ContentPresenter x:Name="PageHost" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+      </Grid>
+    </NavigationView>
+
+    <!-- Covers everything while the phone is being restored. -->
+    <Grid x:Name="ClosingCover" Grid.RowSpan="2" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Visibility="Collapsed">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16">
+        <ProgressRing IsActive="True" />
+        <TextBlock Style="{StaticResource SecondaryText}" Text="Restoring the phone" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

@@ -27,9 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: packaging/scrcpy/build-server.sh scrcpy-server
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: scrcpy-server
           path: scrcpy-server
@@ -46,7 +46,7 @@ jobs:
         api: ["37.0", "37.2"]
         scenario: [edit]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Enable KVM
         run: |
@@ -62,7 +62,7 @@ jobs:
           echo "${SCRCPY_LINUX_SHA256}  scrcpy.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/scrcpy" && tar -xzf scrcpy.tar.gz -C "$RUNNER_TEMP/scrcpy" --strip-components=1
           wait
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: scrcpy-server
           path: server
@@ -80,7 +80,7 @@ jobs:
           export SCRCPY_SERVER_PATH="$PWD/server/scrcpy-server"
           SCRCPY_DIR="$RUNNER_TEMP/scrcpy" OUT=evidence tests/android/probe-desktop-mode.sh ${{ matrix.scenario }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: android-${{ matrix.api }}-${{ strategy.job-index }}
@@ -100,18 +100,16 @@ jobs:
       matrix:
         include:
           - { api: "37.2", gpu: swiftshader_indirect }
-          - { api: "37.2", gpu: lavapipe }
           - { api: "37.0", gpu: swiftshader_indirect }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           name: scrcpy-server
           path: server
       - name: Boot Android ${{ matrix.api }}
         shell: bash
         env:
-          PREPARE: reboot
           GPU: ${{ matrix.gpu }}
         run: tests/android/boot-emulator.sh "system-images;android-${{ matrix.api }};google_apis;x86_64"
       - name: Show the desktop in the Windows client

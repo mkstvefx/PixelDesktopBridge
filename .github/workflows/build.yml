@@ -1,0 +1,89 @@
+# Tests everything that needs no phone, builds the installer and looks at the installed application.
+name: Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    paths-ignore: ['**.md', docs/**]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet test --project tests/PixelDesktopBridge.Core.Tests
+      - run: dotnet test --project tests/PixelDesktopBridge.Presentation.Tests
+      - name: Guardian script
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq mksh > /dev/null
+          tests/android/guardian-test.sh
+
+  server:
+    name: Part for the phone
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        id: cache
+        with:
+          path: scrcpy-server
+          key: scrcpy-server-${{ hashFiles('packaging/scrcpy/**') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: packaging/scrcpy/build-server.sh scrcpy-server
+      - uses: actions/upload-artifact@v6
+        with:
+          name: scrcpy-server
+          path: scrcpy-server
+
+  installer:
+    name: Installer
+    needs: server
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@v7
+        with:
+          name: scrcpy-server
+          path: server
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue)) { choco install innosetup --yes --no-progress | Select-Object -Last 3 }
+          Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" | ForEach-Object { "$($_.FullName) $($_.VersionInfo.ProductVersion)" }
+      - name: Build
+        shell: pwsh
+        run: packaging/build.ps1 -Server server/scrcpy-server
+      - uses: actions/upload-artifact@v6
+        with:
+          name: installer-x64
+          path: artifacts/release/
+      - name: Install and look at every page
+        shell: pwsh
+        run: tests/windows/smoke-test.ps1

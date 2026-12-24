@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="PixelDesktopBridge.App.Controls.ToneMark"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:PixelDesktopBridge.App"
+    Width="8"
+    Height="8"
+    IsTabStop="False">
+  <!-- One for every color, so that they follow the theme of Windows. The text next to it says the same in words. -->
+  <Grid>
+    <Ellipse Fill="{ThemeResource SystemFillColorSuccessBrush}" Visibility="{x:Bind app:Show.IfGood(Tone), Mode=OneWay}" />
+    <Ellipse Fill="{ThemeResource SystemFillColorCautionBrush}" Visibility="{x:Bind app:Show.IfAttention(Tone), Mode=OneWay}" />
+    <Ellipse Fill="{ThemeResource SystemFillColorCriticalBrush}" Visibility="{x:Bind app:Show.IfProblem(Tone), Mode=OneWay}" />
+  </Grid>
+</UserControl>
