@@ -45,6 +45,7 @@ public static class Input32 {
         EnumChildWindows(dialog, (w, l) => { all.Add(ClassOf(w) + " " + GetDlgCtrlID(w)); return true; }, IntPtr.Zero);
         return all.ToArray();
     }
+    public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
     public static void SetText(IntPtr window, string text) { SendMessageW(window, 0x000C, IntPtr.Zero, text); }
     public static void ClickButton(IntPtr window) { PostMessageW(window, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
 
