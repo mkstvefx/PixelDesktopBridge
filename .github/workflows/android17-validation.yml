@@ -1,12 +1,13 @@
-# Runs stock scrcpy against a real Android 17 system image and records what the platform's own window
-# manager and display manager report. Hardware-specific behaviour (Pixel panel, USB) is out of scope here
-# and is covered by docs/HARDWARE_TESTS.md.
+# Runs stock scrcpy against real Android 17 system images and records what the platform's own window, display
+# and power managers report. Hardware-specific behaviour (Pixel panel, USB) is out of scope here and is
+# covered by docs/HARDWARE_TESTS.md.
 name: Android 17 validation
 
 on:
   workflow_dispatch:
   push:
     paths:
+      - tests/android/boot-emulator.sh
       - tests/android/probe-desktop-mode.sh
       - .github/workflows/android17-validation.yml
 
@@ -23,8 +24,15 @@ env:
 
 jobs:
   probe:
+    name: ${{ matrix.scenario }} (API ${{ matrix.api }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
+        api: ["37.0", "37.2"]
+        scenario: ["device flags", desktop, panel, sleep, lock, overlay]
     steps:
       - uses: actions/checkout@v4
 
@@ -34,59 +42,31 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Install host tools
+      - name: Install host tools and scrcpy
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb openbox xdotool ffmpeg libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0 > /dev/null
-
-      - name: Fetch scrcpy and verify its hash
-        run: |
+          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox xdotool ffmpeg libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0) > /dev/null &
           curl -fsSL -o scrcpy.tar.gz "https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_VERSION}/scrcpy-linux-x86_64-v${SCRCPY_VERSION}.tar.gz"
           echo "${SCRCPY_LINUX_SHA256}  scrcpy.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/scrcpy" && tar -xzf scrcpy.tar.gz -C "$RUNNER_TEMP/scrcpy" --strip-components=1
+          wait
 
-      - name: Install the Android 17 system image
-        run: |
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --list > sdk-list.txt 2>/dev/null || true
-          echo "Android 17 images offered:"; grep -oE 'system-images;android-37[^ ]*' sdk-list.txt | sort -u
-          # A Play Store image is a "user" build with release keys: adb has no root there, as on a retail phone.
-          IMAGE=$(grep -oE 'system-images;android-37[^ ]*;google_apis_playstore[^ ]*;x86_64' sdk-list.txt | sort -Vu | tail -1)
-          [ -n "$IMAGE" ] || IMAGE=$(grep -oE 'system-images;android-37[^ ]*;google_apis[^ ]*;x86_64' sdk-list.txt | sort -Vu | tail -1)
-          echo "Using $IMAGE"
-          sdkmanager "emulator" "platform-tools" "$IMAGE" > /dev/null
-          echo no | avdmanager create avd --force -n pdb -k "$IMAGE" -d pixel_9_pro_xl || echo no | avdmanager create avd --force -n pdb -k "$IMAGE" -d pixel_9_pro
-          "$ANDROID_HOME/emulator/emulator" -version | head -1
-          "$ANDROID_HOME/emulator/emulator" -accel-check || true
-
-      - name: Boot the emulator
-        run: |
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          nohup emulator -avd pdb -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > emulator.log 2>&1 &
-          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          sleep 20
-          adb shell input keyevent 82; adb shell wm dismiss-keyguard
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb devices -l
+      - name: Boot Android ${{ matrix.api }}
+        run: tests/android/boot-emulator.sh "system-images;android-${{ matrix.api }};google_apis;x86_64"
 
       - name: Probe
         env:
           DISPLAY: ":99"
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          Xvfb :99 -screen 0 1920x1200x24 > /dev/null 2>&1 &
-          sleep 2; openbox > /dev/null 2>&1 & sleep 1
-          SCRCPY_DIR="$RUNNER_TEMP/scrcpy" OUT=evidence tests/android/probe-desktop-mode.sh
+          Xvfb :99 -screen 0 2200x1300x24 > /dev/null 2>&1 &
+          sleep 1; openbox > /dev/null 2>&1 & sleep 1
+          SCRCPY_DIR="$RUNNER_TEMP/scrcpy" OUT=evidence tests/android/probe-desktop-mode.sh ${{ matrix.scenario }}
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android17-evidence
+          name: android-${{ matrix.api }}-${{ strategy.job-index }}
           path: |
             evidence/
             emulator.log
-            sdk-list.txt
           retention-days: 30
