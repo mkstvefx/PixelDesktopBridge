@@ -55,8 +55,10 @@ function Complete-HardwareTest([int]$Minutes = 12) {
         if ((Get-Text TestTitle) -ne $title -or (Get-Text TestText) -ne $text) { continue }
         $answer = switch ($title) {
             'Look at the desktop window' {
-                Start-Sleep 5; [void](Show-Desktop); Save-Screen desktop | Out-Host
-                [bool]((Invoke-Phone 'dumpsys window windows') -match "Window #\d+ Window\{.*Taskbar")
+                # Both have to be so: Android has a taskbar, and there is a bright bar at the bottom of the window.
+                foreach ($i in 1..60) { $isSeen = Test-Picture; if ($isSeen) { break }; Start-Sleep 1 }
+                Save-Screen desktop | Out-Host
+                $isSeen -and [bool]((Invoke-Phone 'dumpsys window windows') -match "Window #\d+ Window\{.*Taskbar")
             }
             'Move a window' { Start-Sleep 8; $moved = Move-PhoneWindow documentsui 170 90 3; if (-not $moved.HasMoved) { $moved = Move-PhoneWindow settings 60 40 }; Write-Host "$($moved.App) $($moved.From) -> $($moved.To)"; Save-Screen moved | Out-Host; $moved.HasMoved }
             'Type something' { Write-ToPhone 'lazy-42'; Save-Screen typed | Out-Host; $true }
@@ -107,7 +109,7 @@ function Write-ToPhone([string]$Word) {
         [void](Invoke-Phone "pm grant com.google.android.contacts android.permission.$permission")
     }
     [void](Invoke-Phone "am start --display $((Get-Desktop).Id) -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact")
-    $field = Wait-Phone 'opening a form' { Find-OnPhone -Class 'android.widget.EditText' } 180
+    $field = Wait-Phone 'opening a form' { Close-NotResponding; Find-OnPhone -Class 'android.widget.EditText' } 180
     $x, $y = ConvertTo-Screen $field.X $field.Y
     Send-Click $x $y; Start-Sleep 5
     # What arrives at the phone's kernel tells a letter that was sent twice from one that Android has repeated.

@@ -93,6 +93,18 @@ function Test-Picture {
     @($bright).Count -ge 5
 }
 
+# On a computer this slow, Android sometimes says that an app isn't responding, in front of everything else. Clicks "Wait", as a
+# person would.
+function Close-NotResponding {
+    $desktop = Get-Desktop
+    if (-not $desktop -or -not (Invoke-Phone "dumpsys window windows | grep -A4 'Application Not Responding' | grep -E 'mDisplayId=$($desktop.Id)( |`$)'")) { return }
+    $button = Find-OnPhone -Text 'Wait'
+    if ($button) {
+        Write-Host 'Android says that an app is not responding, clicking Wait'
+        $x, $y = ConvertTo-Screen $button.X $button.Y; Send-Click $x $y; Start-Sleep 5
+    }
+}
+
 # Takes a window by its title bar and moves it, with the mouse of this computer.
 function Move-PhoneWindow([string]$App, [int]$ByX, [int]$ByY, [int]$Tries = 10) {
     $desktop = Get-Desktop
@@ -101,6 +113,7 @@ function Move-PhoneWindow([string]$App, [int]$ByX, [int]$ByY, [int]$Tries = 10) 
     # An app that was just opened has a place before it has a picture, which on a slow computer takes a while. Until then there is
     # nothing to take hold of.
     foreach ($try in 1..$Tries) {
+        Close-NotResponding
         $x, $y = ConvertTo-Screen $gripX $gripY
         $toX, $toY = ConvertTo-Screen ($gripX + $ByX) ($gripY + $ByY)
         Send-Drag $x $y $toX $toY
