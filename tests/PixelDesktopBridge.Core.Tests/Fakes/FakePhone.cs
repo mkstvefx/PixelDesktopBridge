@@ -353,7 +353,7 @@ internal sealed partial class FakePhone
         }
         else if (command.StartsWith("am start --display", StringComparison.Ordinal))
         {
-            string app = command.EndsWith("VIEW_DOWNLOADS", StringComparison.Ordinal) ? "com.google.android.documentsui" : "com.android.settings";
+            string app = command.EndsWith("/root/downloads", StringComparison.Ordinal) ? "com.google.android.documentsui" : "com.android.settings";
             Open(_nextTask++, app);
             if (ArrangesWindowsLate)
             {
