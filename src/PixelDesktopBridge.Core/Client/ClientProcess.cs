@@ -218,7 +218,7 @@ internal sealed partial class ClientProcess : IAsyncDisposable
         {
             while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
             {
-                Handle(line.TrimEnd());
+                Handle(ClientMessage.WithoutFileNames(line.TrimEnd()));
             }
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)

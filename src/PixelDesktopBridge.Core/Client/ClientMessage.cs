@@ -22,6 +22,12 @@ internal abstract partial record ClientMessage
 
     public sealed record Error(string Text) : ClientMessage;
 
+    /// <summary>
+    /// Files that are dropped on the window are copied to the phone, and both scrcpy and adb report that with the path of the file.
+    /// Which files these are is nobody's business. What became of them is worth knowing.
+    /// </summary>
+    public static string WithoutFileNames(string line) => FileName().Replace(line, "<file>");
+
     /// <summary>Returns null for lines that carry nothing of interest.</summary>
     public static ClientMessage? Parse(string line)
     {
@@ -76,6 +82,21 @@ internal abstract partial record ClientMessage
     // 60 fps (+3 frames skipped)
     [GeneratedRegex("""^(?<fps>\d{1,5}) fps\b""", RegexOptions.CultureInvariant)]
     private static partial Regex FramesText();
+
+    // INFO: Request to push C:\a.pdf      INFO: Pushing C:\a.pdf...      INFO: C:\a.pdf successfully pushed to /sdcard/Download/
+    // ERROR: Failed to push C:\a.pdf to /sdcard/Download/      C:\a.pdf: 1 file pushed, 0 skipped.      adb: error: cannot stat 'C:\a.pdf'
+    [GeneratedRegex(
+        """
+        (?<=^INFO:\ Request\ to\ (push|install)\ ).+
+        | (?<=^INFO:\ (Pushing|Installing)\ ).+
+        | (?<=^INFO:\ ).+(?=\ successfully\ (pushed|installed))
+        | (?<=^ERROR:\ Failed\ to\ install\ ).+
+        | (?<=^ERROR:\ Failed\ to\ push\ ).+(?=\ to\ )
+        | ^.+(?=:\ \d+\ files?\ pushed)
+        | (?<=^adb:.*')[^']+(?=')
+        """,
+        RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex FileName();
 
     private static int Number(Group group) => int.Parse(group.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture);
 }

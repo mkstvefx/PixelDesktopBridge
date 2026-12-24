@@ -408,7 +408,7 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
         {
             if (before.FirstOrDefault(w => w.TaskId == now.TaskId) is { } then && (then.Left, then.Top) != (now.Left, now.Top))
             {
-                return Invariant($"{now.Package} moved from {then.Left},{then.Top} to {now.Left},{now.Top}");
+                return Invariant($"{Name(now)} moved from {then.Left},{then.Top} to {now.Left},{now.Top}");
             }
         }
 
@@ -417,7 +417,11 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
 
     private static string Describe(IReadOnlyList<AppWindow> windows) => windows.Count == 0
         ? "none"
-        : string.Join(", ", windows.Select(w => Invariant($"{w.Package} [{w.Left},{w.Top}][{w.Right},{w.Bottom}]")));
+        : string.Join(", ", windows.Select(w => Invariant($"{Name(w)} [{w.Left},{w.Top}][{w.Right},{w.Bottom}]")));
+
+    /// <summary>The report may be shown to others. It names the two apps the test opens itself, and no other.</summary>
+    private static string Name(AppWindow window) =>
+        window.Package.EndsWith(".settings", StringComparison.Ordinal) || window.Package.EndsWith(".documentsui", StringComparison.Ordinal) ? window.Package : "another app";
 
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 

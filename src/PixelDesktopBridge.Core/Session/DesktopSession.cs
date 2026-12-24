@@ -672,9 +672,10 @@ public sealed partial class DesktopSession : IAsyncDisposable
         var elsewhere = status.Windows.Where(d => d.DisplayId != display).SelectMany(d => d.Windows).Select(w => w.TaskId).ToHashSet();
 
         // From the lowest to the topmost, so that they end up in the same order.
-        foreach (AppWindow window in _windowsToBringBack.Reverse().Where(w => elsewhere.Contains(w.TaskId)))
+        AppWindow[] windows = [.. _windowsToBringBack.Reverse().Where(w => elsewhere.Contains(w.TaskId))];
+        LogBringingBack(windows.Length);
+        foreach (AppWindow window in windows)
         {
-            LogBringingBack(window.Package);
             await _services.Shell.MoveToDeskAsync(_serial, window.TaskId, desk, alive).ConfigureAwait(false);
         }
     }
@@ -890,8 +891,8 @@ public sealed partial class DesktopSession : IAsyncDisposable
     [LoggerMessage(LogLevel.Information, "Android has made display {Display} a desktop (desk {Desk}).")]
     private partial void LogDesktop(int display, int desk);
 
-    [LoggerMessage(LogLevel.Information, "Moving {Package} back to the desktop.")]
-    private partial void LogBringingBack(string package);
+    [LoggerMessage(LogLevel.Information, "Open apps that are moved back to the desktop: {Count}.")]
+    private partial void LogBringingBack(int count);
 
     [LoggerMessage(LogLevel.Warning, "The session was interrupted ({Kind}): {Reason}")]
     private partial void LogInterrupted(SessionFailure kind, string reason);

@@ -29,4 +29,19 @@ public sealed class ClientMessageTests
     [Theory]
     [MemberData(nameof(Lines))]
     public void Reads_a_line(string line, object? expected) => Assert.Equal(expected, ClientMessage.Parse(line));
+
+    [Theory]
+    [InlineData(@"INFO: Request to push D:\Taxes 2025\claim to refund.pdf", "INFO: Request to push <file>")]
+    [InlineData(@"INFO: Request to install D:\game.apk", "INFO: Request to install <file>")]
+    [InlineData(@"INFO: Pushing D:\claim to refund.pdf...", "INFO: Pushing <file>")]
+    [InlineData(@"INFO: Installing D:\game.apk...", "INFO: Installing <file>")]
+    [InlineData(@"INFO: D:\claim to refund.pdf successfully pushed to /sdcard/Download/", "INFO: <file> successfully pushed to /sdcard/Download/")]
+    [InlineData(@"INFO: D:\game.apk successfully installed", "INFO: <file> successfully installed")]
+    [InlineData(@"ERROR: Failed to push D:\claim to refund.pdf to /sdcard/Download/", "ERROR: Failed to push <file> to /sdcard/Download/")]
+    [InlineData(@"ERROR: Failed to install D:\game.apk", "ERROR: Failed to install <file>")]
+    [InlineData(@"D:\claim to refund.pdf: 1 file pushed, 0 skipped. 31.2 MB/s (814 bytes in 0.000s)", "<file>: 1 file pushed, 0 skipped. 31.2 MB/s (814 bytes in 0.000s)")]
+    [InlineData(@"adb: error: cannot stat 'D:\claim to refund.pdf': No such file or directory", "adb: error: cannot stat '<file>': No such file or directory")]
+    [InlineData("ERROR: Server connection failed", "ERROR: Server connection failed")]
+    [InlineData("INFO: Texture: 1920x1080", "INFO: Texture: 1920x1080")]
+    public void Names_no_files_that_were_dropped_on_the_window(string line, string expected) => Assert.Equal(expected, ClientMessage.WithoutFileNames(line));
 }
