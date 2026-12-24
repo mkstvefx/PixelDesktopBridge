@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Single source of the product version. The installer and the About page read it from the built binary. -->
+    <VersionPrefix>0.9.0</VersionPrefix>
+    <Product>PixelDesktopBridge</Product>
+    <Company>mkstvefx</Company>
+    <Authors>mkstvefx</Authors>
+    <Copyright>Copyright © 2026 mkstvefx</Copyright>
+    <RepositoryUrl>https://github.com/mkstvefx/PixelDesktopBridge</RepositoryUrl>
+  </PropertyGroup>
+</Project>
