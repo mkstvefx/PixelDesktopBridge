@@ -5,7 +5,7 @@
 #
 # Usage: tests/android/boot-emulator.sh "system-images;android-37.2;google_apis;x86_64"
 #
-# PREPARE=no leaves it to whoever uses the emulator to switch floating windows on, see below.
+# PREPARE=no leaves it to whoever uses the emulator to switch floating windows on, see below, and leaves no adb running.
 set -Eeuo pipefail
 trap 'echo "::error::line $LINENO failed: $BASH_COMMAND"' ERR
 
@@ -49,6 +49,7 @@ EMULATOR=$!
 
 # All that the system logs from its first moment on, because its own buffers do not survive a restart.
 (while kill -0 "$EMULATOR" 2>/dev/null; do adb logcat -b all 2>/dev/null || true; sleep 1; done > device.log) &
+LOGGER=$!
 
 prop() { timeout 10 adb shell getprop "$1" 2>/dev/null | tr -d '\r' || true; }
 
@@ -113,4 +114,8 @@ adb shell wm dismiss-keyguard
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
     adb shell settings put global $scale 0
 done
+if [ "$PREPARE" = no ]; then
+    kill "$LOGGER" || true
+    adb kill-server || true
+fi
 echo "ready after $((SECONDS - START)) s"

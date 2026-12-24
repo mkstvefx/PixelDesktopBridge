@@ -8,7 +8,7 @@
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
-# Scenarios: device flags desktop input edit flex keep panel power lock overlay
+# Scenarios: device flags desktop input edit flex keep panel power killed lock overlay
 set -uo pipefail
 
 : "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"
@@ -372,6 +372,35 @@ power_() {
     title "off, asleep, then switched on from the computer"
     tell panel off; sh_ input keyevent 223; sleep 4; now; tell panel on; sleep 1; now
     tell end; guardian_gone; stop_scrcpy
+}
+
+killed() {
+    title "killed: USB debugging is switched off while the panel is dark, which kills adbd and all it has started"
+    "$ADB" root > /dev/null; sleep 3; "$ADB" wait-for-device
+    local pipe; pipe=$(mktemp -u); mkfifo "$pipe"
+    "$ADB" shell "$(cat "$GUARDIAN")" < "$pipe" & exec 6> "$pipe"
+    printf 'set global stay_on_while_plugged_in 7\npanel off\n' >&6; sleep 3; echo ping >&6
+    echo "before: $(now)"
+    # Something has to look at the phone meanwhile and to switch adbd on again: a process that is not among those adbd has started.
+    sh_ "cat > /data/local/tmp/watch.sh" <<'WATCH'
+echo $$ > /sys/fs/cgroup/cgroup.procs
+state() { echo "$(date +%T) $1: panel $(cmd display get-displays | sed -n 's/^Display id 0: .*, committedState \([A-Z_]*\).*/\1/p'), guardians $(pgrep -f pixeldesktopbridge.state | wc -l)"; }
+state "before"
+settings put global adb_enabled 0; stop adbd; sleep 3
+state "3 s after USB debugging was switched off"; sleep 12
+state "15 s after"
+input keyevent 26; sleep 3; state "power button pressed once"
+input keyevent 26; sleep 3; state "power button pressed twice"
+settings put global adb_enabled 1; start adbd
+WATCH
+    "$ADB" shell "setsid nohup sh /data/local/tmp/watch.sh > /data/local/tmp/watch.log 2>&1 < /dev/null &"
+    sleep 30; exec 6>&-; "$ADB" wait-for-device; sleep 2
+    sh_ cat /data/local/tmp/watch.log
+    title "the next connection repairs what is left"
+    echo "stay_on_while_plugged_in: $(sh_ settings get global stay_on_while_plugged_in), screen_off_timeout: $(sh_ settings get system screen_off_timeout)"
+    echo end | "$ADB" shell "$(cat "$GUARDIAN")"
+    echo "stay_on_while_plugged_in: $(sh_ settings get global stay_on_while_plugged_in), screen_off_timeout: $(sh_ settings get system screen_off_timeout)"
+    now
 }
 
 lock() {

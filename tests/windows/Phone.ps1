@@ -1,0 +1,93 @@
+# Asks the phone, or the emulator in its place, what Android itself knows. Dot-source this file after Screen.ps1 and Input.ps1.
+
+$script:Adb = 'adb'
+function Invoke-Phone([string]$Command) { & $Adb shell $Command 2>&1 | ForEach-Object { "$_".TrimEnd("`r") } }
+
+# Every app window: display, task, windowing mode and place.
+function Get-PhoneWindow([string]$App = '', [int]$Display = -1) {
+    $on = $task = $mode = $null; $edges = @(0, 0, 0, 0); $seen = @{}
+    foreach ($line in Invoke-Phone 'dumpsys activity containers') {
+        if ($line -match 'Display (\d+) name=') { $on = [int]$Matches[1] }
+        if ($line -match 'Task=(\d+)') {
+            $task = $Matches[1]
+            if ($line -match ' mode=(\w+)') { $mode = $Matches[1] }
+            if ($line -match ' bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]') { $edges = 1..4 | ForEach-Object { [int]$Matches[$_] } }
+        }
+        if ($line -match 'ActivityRecord\{\S+ u\d+ (\S+)' -and -not $seen[$task]) {
+            $seen[$task] = $true
+            $window = [pscustomobject]@{ App = $Matches[1]; Display = $on; Task = [int]$task; Mode = $mode; Left = $edges[0]; Top = $edges[1]; Right = $edges[2]; Bottom = $edges[3] }
+            if ($window.App -like "*$App*" -and ($Display -lt 0 -or $window.Display -eq $Display)) { $window }
+        }
+    }
+}
+
+# The display of the desktop, as Android lists it.
+function Get-Desktop {
+    foreach ($line in Invoke-Phone 'cmd display get-displays') {
+        if ($line -match 'id (\d+).*PixelDesktopBridge.*?real (\d+) x (\d+).*?density (\d+)') {
+            return [pscustomobject]@{ Id = [int]$Matches[1]; Width = [int]$Matches[2]; Height = [int]$Matches[3]; Density = [int]$Matches[4] }
+        }
+    }
+}
+
+# What the hardware of the phone's own screen was told last: On, Off or Doze. The first display is the built-in one.
+function Get-PanelPower { (Invoke-Phone "dumpsys SurfaceFlinger --displays | grep -m 1 -o 'powerMode=[A-Za-z]*'") -replace '.*=' }
+
+# Keeps writing that down on the phone itself, while no computer can ask.
+function Start-PanelLog([int]$Seconds) {
+    $loop = "for i in `$(seq 1 $Seconds); do echo `$(date +%T) `$(dumpsys SurfaceFlinger --displays | grep -m 1 -o powerMode=[A-Za-z]*); sleep 1; done"
+    [void](Invoke-Phone "nohup setsid sh -c '$loop' > /data/local/tmp/panel.log 2>&1 < /dev/null &")
+}
+function Get-PanelLog { Invoke-Phone 'cat /data/local/tmp/panel.log' }
+
+# The middle of an element on any display, found by its text or its class. Null if there is none.
+function Find-OnPhone([string]$Text, [string]$Class) {
+    $file = '/data/local/tmp/ui.xml'
+    [void](Invoke-Phone "uiautomator dump --windows $file")
+    foreach ($node in ((Invoke-Phone "cat $file; rm $file") -join '') -split '(?=<node )') {
+        $isIt = if ($Text) { $node -match " text=`"$([regex]::Escape($Text))`"" } else { $node -match " class=`"$([regex]::Escape($Class))`"" }
+        if ($isIt -and $node -match 'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"') {
+            return [pscustomobject]@{ X = ([int]$Matches[1] + [int]$Matches[3]) / 2; Y = ([int]$Matches[2] + [int]$Matches[4]) / 2 }
+        }
+    }
+}
+
+function Wait-Phone([string]$What, [scriptblock]$Condition, [int]$Seconds = 40) {
+    $begin = Get-Date
+    do {
+        $found = & $Condition
+        if ($found) { return $found }
+        Start-Sleep -Milliseconds 700
+    } while (((Get-Date) - $begin).TotalSeconds -lt $Seconds)
+    throw "$What did not happen within $Seconds s"
+}
+
+# Brings the window with Android's desktop to the front.
+function Show-Desktop {
+    $window = (Get-Process scrcpy).MainWindowHandle | Where-Object { $_ -ne 0 } | Select-Object -First 1
+    foreach ($i in 1..5) {
+        if ([Input32]::GetForegroundWindow() -eq $window) { return $window }
+        # Windows lets a program do this only right after somebody has pressed a key.
+        Send-Keys Alt; [void][Input32]::SetForegroundWindow($window); Start-Sleep -Milliseconds 400
+    }
+    throw 'the desktop does not come to the front'
+}
+
+# Where a point of Android's desktop is on this computer's screen.
+function ConvertTo-Screen([double]$X, [double]$Y) {
+    $left, $top, $width, $height = [Input32]::ClientArea((Show-Desktop))
+    $desktop = Get-Desktop
+    [int]($left + $X * $width / $desktop.Width), [int]($top + $Y * $height / $desktop.Height)
+}
+
+# Takes a window by its title bar and moves it, with the mouse of this computer.
+function Move-PhoneWindow([string]$App, [int]$ByX, [int]$ByY) {
+    $desktop = Get-Desktop
+    $before = Get-PhoneWindow $App $desktop.Id | Select-Object -First 1
+    $x, $y = ConvertTo-Screen ($before.Left + ($before.Right - $before.Left) * 0.4) ($before.Top + 21 * $desktop.Density / 160)
+    $toX, $toY = ConvertTo-Screen ($before.Left + ($before.Right - $before.Left) * 0.4 + $ByX) ($before.Top + 21 * $desktop.Density / 160 + $ByY)
+    Send-Drag $x $y $toX $toY
+    Start-Sleep 2
+    $after = Get-PhoneWindow $App $desktop.Id | Select-Object -First 1
+    [pscustomobject]@{ App = $before.App; From = "$($before.Left),$($before.Top)"; To = "$($after.Left),$($after.Top)"; HasMoved = $before.Left -ne $after.Left -or $before.Top -ne $after.Top }
+}

@@ -4,13 +4,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/App.ps1"
 Set-ScreenSize 1920 1080
 
-$setup = Get-ChildItem artifacts/release/*-setup.exe | Select-Object -First 1
-"$($setup.Name): $([Math]::Round($setup.Length / 1MB, 1)) MB"
-$p = Start-Process $setup.FullName -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/LOG=$PWD\setup.log"
-if ($p.ExitCode -ne 0) { Get-Content setup.log -Tail 40; throw "setup ended with $($p.ExitCode)" }
-$folder = "$env:LOCALAPPDATA\Programs\PixelDesktopBridge"
-$files = Get-ChildItem $folder -Recurse -File
-"installed: $($files.Count) files, $([Math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB)) MB"
+$folder = Install-App
 Get-ChildItem $folder -Directory | Where-Object Name -in scrcpy, licenses | Get-ChildItem | ForEach-Object { '  ' + $_.FullName.Substring($folder.Length + 1) }
 
 try {

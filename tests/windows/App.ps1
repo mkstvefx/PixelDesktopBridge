@@ -4,6 +4,18 @@
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $script:Automation = [System.Windows.Automation.AutomationElement]
 
+# Installs what packaging/build.ps1 has built, without asking anything. Returns the folder.
+function Install-App {
+    $setup = Get-ChildItem artifacts/release/*-setup.exe | Select-Object -First 1
+    Write-Host "$($setup.Name): $([Math]::Round($setup.Length / 1MB, 1)) MB"
+    $p = Start-Process $setup.FullName -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/LOG=$PWD\setup.log"
+    if ($p.ExitCode -ne 0) { Get-Content setup.log -Tail 40 | Write-Host; throw "setup ended with $($p.ExitCode)" }
+    $folder = "$env:LOCALAPPDATA\Programs\PixelDesktopBridge"
+    $files = Get-ChildItem $folder -Recurse -File
+    Write-Host "installed: $($files.Count) files, $([Math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB)) MB"
+    $folder
+}
+
 function Get-AppWindow([int]$Seconds = 60) {
     $end = (Get-Date).AddSeconds($Seconds)
     $isOurs = [System.Windows.Automation.PropertyCondition]::new($Automation::NameProperty, 'PixelDesktopBridge')
@@ -50,6 +62,27 @@ function Invoke-Element([string]$Id, [switch]$Name) {
     if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke() }
     elseif ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $pattern.Select() }
     else { throw "'$Id' can be neither pressed nor selected" }
+}
+
+# Puts a path into Windows' own dialog for saving files and confirms it.
+function Save-ToFile([string]$Path, [int]$Seconds = 20) {
+    $isDialog = [System.Windows.Automation.PropertyCondition]::new($Automation::ClassNameProperty, '#32770')
+    $end = (Get-Date).AddSeconds($Seconds)
+    do {
+        Start-Sleep -Milliseconds 400
+        $dialog = (Get-AppWindow).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $isDialog)
+        if (-not $dialog) { $dialog = $Automation::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $isDialog) }
+        if ((Get-Date) -gt $end) { throw 'the dialog for saving a file did not open' }
+    } until ($dialog)
+    function Find-Control([string]$Id, $Type) {
+        $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.AndCondition]::new(
+            [System.Windows.Automation.PropertyCondition]::new($Automation::AutomationIdProperty, $Id),
+            [System.Windows.Automation.PropertyCondition]::new($Automation::ControlTypeProperty, $Type)))
+    }
+    (Find-Control 1001 ([System.Windows.Automation.ControlType]::Edit)).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+    (Find-Control 1 ([System.Windows.Automation.ControlType]::Button)).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    foreach ($i in 1..20) { if (Test-Path $Path) { return }; Start-Sleep -Milliseconds 300 }
+    throw "$Path was not written"
 }
 
 # All texts of the window from top to bottom, for the log.
