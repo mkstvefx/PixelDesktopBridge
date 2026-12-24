@@ -58,13 +58,29 @@ internal static partial class ClientWindow
         const uint Keyboard = 1;
         const ushort F11 = 0x7A;
         const ushort F11Scan = 0x57;
+        const uint Extended = 1;
         const uint KeyUp = 2;
-        Span<Input> inputs =
+
+        // Whoever has used a shortcut still holds its keys, and Ctrl+Shift+F11 means nothing to scrcpy. So they are released first.
+        ReadOnlySpan<(ushort Key, ushort Scan, uint Flags)> modifiers =
         [
-            new Input { Type = Keyboard, Key = new KeyboardInput { VirtualKey = F11, ScanCode = F11Scan } },
-            new Input { Type = Keyboard, Key = new KeyboardInput { VirtualKey = F11, ScanCode = F11Scan, Flags = KeyUp } },
+            (0xA0, 0x2A, 0), (0xA1, 0x36, 0), // Shift
+            (0xA2, 0x1D, 0), (0xA3, 0x1D, Extended), // Ctrl
+            (0xA4, 0x38, 0), (0xA5, 0x38, Extended), // Alt
+            (0x5B, 0x5B, Extended), (0x5C, 0x5C, Extended), // Windows
         ];
-        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) == inputs.Length;
+        var inputs = new List<Input>();
+        foreach ((ushort key, ushort scan, uint flags) in modifiers)
+        {
+            if (GetAsyncKeyState(key) < 0)
+            {
+                inputs.Add(new Input { Type = Keyboard, Key = new KeyboardInput { VirtualKey = key, ScanCode = scan, Flags = flags | KeyUp } });
+            }
+        }
+
+        inputs.Add(new Input { Type = Keyboard, Key = new KeyboardInput { VirtualKey = F11, ScanCode = F11Scan } });
+        inputs.Add(new Input { Type = Keyboard, Key = new KeyboardInput { VirtualKey = F11, ScanCode = F11Scan, Flags = KeyUp } });
+        return SendInput((uint)inputs.Count, CollectionsMarshal.AsSpan(inputs), Marshal.SizeOf<Input>()) == inputs.Count;
     }
 
     [LibraryImport("user32.dll")]
@@ -100,6 +116,10 @@ internal static partial class ClientWindow
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ClientToScreen(nint window, ref Point point);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial short GetAsyncKeyState(int key);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
