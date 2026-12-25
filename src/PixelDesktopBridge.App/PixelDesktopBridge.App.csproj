@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <AssemblyName>PixelDesktopBridge</AssemblyName>
+    <RootNamespace>PixelDesktopBridge.App</RootNamespace>
+    <Description>Android's Desktop Mode of a Pixel phone in a window on this computer.</Description>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <!-- Everything the application needs is in its own folder. Nothing has to be installed first. -->
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <!-- Despite its name this is what puts the index of the application's own resources (.pri) into the published folder. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release'">true</PublishReadyToRun>
+
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\PixelDesktopBridge.ico</ApplicationIcon>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+
+    <!-- The code lives on the thread of the user interface and has to stay there. -->
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" GeneratePathProperty="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PixelDesktopBridge.Presentation\PixelDesktopBridge.Presentation.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Filled by packaging/get-programs.ps1: adb, scrcpy and the part that runs on the phone. -->
+    <Content Include="..\..\artifacts\scrcpy\**" Link="scrcpy\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\packaging\licenses\**" Link="licenses\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The licenses of .NET and of the packages, in exactly the versions that are shipped. -->
+  <Target Name="AddLicenses" DependsOnTargets="ResolveFrameworkReferences" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <DotnetPack Include="@(ResolvedRuntimePack->'%(PackageDirectory)')" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <License Include="@(DotnetPack->'%(Identity)/LICENSE.TXT');@(DotnetPack->'%(Identity)/THIRD-PARTY-NOTICES.TXT')" Folder="dotnet" />
+      <License Include="$(PkgMicrosoft_WindowsAppSDK_Runtime)/license.txt;$(PkgMicrosoft_WindowsAppSDK_Runtime)/NOTICE.txt" Folder="windows-app-sdk" />
+      <License Include="$(PkgCommunityToolkit_Mvvm)/License.md;$(PkgCommunityToolkit_Mvvm)/ThirdPartyNotices.txt" Folder="community-toolkit" />
+      <Content Include="@(License)" Link="licenses/%(License.Folder)/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

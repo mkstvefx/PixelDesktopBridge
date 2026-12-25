@@ -1,0 +1,461 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using PixelDesktopBridge.Core.Phone;
+
+namespace PixelDesktopBridge.Core.Tests.Fakes;
+
+/// <summary>
+/// A phone with Android 17 as seen through ADB: it answers the commands of the engine, runs the guardian and lets a scrcpy create
+/// a display. What it prints has the format that tests/PixelDesktopBridge.Core.Tests/Samples was recorded in.
+/// </summary>
+internal sealed partial class FakePhone
+{
+    public const string Serial = "3A111FDJH000AB";
+
+    private readonly FakeAdbServer _server;
+    private readonly Lock _lock = new();
+    private readonly List<Window> _windows = [];
+    private readonly List<Func<string, Task>> _guardians = [];
+    private int _nextDisplay = 2;
+    private int _nextTask = 900;
+    private int? _desktop;
+    private string _desktopSize = "";
+    private int _density;
+
+    public FakePhone(FakeAdbServer server)
+    {
+        _server = server;
+        _server.OnShell = Answer;
+        _server.OnInteractiveShell = StartGuardian;
+        _server.OnClient = RunClientAsync;
+    }
+
+    /// <summary>Everything that was done to the phone, in order.</summary>
+    public ConcurrentQueue<string> Log { get; } = new();
+
+    /// <summary>Every scrcpy that was started, the last one last.</summary>
+    public ConcurrentQueue<FakeClient> Clients { get; } = new();
+
+    public bool IsLocked { get; set; }
+
+    /// <summary>Whether the lock screen can only be opened by the person.</summary>
+    public bool HasPin { get; set; }
+
+    public bool IsAsleep { get; set; }
+
+    public bool IsPanelOff { get; private set; }
+
+    public bool RefusesPanelOff { get; set; }
+
+    /// <summary>False makes Android treat a new display as an ordinary one.</summary>
+    public bool MakesDesktops { get; set; } = true;
+
+    /// <summary>How many of the next displays Android overlooks.</summary>
+    public int OverlookedDisplays { get; set; }
+
+    public int BootCount { get; set; } = 41;
+
+    /// <summary>False while Android is still starting.</summary>
+    public bool IsStarted { get; set; } = true;
+
+    public int ApiLevel { get; set; } = 37;
+
+    /// <summary>Whether floating windows are part of this phone's Android.</summary>
+    public bool HasFreeformFeature { get; set; } = true;
+
+    /// <summary>The developer option. Android looks at it only while starting.</summary>
+    public bool HasFreeformSetting { get; set; }
+
+    public bool DrawsTitleBars { get; set; } = true;
+
+    /// <summary>False for the moment in which Android has started and the part that draws title bars has not.</summary>
+    public bool HasWindowShell { get; set; } = true;
+
+    public string DeviceCode { get; set; } = "komodo";
+
+    /// <summary>Whether a session was interrupted together with its guardian, so that nothing on the phone was restored.</summary>
+    public bool HasUnfinishedSession { get; set; }
+
+    /// <summary>What a text field on the desktop shows.</summary>
+    public string Typed { get; set; } = "";
+
+    /// <summary>What a new scrcpy does instead of showing a desktop.</summary>
+    public Func<FakeClient, Task>? ClientScript { get; set; }
+
+    /// <summary>False for a computer without a sound output, on which scrcpy ends unless it is told not to play sound.</summary>
+    public bool ComputerPlaysSound { get; set; } = true;
+
+    /// <summary>The desk is always this number above the display's.</summary>
+    public static int DeskOf(int display) => display + 100;
+
+    /// <param name="state">The state as ADB names it. Anything but DEVICE is a phone that does not answer.</param>
+    /// <param name="others">More entries of the device list.</param>
+    public Task PlugInAsync(string state = "DEVICE", string others = "") => _server.SetDevicesAsync(
+        "device { serial: \"" + Serial + "\" state: " + state + (state == "DEVICE" ? " model: \"Pixel_9_Pro_XL\"" : "")
+            + " connection_type: USB negotiated_speed: 10000 max_speed: 10000 }" + others,
+        Serial + " device model:Pixel_9_Pro_XL\n" + others);
+
+    /// <summary>What happens on the phone between a restart and the moment the cable makes contact again.</summary>
+    public void Restart()
+    {
+        lock (_lock)
+        {
+            _windows.Clear();
+        }
+
+        BootCount++;
+        DrawsTitleBars = HasFreeformFeature || HasFreeformSetting;
+        IsStarted = false;
+    }
+
+    /// <summary>Pulls the cable: the phone vanishes, what ran over the connection ends, and Android takes its display back.</summary>
+    public async Task UnplugAsync()
+    {
+        await _server.SetDevicesAsync("", "");
+        _server.DropShells();
+        foreach (FakeClient client in Clients)
+        {
+            await client.ExitAsync(2);
+        }
+
+        RemoveDesktop();
+    }
+
+    /// <summary>Opens an app, on the desktop if there is one.</summary>
+    public void Open(int taskId, string package)
+    {
+        lock (_lock)
+        {
+            _windows.Insert(0, new Window(taskId, package, _desktop ?? 0));
+        }
+    }
+
+    /// <summary>Android gives a new window its final place only after a moment.</summary>
+    public bool ArrangesWindowsLate { get; set; }
+
+    /// <summary>Opens an app that Android puts next to the desk, where nobody can see it.</summary>
+    public void OpenBehind(int taskId, string package)
+    {
+        lock (_lock)
+        {
+            _windows.Insert(0, new Window(taskId, package, _desktop ?? 0, IsLost: true));
+        }
+    }
+
+    /// <summary>How many of the first desktops get no taskbar.</summary>
+    public int DesktopsWithoutTaskbar { get; set; }
+
+    /// <summary>Whether the launcher takes the taskbar away from the desktop that is open.</summary>
+    public bool HidesTaskbar { get; set; }
+
+    /// <summary>How many of the next requests to move a window Android skips.</summary>
+    public int SkippedMoves { get; set; }
+
+    /// <summary>What happens when the person drags a window.</summary>
+    public void Drag(string package, int x, int y)
+    {
+        lock (_lock)
+        {
+            int i = _windows.FindIndex(w => w.Package == package);
+            _windows[i] = _windows[i] with { Left = _windows[i].Left + x, Top = _windows[i].Top + y };
+        }
+    }
+
+    /// <summary>Apps on a display, topmost first.</summary>
+    public IReadOnlyList<string> AppsOn(int display)
+    {
+        lock (_lock)
+        {
+            return [.. _windows.Where(w => w.Display == display && !w.IsLost).Select(w => w.Package)];
+        }
+    }
+
+    /// <summary>What the guardian reports by itself, for example "event panel on".</summary>
+    public async Task ReportAsync(string line)
+    {
+        Func<string, Task>[] guardians;
+        lock (_lock)
+        {
+            guardians = [.. _guardians];
+        }
+
+        if (line == "event panel on")
+        {
+            IsPanelOff = false;
+        }
+
+        foreach (Func<string, Task> send in guardians)
+        {
+            await send(line + "\n");
+        }
+    }
+
+    private async Task RunClientAsync(FakeClient client)
+    {
+        Clients.Enqueue(client);
+        if (ClientScript is { } script)
+        {
+            await script(client);
+            return;
+        }
+
+        if (client.IsForPhoneScreen)
+        {
+            Log.Enqueue("phone screen shown");
+            await client.PrintAsync("INFO: Texture: 448x1000");
+            await client.Gone;
+            Log.Enqueue("phone screen closed");
+            return;
+        }
+
+        int display;
+        string size = client.Option("--new-display")!;
+        lock (_lock)
+        {
+            display = _nextDisplay++;
+            _desktop = display;
+            _desktopSize = size.Split('/')[0];
+            _density = int.Parse(size.Split('/')[1], CultureInfo.InvariantCulture);
+        }
+
+        Log.Enqueue($"display {display} {size}");
+        await client.PrintAsync($"[server] INFO: New display: {size} (id={display})");
+        await client.PrintAsync("INFO: Renderer: direct3d11");
+        await client.PrintAsync("INFO: Video decoding: d3d11va");
+        await client.PrintAsync($"INFO: Texture: {_desktopSize}");
+        await client.PrintAsync("INFO: 60 fps");
+        if (!ComputerPlaysSound && !client.Arguments.Contains("--no-audio"))
+        {
+            await client.PrintErrorAsync("ERROR: Could not open audio device: No default audio device available");
+            await client.PrintErrorAsync("ERROR: Demuxer error");
+            await client.ExitAsync(1);
+        }
+
+        await client.Gone;
+        RemoveDesktop();
+        Log.Enqueue("client gone");
+    }
+
+    private void RemoveDesktop()
+    {
+        lock (_lock)
+        {
+            for (int i = 0; i < _windows.Count; i++)
+            {
+                _windows[i] = _windows[i] with { Display = 0 };
+            }
+
+            _desktop = null;
+        }
+    }
+
+    private InteractiveShell? StartGuardian(string serial, string command)
+    {
+        if (!command.Contains("PixelDesktopBridge guardian", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        Func<string, Task>? output = null;
+        void End(string how)
+        {
+            lock (_lock)
+            {
+                _guardians.Remove(output!);
+            }
+
+            IsPanelOff = false;
+            Log.Enqueue("restored " + how);
+        }
+
+        return new InteractiveShell
+        {
+            OnStart = async send =>
+            {
+                output = send;
+                lock (_lock)
+                {
+                    _guardians.Add(send);
+                }
+
+                Log.Enqueue("guardian started");
+                if (HasUnfinishedSession)
+                {
+                    HasUnfinishedSession = IsPanelOff = false;
+                    await send("recovered\n");
+                }
+
+                await send("ready\n");
+            },
+            OnClosed = () => End("by itself"),
+            OnLine = async (line, send) =>
+            {
+                if (line != "ping")
+                {
+                    Log.Enqueue(line);
+                }
+
+                switch (line)
+                {
+                    case "ping":
+                        await send("ok ping\n");
+                        return null;
+                    case "panel off" when RefusesPanelOff:
+                        await send("error panel off\n");
+                        return null;
+                    case "panel off" or "panel on":
+                        IsPanelOff = line == "panel off";
+                        await send($"ok {line}\n");
+                        return null;
+                    case "end":
+                        End("on request");
+                        await send("restored\n");
+                        return 0;
+                    default:
+                        await send(line.StartsWith("set ", StringComparison.Ordinal) ? $"ok set {line.Split(' ')[2]}\n" : $"ok {line}\n");
+                        return null;
+                }
+            },
+        };
+    }
+
+    private bool HasGuardian()
+    {
+        lock (_lock)
+        {
+            return _guardians.Count > 0;
+        }
+    }
+
+    private ShellReply Answer(string serial, string command)
+    {
+        if (command == PhoneDetails.Command)
+        {
+            return new ShellReply(0, $"""
+                ro.product.manufacturer=Google
+                ro.product.model=Pixel 9 Pro XL
+                ro.product.device={DeviceCode}
+                ro.build.version.release=17
+                ro.build.version.sdk={ApiLevel}
+                sys.boot_completed={(IsStarted ? 1 : 0)}
+                freeform_feature={(HasFreeformFeature ? "true" : "false")}
+                freeform_setting={(HasFreeformSetting ? "1" : "null")}
+                {(HasWindowShell ? "window_shell=1" : "")}
+                {(HasWindowShell && DrawsTitleBars ? "freeform_shell=1" : "")}
+                boot_count={BootCount}
+                {(HasUnfinishedSession || HasGuardian() ? "unfinished=1" : "")}
+                """);
+        }
+
+        if (command == PhoneStatus.Command)
+        {
+            return new ShellReply(0, DescribeStatus());
+        }
+
+        if (command == PhoneSecurity.Command)
+        {
+            return new ShellReply(0, "2000\ngreen\n1\n");
+        }
+
+        Log.Enqueue(command);
+        if (command.EndsWith("enable_freeform_support 1", StringComparison.Ordinal) || command.EndsWith("delete global enable_freeform_support", StringComparison.Ordinal))
+        {
+            HasFreeformSetting = command.EndsWith('1');
+        }
+        else if (command == "input keyevent 224")
+        {
+            IsAsleep = false;
+        }
+        else if (command == "wm dismiss-keyguard")
+        {
+            IsLocked = IsLocked && HasPin;
+        }
+        else if (command.StartsWith("am start --display", StringComparison.Ordinal))
+        {
+            string app = command.EndsWith("/root/downloads", StringComparison.Ordinal) ? "com.google.android.documentsui" : "com.android.settings";
+            Open(_nextTask++, app);
+            if (ArrangesWindowsLate)
+            {
+                _ = Task.Delay(60).ContinueWith(_ => Drag(app, 30, 30), TaskScheduler.Default);
+            }
+        }
+        else if (command.StartsWith("dumpsys window windows", StringComparison.Ordinal))
+        {
+            // The phone's own screen has one too.
+            const string Entry = "  Window #{0} Window{{95369c{0} u0 {1}}}:\n    mDisplayId={2} rootTaskId=1 mSession=Session{{1}}\n";
+            string windows = string.Format(CultureInfo.InvariantCulture, Entry, 1, "Taskbar", 0) + string.Format(CultureInfo.InvariantCulture, Entry, 2, "StatusBar", _desktop ?? 0);
+            return new ShellReply(0, Clients.Count > DesktopsWithoutTaskbar && !HidesTaskbar ? windows + string.Format(CultureInfo.InvariantCulture, Entry, 3, "Taskbar", _desktop ?? 0) : windows);
+        }
+        else if (command.StartsWith("uiautomator dump", StringComparison.Ordinal))
+        {
+            string word = WordCommand().Match(command).Groups["word"].Value;
+            return new ShellReply(0, Typed.Contains(word, StringComparison.Ordinal) ? "1\n" : "0\n");
+        }
+        else if (MoveCommand().Match(command) is { Success: true } move)
+        {
+            int task = int.Parse(move.Groups["task"].Value, CultureInfo.InvariantCulture);
+            lock (_lock)
+            {
+                if (SkippedMoves > 0)
+                {
+                    SkippedMoves--;
+                    return new ShellReply(0, "");
+                }
+
+                Window window = _windows.First(w => w.TaskId == task);
+                _windows.Remove(window);
+                _windows.Insert(0, window with { Display = int.Parse(move.Groups["desk"].Value, CultureInfo.InvariantCulture) - 100, IsLost = false });
+            }
+        }
+
+        return new ShellReply(0, "");
+    }
+
+    private string DescribeStatus()
+    {
+        var text = new StringBuilder("Displays:\n");
+        lock (_lock)
+        {
+            string panel = IsPanelOff ? "OFF" : "ON";
+            text.Append(CultureInfo.InvariantCulture, $$"""Display id 0: DisplayInfo{"Built-in Screen", displayId 0, displayGroupId 0, FLAG_SECURE, real 1344 x 2992, state ON, committedState {{panel}}, type INTERNAL, density 480 (480.0 x 480.0) dpi, canHostTasks true}{{"\n"}}""");
+            if (_desktop is { } display)
+            {
+                string size = _desktopSize.Replace("x", " x ", StringComparison.Ordinal);
+                text.Append(CultureInfo.InvariantCulture, $$"""Display id {{display}}: DisplayInfo{"PixelDesktopBridge", displayId {{display}}, displayGroupId 1, FLAG_ALLOWS_CONTENT_MODE_SWITCH, real {{size}}, state ON, committedState UNKNOWN, type VIRTUAL, density {{_density}} ({{_density}}.0 x {{_density}}.0) dpi, canHostTasks {{(MakesDesktops ? "true" : "false")}}}{{"\n"}}""");
+            }
+
+            text.Append(CultureInfo.InvariantCulture, $"#power\n  mWakefulness=Awake\n  powerGroupId: 0\n  current screen policy: {(IsAsleep ? 0 : 3)}\n");
+            text.Append(CultureInfo.InvariantCulture, $"#keyguard\n    KeyguardServiceDelegate\n      showing={(IsLocked ? "true" : "false")}\n#windows\n");
+            foreach (int id in _desktop is { } desktop ? new[] { desktop, 0 } : [0])
+            {
+                // Android creates no desktop while the phone is locked.
+                bool isDesktop = id != 0 && MakesDesktops && !IsLocked && Clients.Count > OverlookedDisplays;
+                string mode = isDesktop ? "FREEFORM" : "fullscreen";
+                text.Append(CultureInfo.InvariantCulture, $"   ├─ Display {id} name=\"x\" type=undefined mode=fullscreen\n");
+                text.Append(CultureInfo.InvariantCulture, $"   │     ├─ DefaultTaskDisplayArea type=undefined mode={mode} override-mode={mode}\n");
+                if (isDesktop)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"   │     │  ├─ Task={DeskOf(id)}(Desk) type=standard mode=FREEFORM override-mode=FREEFORM bounds=[0,0][1920,1080]\n");
+                }
+
+                foreach (Window window in _windows.Where(w => w.Display == id).OrderBy(w => w.IsLost))
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"   │     │  {(window.IsLost ? "" : "│  ")}├─ Task={window.TaskId} type=standard mode={mode} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + 800},{window.Top + 600}]\n");
+                    text.Append(CultureInfo.InvariantCulture, $$"""   │     │  │  │  └─ ActivityRecord{1 u0 {{window.Package}}/.Main t{{window.TaskId}}} type=standard{{"\n"}}""");
+                }
+            }
+        }
+
+        return text.ToString();
+    }
+
+    [GeneratedRegex(@"desktopmode moveTaskToDesk (?<task>\d+) (?<desk>\d+)$", RegexOptions.CultureInvariant)]
+    private static partial Regex MoveCommand();
+
+    [GeneratedRegex(@"\[\^""\]\*(?<word>[^']+)'", RegexOptions.CultureInvariant)]
+    private static partial Regex WordCommand();
+
+    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20, bool IsLost = false);
+}

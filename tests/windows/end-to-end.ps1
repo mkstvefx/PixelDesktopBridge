@@ -1,0 +1,267 @@
+# Uses the installed application like a person would. An Android 17 emulator stands in for the phone. The application prepares it,
+# opens the desktop and goes through its hardware test. Clicks and keys on the desktop are real ones; what a person would look at is
+# read from Android itself. Expects an emulator that was booted with PREPARE=no.
+$ErrorActionPreference = 'Stop'
+foreach ($file in 'Screen', 'Input', 'App', 'Phone') { . "$PSScriptRoot/$file.ps1" }
+Set-ScreenSize 1920 1080
+
+$failures = [System.Collections.Generic.List[string]]::new()
+function Assert-That([string]$What, $Condition) {
+    if ($Condition) { "ok    $What" } else { "FAIL  $What"; $failures.Add($What); Write-Host "::error::$What" }
+}
+function Write-Title([string]$Text) { ''; "######## $Text" }
+
+function Write-Failure($What) {
+    Save-Screen "failure-$($failures.Count + 1)"
+    "FAIL  $What"; $failures.Add("$What"); $What.ScriptStackTrace
+    '::group::texts of the window'; Get-AllText; '::endgroup::'
+}
+
+# One part of the test. If it fails, the others can still find something out: they all begin with a phone that is ready.
+function Test-Part([string]$Title, [scriptblock]$Steps) {
+    Write-Title $Title
+    try { . $Steps }
+    catch {
+        Write-Failure $_
+        foreach ($dialog in [Input32]::Dialogs()) { [Input32]::Close($dialog) }
+        [void](Invoke-Phone 'locksettings clear --old 2468')
+        if (-not $app.HasExited -and (Get-Desktop)) { [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 10 }
+    }
+}
+
+# Answers the questions of the hardware test. Each answer is what Android reports, never a mere "yes".
+function Complete-HardwareTest([int]$Minutes = 12) {
+    $limit = (Get-Date).AddMinutes($Minutes); $done = @{}
+    while ((Get-Date) -lt $limit) {
+        $title = Get-Text TestTitle; $text = Get-Text TestText
+        if ($title -in 'The test is complete', 'The test was stopped') { "$title. $text"; return }
+        if (-not (Find-Element TestYes)) {
+            if ($title -eq "The phone's screen stays off" -and -not $done[$title]) {
+                $done[$title] = $true
+                $script:dark = Move-PhoneWindow contacts -140 70; "in the dark: $($dark.App) $($dark.From) -> $($dark.To)"
+                Save-Screen dark
+            }
+            elseif ($title -eq 'Pull the USB cable now' -and -not $done[$title]) {
+                $done[$title] = $true
+                # The phone cannot tell a pulled cable from a computer that is gone: the connection ends without a goodbye.
+                Start-PanelLog 60; Start-Sleep 2; & $Adb kill-server; "connection cut at $(Get-Date -Format HH:mm:ss)"
+            }
+            Start-Sleep -Milliseconds 300
+            continue
+        }
+
+        # While the next question replaces the last one, the title may already be new and the text still old.
+        Start-Sleep -Milliseconds 300
+        if ((Get-Text TestTitle) -ne $title -or (Get-Text TestText) -ne $text) { continue }
+        $answer = switch ($title) {
+            'Look at the desktop window' {
+                # Both have to be so: Android has a taskbar, and there is a bright bar at the bottom of the window.
+                foreach ($i in 1..60) { $isSeen = Test-Picture; if ($isSeen) { break }; Start-Sleep 1 }
+                Save-Screen desktop | Out-Host
+                if (-not $isSeen) { Write-Taskbar }
+                $isSeen -and (Test-Taskbar)
+            }
+            'Move a window' { Start-Sleep 8; $moved = Move-PhoneWindow documentsui 170 90 3; if (-not $moved.HasMoved) { $moved = Move-PhoneWindow settings 60 40 }; Write-Host "$($moved.App) $($moved.From) -> $($moved.To)"; Save-Screen moved | Out-Host; $moved.HasMoved }
+            'Type something' { Write-ToPhone 'lazy-42'; Save-Screen typed | Out-Host; $true }
+            'Which keyboard and pointer?' { $false } # Neither: the input came from this script.
+            'Look at the phone' {
+                if ($text -match 'by itself') {
+                    [void](Wait-Phone 'reaching the phone again' { Get-NetTCPConnection -State Listen -LocalPort 5037 -ErrorAction SilentlyContinue } 60)
+                    [void](& $Adb wait-for-device); $log = Get-PanelLog; $log | Select-Object -First 25 | Out-Host
+                    $off = [array]::IndexOf([string[]]($log -replace '.*=' ), 'Off'); $on = [array]::LastIndexOf([string[]]($log -replace '.*='), 'On')
+                    $off -ge 0 -and $on -gt $off
+                }
+                else { $power = Get-PanelPower; Write-Host "power mode of the phone's screen: $power"; $power -eq $(if ($text -match 'black') { 'Off' } else { 'On' }) }
+            }
+            'Look at the desktop' { $dark.HasMoved }
+            'Installing and starting' { $true } # By the installer and three clicks.
+            default { throw "unknown question: $title" }
+        }
+        "[$(Get-Date -Format HH:mm:ss)] $title ($text) -> $answer"
+        if (-not $script:hasLostTaskbar -and $title -in 'Move a window', 'Type something' -and -not (Test-Taskbar)) {
+            $script:hasLostTaskbar = $true; 'The taskbar has disappeared from the desktop.'; Write-Taskbar
+        }
+        Invoke-Element $(if ($answer) { 'TestYes' } else { 'TestNo' })
+        Start-Sleep -Milliseconds 700
+    }
+    throw 'the hardware test did not come to an end'
+}
+
+# Waits until something is so, and reports it either way.
+function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15) {
+    $begin = Get-Date
+    do { $result = & $Condition; if ($result) { break }; Start-Sleep -Milliseconds 400 } while (((Get-Date) - $begin).TotalSeconds -lt $Seconds)
+    Assert-That "$What ($([int]((Get-Date) - $begin).TotalSeconds) s)" $result
+}
+
+# Opens the desktop with the large button and waits for it.
+function Open-Desktop {
+    Invoke-Element Dashboard
+    Wait-Text Situation 'is ready$|^The desktop was closed$' 60
+    Invoke-Element MainAction
+    Wait-Text Situation 'The desktop is open' 120
+}
+
+function Test-Fullscreen {
+    $left, $top, $width, $height = [Input32]::ClientArea((Show-Desktop))
+    "$left,$top ${width}x$height" -eq '0,0 1920x1080'
+}
+
+# Opens a form with text fields on the desktop and types into it.
+function Write-ToPhone([string]$Word) {
+    foreach ($permission in 'READ_CONTACTS', 'WRITE_CONTACTS', 'GET_ACCOUNTS', 'READ_PHONE_STATE', 'READ_PHONE_NUMBERS', 'CALL_PHONE', 'POST_NOTIFICATIONS') {
+        [void](Invoke-Phone "pm grant com.google.android.contacts android.permission.$permission")
+    }
+    [void](Invoke-Phone "am start --display $((Get-Desktop).Id) -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact")
+    $field = Wait-Phone 'opening a form' { Close-NotResponding; Find-OnPhone -Class 'android.widget.EditText' } 180
+    $x, $y = ConvertTo-Screen $field.X $field.Y
+    Send-Click $x $y; Start-Sleep 5
+    # If letters are doubled or swapped, this tells where: what has arrived at the phone's kernel, and how often Android did not wait
+    # any longer for its on-screen keyboard. It does so after 2.5 seconds, and then the letters overtake each other.
+    $log = '/data/local/tmp/keys.log'
+    [void](Invoke-Phone "nohup setsid timeout 20 getevent -lt > $log 2>/dev/null < /dev/null &"); Start-Sleep 1
+    Send-Text $Word; Start-Sleep 2
+    '::group::keys that the phone has received' | Out-Host; Invoke-Phone "grep EV_KEY $log | head -40; rm $log" | Out-Host
+    "given up waiting for the on-screen keyboard: $(Invoke-Phone "logcat -d | grep -c 'Timeout waiting for IME'") times" | Out-Host; '::endgroup::' | Out-Host
+}
+
+Write-Title 'install and start'
+$folder = Install-App
+$script:Adb = "$folder\scrcpy\adb.exe"
+$env:PDB_ALLOW_EMULATOR = '1'
+$app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
+try {
+    Write-Title 'prepare the phone'
+    Wait-Text Situation '^Prepare ' 120
+    Save-Screen prepare
+    Invoke-Element MainAction
+    Invoke-Element 'Prepare and restart' -Name
+    Wait-Text Situation 'is restarting' 30
+    Wait-Text Situation 'is ready$' 400
+    Assert-That 'the developer option for floating windows is on' ((Invoke-Phone 'settings get global enable_freeform_support') -eq '1')
+    Save-Screen ready
+
+    Test-Part 'the hardware test, with this script as the person' {
+        Invoke-Element Diagnostics
+        Invoke-Element TestStart
+        Complete-HardwareTest
+        foreach ($id in [char[]]'ABCDEFGHIJ') {
+            $result = Get-Text "Result $id"
+            # The connection of an emulator is no USB cable, its bootloader is none, and nobody has touched this computer's keyboard.
+            $expected = if ("$id" -in 'A', 'D', 'I') { 'not tested' } else { 'passed' }
+            Assert-That "$id is '$result', expected '$expected'" ($result -eq $expected)
+        }
+        '::group::the phone''s screen from the moment before the connection was cut until after the desktop was closed'; Get-PanelLog; '::endgroup::'
+        (Find-Element TestSave).SetFocus(); Save-Screen result
+        Invoke-Element TestSave
+        New-Item -ItemType Directory -Force evidence | Out-Null
+        Save-ToFile "$PWD\evidence\hardware-test-on-an-emulator.txt"
+        '::group::the report'; Get-Content evidence\hardware-test-on-an-emulator.txt; '::endgroup::'
+        $report = Get-Content evidence\hardware-test-on-an-emulator.txt -Raw
+        Assert-That 'the word that was typed has arrived' ($report -match 'show “lazy-42”: [1-9]')
+        Assert-That 'the report does not name the phone''s serial number' ($report -notmatch 'emulator-\d+')
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        Assert-That 'the phone''s screen is on again' ((Get-PanelPower) -eq 'On')
+        Assert-That 'the desktop is gone' (-not (Get-Desktop))
+    }
+
+    Test-Part 'shortcuts, pressed while the desktop has the keyboard' {
+        Open-Desktop
+        [void](Invoke-Phone "am start --display $((Get-Desktop).Id) -a android.settings.SETTINGS")
+        $first = Get-Desktop; "desktop: $($first.Width)x$($first.Height), $($first.Density) dpi"
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F9
+        Assert-Soon 'Ctrl+Shift+F9 switches the phone''s screen off' { (Get-PanelPower) -eq 'Off' }
+        Start-Sleep 3; Send-Keys Ctrl+Shift+F9
+        Assert-Soon 'and on again' { (Get-PanelPower) -eq 'On' }
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F11
+        Assert-Soon 'Ctrl+Shift+F11 makes the desktop fill the screen' { Test-Fullscreen }
+        Assert-Soon 'and Android follows the new size' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1920x1080' }
+        Assert-Soon 'the picture fills it as well' { Test-Picture } 30
+        Start-Sleep 5; Save-Screen fullscreen
+        Send-Keys Ctrl+Shift+F11
+        Assert-Soon 'and back' { -not (Test-Fullscreen) }
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F10
+        Assert-Soon 'Ctrl+Shift+F10 shows the application' { [Input32]::GetForegroundWindow() -eq (Get-AppWindow).Current.NativeWindowHandle }
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        Assert-Soon 'Ctrl+Shift+F12 has closed the desktop' { -not (Get-Desktop) }
+    }
+
+    Test-Part 'another resolution for the open desktop' {
+        Open-Desktop
+        $first = Get-Desktop
+        [void](Invoke-Phone "am start --display $($first.Id) -a android.settings.SETTINGS")
+        Invoke-Element Settings; Start-Sleep 1
+        Set-Choice Resolution '1280 × 720'
+        Assert-Soon 'the desktop has 1280 x 720 pixels' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1280x720' } 60
+        Assert-Soon 'the app that was open is on it' { Get-PhoneWindow settings (Get-Desktop).Id } 30
+        Assert-Soon 'with a picture' { Test-Picture } 30
+        Invoke-Element Desktop; [void](Show-Desktop); Save-Screen resolution
+        $page = Get-AllText; '::group::page Desktop'; $page; '::endgroup::'
+        # scrcpy ends on a computer that cannot play sound, like this one. The application has to cope with that and to say so.
+        Assert-That 'the page says that Windows has no sound output' ("$page" -match 'no working sound output')
+        Invoke-Element Settings; Start-Sleep 1
+        Set-Choice Resolution 'Match the window (sharpest)'
+        Set-Choice Scale '150 %'
+        Assert-Soon 'the desktop matches its window again' { $now = Get-Desktop; $now -and "$($now.Width)x$($now.Height)" -ne '1280x720' } 60
+        Assert-Soon 'and everything is larger' { (Get-Desktop).Density -eq 240 } 30
+        # Only an open desktop can change its scale. One that is still opening starts again.
+        Assert-Soon 'the app is on this one as well' { Get-PhoneWindow settings (Get-Desktop).Id } 60
+        Assert-Soon 'with a picture' { Test-Picture } 30; Start-Sleep 10
+        $large = Get-Desktop
+        Set-Choice Scale Automatic
+        Assert-Soon 'the scale follows Windows again' { (Get-Desktop).Density -eq $first.Density } 30
+        $same = Get-Desktop; Assert-That 'which took no new desktop' ($same.Id -eq $large.Id)
+        Set-Choice 'Pictures per second' '30 per second'
+        [void](Wait-Element ApplySettings); Save-Screen settings
+        Invoke-Element ApplySettings
+        Assert-Soon 'another frame rate takes a new desktop, after a click on Apply now' { $now = Get-Desktop; $now -and $now.Id -ne $same.Id } 60
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
+    }
+
+    Test-Part 'a locked phone' {
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        [void](Invoke-Phone 'locksettings set-pin 2468'); [void](Invoke-Phone 'input keyevent 223'); Start-Sleep 3
+        Invoke-Element MainAction
+        Wait-Text Situation '^Unlock ' 60
+        Save-Screen locked
+        Invoke-Element MainAction
+        $lockScreen = Wait-Phone 'showing the lock screen' { Get-Process scrcpy -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'Phone screen' } 60
+        Start-Sleep 5; Send-Keys Alt; [void][Input32]::SetForegroundWindow($lockScreen.MainWindowHandle); Start-Sleep 1; Save-Screen lock-screen
+        $left, $top, $width, $height = [Input32]::ClientArea($lockScreen.MainWindowHandle)
+        Send-Drag ($left + $width / 2) ($top + $height * 0.8) ($left + $width / 2) ($top + $height * 0.2) 10
+        Start-Sleep 3; Save-Screen pin
+        Send-Text '2468'; Send-Keys Enter
+        Wait-Text Situation 'The desktop is open' 90
+        Assert-Soon 'the window with the lock screen has closed by itself' { -not (Get-Process scrcpy | Where-Object MainWindowTitle -eq 'Phone screen') }
+        [void](Invoke-Phone 'locksettings clear --old 2468')
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
+    }
+
+    Test-Part 'closing the application while the desktop is open and the phone''s screen is off' {
+        Open-Desktop
+        Assert-Soon 'it shows a picture' { Test-Picture } 30
+        Send-Keys Ctrl+Shift+F9
+        Assert-Soon 'the phone''s screen is off' { (Get-PanelPower) -eq 'Off' }
+        [void]$app.CloseMainWindow()
+        [void](Wait-Element 'Close both' -Name); Save-Screen closing
+        Invoke-Element 'Close both' -Name
+        Assert-That 'the application has closed' $app.WaitForExit(30000)
+        "exit code $($app.ExitCode)"
+        Assert-Soon 'the phone''s screen is on' { $power = Get-PanelPower; Write-Host "power mode: $power"; $power -eq 'On' } 10
+        Assert-That 'the desktop is gone' (-not (Get-Desktop))
+        Assert-That 'nothing of the session is left on the phone' (-not (Invoke-Phone 'ls /data/local/tmp' | Where-Object { $_ -match 'pixeldesktopbridge|scrcpy' }))
+        Assert-That 'no scrcpy is left on this computer' (-not (Get-Process scrcpy -ErrorAction SilentlyContinue))
+    }
+}
+catch { Write-Failure $_ }
+finally {
+    Show-AppLog 400
+}
+
+Write-Title 'result'
+if ($failures.Count) { $failures; throw "$($failures.Count) checks have failed" }
+'everything is as expected'

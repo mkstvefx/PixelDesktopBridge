@@ -1,0 +1,152 @@
+# Validation
+
+What is proven, by which test, and what is not. "Emulator" means Google's own system images of Android 17, in the first release (API
+37.0) and in the quarterly release that Pixels received in December 2026 (API 37.2). They contain Android's Desktop Mode, window
+manager and display service. What they lack is a phone's hardware, and whatever Google adds for Pixels alone.
+
+**A real Pixel has not been tested yet.** Every criterion below therefore stays open, however good its results are.
+[Hardware tests](HARDWARE_TESTS.md) describes what is left to do.
+
+## Acceptance criteria
+
+| | Criterion | Installed application on Windows, with an emulator | With a Pixel 9 Pro XL |
+|---|---|---|---|
+| A | The phone connects over USB-C | cannot be tested without a cable | **open** |
+| B | Android's own Desktop Mode appears | passed: Android's window manager treats the display as a desktop, with desk and taskbar | **open** |
+| C | Apps run in floating windows | passed: two apps, one dragged by its title bar | **open** |
+| D | The laptop's keyboard and trackpad control it | works with input that Windows gets from a program | **open** |
+| E | The phone's screen can be switched off completely | passed: Android and its display hardware layer report it as off | **open** |
+| F | The desktop keeps running while it is off | passed: 60 seconds, a window was moved in the dark | **open** |
+| G | It can be switched on again | passed | **open** |
+| H | Losing the connection ends everything safely | passed: the screen came on by itself, the desktop opened again | **open** |
+| I | No root, no unlocked bootloader | commands run as `shell`; an emulator has no bootloader to look at | **open** |
+| J | Installed and started without complicated steps | passed: installer, *Prepare phone*, *Start desktop* | **open** |
+
+The results come from the application's own hardware test, which a script goes through like a person, with real clicks and keys.
+[In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51698265238), the job *End to end* passed completely
+with Android 17.0 and with 17.2, as in [the one before](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134).
+The pictures of the earlier one show something that no check looked for: with 17.2, the taskbar disappeared for a part of the
+session. **Why is not known**, and it has not happened again. Since then the application watches for it and offers to open the
+desktop again; that has only been tested with a simulated phone.
+Where the test asks what a person sees, the script answers with what Android reports.
+
+## Test matrix
+
+| | | Automated test | Result | Needs hardware |
+|---|---|---|---|---|
+| 1 | Installation of the application | *Installer*: install, update, uninstall, also after a crash | passed | Windows 10 and 11 on a laptop |
+| 2 | First connection | *End to end*: preparation with restart | passed | USB driver, cable |
+| 3 | Recognition of the phone | *Tests* with recorded answers, *End to end* | passed | model, USB speed |
+| 4 | Authorization | *Tests* with a simulated phone | passed | the question on the phone |
+| 5 | Start of a session | *End to end* | passed | yes |
+| 6 | Rendering of the desktop | *End to end*, pictures in the log | passed | graphics card |
+| 7 | Several windows | *End to end*, *desktop* | passed | yes |
+| 8 | Keyboard | *End to end*, *input* | passed | built-in keyboard, layouts |
+| 9 | Trackpad | *End to end*, *input*, *edit*: move, drag, right-click, scroll, with `Ctrl` and `Shift` | passed | built-in trackpad |
+| 10 | Clipboard | *edit*, both directions | passed | yes |
+| 11 | Change of resolution | *End to end*, *flex* | passed | large sizes, 4K |
+| 12 | Screen off | *End to end*, *panel* | passed | **the real screen** |
+| 13 | Session with the screen off | *End to end*, *panel*, *power* | passed | long runs, heat |
+| 14 | Screen on again | *End to end*, *panel*, *power* | passed | **the real screen** |
+| 15 | Disconnection | *End to end*, *keep*: the connection is cut without a goodbye | passed | **pulling the cable** |
+| 16 | Reconnection | *End to end*, *keep*: the same windows are back | passed | yes |
+| 17 | Recovery after a crash | *Tests*, *panel*, *killed*, guardian test | passed | yes |
+| 18 | Orderly end | *End to end*: nothing is left on the phone or the computer | passed | yes |
+
+*Tests*, *Installer* and *End to end* are jobs of the workflow [Build](../.github/workflows/build.yml), the others of
+[Android 17 validation](../.github/workflows/android17-validation.yml), which runs with both releases of Android 17:
+[last complete run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51698265227).
+
+The jobs of *Build* judge: they fail if something is not as expected. The scenarios of the validation only record what Android
+reports. That such a job is green means that it came to its end. The results above were read from the logs.
+
+## The question that decided everything
+
+*Can Android 17's Desktop Mode run on a Windows computer over ADB, without root, while the phone's own screen is switched off?*
+
+Yes, on the emulator. Android lets the `shell` user, which every ADB connection has, create a display of its own. With the right
+flags Android 17 treats it like a monitor that was plugged in, and starts its desktop on it. The phone's own screen can be switched
+off independently of it, by a command of Android's display service.
+
+## What was found out
+
+Read in Android's source, then measured. The words in brackets are the scenarios of
+[probe-desktop-mode.sh](../tests/android/probe-desktop-mode.sh) that show it.
+
+**The desktop**
+
+- Android makes a virtual display a desktop if it has system decorations, may switch its content mode, and floating windows are
+  supported. scrcpy 5.2 creates such a display with `--vd-desktop-mode`. The display then has the windowing mode `freeform` and a
+  *desk*, the object that Android's window shell keeps a desktop's windows in. *(desktop)*
+- Windows can be dragged, resized, maximised, restored and closed with the pointer, to the pixel: a drag by −180, +150 moved a
+  window by exactly that. *(desktop)*
+- Title bars exist only if floating windows are supported when the phone starts. A phone either declares that as a feature, or has
+  the developer option *Enable freeform windows*, which takes a restart. This is why some phones have to be prepared. *(device,
+  flags)*
+- The desktop can follow the size of its window at any time. *(flex)*
+- The taskbar belongs to Android's launcher, which sometimes takes it away again while it is busy: for a moment it is told that the
+  new display has no navigation bar. In the first release of Android 17 that happened in 4 of 19 attempts right after a start of the
+  launcher or the phone, and another display had a taskbar each time. The application does just that, once. *(taskbar)*
+- Virtual displays run at 60 Hz, whatever the phone's own screen can do. *(device)*
+
+**The phone's screen**
+
+- `cmd display power-off 0` switches the screen off while Android stays awake. It is off down to the lowest layer Android can ask
+  (`powerMode=Off`), and the desktop goes on. *(panel)*
+- Android switches it on again with the next change of brightness, for example by the light sensor or when it dims the screen. The
+  guardian prevents both during that time, and switches the screen off again if it comes on nevertheless. *(panel)*
+- The power button always wins. In the first release of Android 17 it also puts the desktop to sleep, because both displays share a
+  power group; since the second quarterly release they do not. *(power)*
+- When the computer vanishes, the guardian restores screen and settings within five seconds. *(panel)*
+- One gap remains: if somebody switches *USB debugging* off while the screen is off, Android ends the guardian as well. The screen
+  then stays off until the power button has been pressed twice. The next connection repairs the settings. *(killed)*
+
+**Input**
+
+- A keyboard that is created with UHID is a USB keyboard for Android, with every key and its own layout. *(input)*
+- scrcpy's mouse is announced to Android as a touch screen as long as a button is pressed. Text could not be selected with it, and
+  `Ctrl` and `Shift` had no effect on clicks. Two [patches](../packaging/scrcpy) change that. *(edit)*
+
+**Interruptions**
+
+- Apps that are open when the connection breaks move to the phone's own screen and stay open. Android's window shell can put them
+  back on the next desktop. *(keep)*
+- On a busy phone Android is not reliable at this. It can skip a request to move an app without a word, and it can put an app that
+  starts next to the desk instead of onto it, behind the wallpaper where nobody sees it. The application therefore checks every
+  move, repeats it, and moves such windows onto the desktop. Found by the *End to end* job, because its computers are slow.
+- On a locked phone Android starts no desktop. It can be unlocked from the computer. If it is locked later, the open windows stay
+  visible on the computer. *(lock)*
+
+## Other ways that were considered
+
+| Way | Why not |
+|---|---|
+| Plugging the phone into the laptop's USB-C port like into a monitor | The ports of laptops send pictures, they do not receive any. It would take a capture card, and another way for keyboard and mouse. |
+| Android's developer option *Simulate secondary displays* | It draws the second display in a window on the phone's own screen. *(overlay)* |
+| Mirroring the phone's screen | It shows the phone's screen, not the desktop, and the owner of this project ruled it out. |
+| An own app on the phone | Apps may not create displays that Android trusts with a desktop, and may not switch the screen off. |
+| An own program for transferring picture and input | scrcpy does this well, is maintained, and measures up to everything needed here. Two small patches were enough. |
+| scrcpy's own way to switch the screen off | It goes past Android's display service, so that neither Android nor the application knows whether the screen is off, and nothing keeps it off. |
+| Keyboard and mouse as USB accessories (AOA) | On Windows they cannot share the cable with ADB. |
+
+## What an emulator cannot show
+
+Whether this Pixel's screen goes dark and wakes up as Android says, whether a touch on the dark screen is ignored, what the USB
+cable and Windows' driver do, how fast the phone's video encoder and the computer's graphics card are, sound, heat and battery.
+Nothing in this list has been tested.
+
+Speed in particular: a rented computer without a graphics card draws both the phone and the window, a few pictures per second. That
+says nothing about a real phone. Measured was only what PixelDesktopBridge itself needs on Windows while no desktop is open: about
+160 MB of memory, and its window appears within a second.
+
+## Repeat it
+
+Both workflows can be started by hand under *Actions*. A single scenario runs on a Linux computer with KVM like this:
+
+```bash
+tests/android/boot-emulator.sh "system-images;android-37.2;google_apis;x86_64"
+```
+
+```bash
+SCRCPY_DIR=path/to/scrcpy-5.2 tests/android/probe-desktop-mode.sh panel
+```

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="PixelDesktopBridge.App.Controls.ChoiceRow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:PixelDesktopBridge.App"
+    IsTabStop="False">
+  <Grid Style="{StaticResource Row}">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="Auto" />
+    </Grid.ColumnDefinitions>
+    <StackPanel VerticalAlignment="Center" Spacing="2">
+      <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="{x:Bind Setting.Title, Mode=OneWay}" />
+      <TextBlock
+          Style="{StaticResource ExplanationText}"
+          Text="{x:Bind Setting.Explanation, Mode=OneWay}"
+          Visibility="{x:Bind app:Show.IfThere(Setting.Explanation), Mode=OneWay}" />
+    </StackPanel>
+    <ComboBox
+        x:Name="Choices"
+        Grid.Column="1"
+        Width="260"
+        VerticalAlignment="Center"
+        AutomationProperties.Name="{x:Bind Setting.Title, Mode=OneWay}"
+        SelectionChanged="OnSelectionChanged" />
+  </Grid>
+</UserControl>

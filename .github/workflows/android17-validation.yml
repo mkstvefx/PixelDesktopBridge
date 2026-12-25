@@ -1,0 +1,89 @@
+# Runs scrcpy against real Android 17 system images and records what the platform's own window, display
+# and power managers report. Hardware-specific behaviour (Pixel panel, USB) is out of scope here and is
+# covered by docs/HARDWARE_TESTS.md.
+name: Android 17 validation
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - tests/android/boot-emulator.sh
+      - tests/android/probe-desktop-mode.sh
+      - packaging/scrcpy/**
+      - src/PixelDesktopBridge.Core/Session/guardian.sh
+      - .github/workflows/android17-validation.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android17-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: scrcpy server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: packaging/scrcpy/build-server.sh scrcpy-server
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scrcpy-server
+          path: scrcpy-server
+
+  probe:
+    name: ${{ matrix.scenario }} (API ${{ matrix.api }})
+    needs: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
+        api: ["37.0", "37.2"]
+        scenario: [device, flags, desktop, input, edit, pair, taskbar, flex, keep, panel, power, killed, lock, overlay]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install host tools and scrcpy
+        run: |
+          . packaging/scrcpy/scrcpy.env
+          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox xdotool xclip ffmpeg libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0) > /dev/null &
+          curl -fsSL -o scrcpy.tar.gz "https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_VERSION}/scrcpy-linux-x86_64-v${SCRCPY_VERSION}.tar.gz"
+          echo "${SCRCPY_LINUX_SHA256}  scrcpy.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/scrcpy" && tar -xzf scrcpy.tar.gz -C "$RUNNER_TEMP/scrcpy" --strip-components=1
+          wait
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: scrcpy-server
+          path: server
+
+      - name: Boot Android ${{ matrix.api }}
+        run: tests/android/boot-emulator.sh "system-images;android-${{ matrix.api }};google_apis;x86_64"
+
+      - name: Probe
+        env:
+          DISPLAY: ":99"
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          Xvfb :99 -screen 0 2200x1300x24 > /dev/null 2>&1 &
+          sleep 1; openbox > /dev/null 2>&1 & sleep 1
+          export SCRCPY_SERVER_PATH="$PWD/server/scrcpy-server"
+          SCRCPY_DIR="$RUNNER_TEMP/scrcpy" OUT=evidence tests/android/probe-desktop-mode.sh ${{ matrix.scenario }}
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: android-${{ matrix.api }}-${{ strategy.job-index }}
+          path: |
+            evidence/
+            emulator.log
+          retention-days: 30

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="PixelDesktopBridge.App.Controls.FactList"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:PixelDesktopBridge.App.Controls"
+    xmlns:presentation="using:PixelDesktopBridge.Presentation"
+    IsTabStop="False">
+  <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Facts, Mode=OneWay}">
+    <ItemsControl.ItemTemplate>
+      <DataTemplate x:DataType="presentation:Fact">
+        <Grid Style="{StaticResource Row}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="160" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind Label}" />
+          <Grid Grid.Column="1" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <controls:ToneMark Margin="0,7,0,0" VerticalAlignment="Top" Tone="{x:Bind Tone}" />
+            <TextBlock
+                Grid.Column="1"
+                AutomationProperties.AutomationId="{x:Bind Label}"
+                IsTextSelectionEnabled="True"
+                Style="{StaticResource BodyTextBlockStyle}"
+                Text="{x:Bind Value}" />
+          </Grid>
+        </Grid>
+      </DataTemplate>
+    </ItemsControl.ItemTemplate>
+  </ItemsControl>
+</UserControl>

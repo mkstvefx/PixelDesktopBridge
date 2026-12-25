@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="PixelDesktopBridge.App.Pages.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:PixelDesktopBridge.App.Controls"
+    xmlns:presentation="using:PixelDesktopBridge.Presentation">
+  <ScrollViewer>
+    <StackPanel Style="{StaticResource PageColumn}">
+      <TextBlock Style="{StaticResource PageTitle}" Text="Settings" />
+
+      <TextBlock Style="{StaticResource SectionTitle}" Text="Picture" />
+      <controls:ChoiceRow Setting="{x:Bind Settings.Resolution}" />
+      <controls:ChoiceRow Setting="{x:Bind Settings.Scale}" />
+      <controls:ChoiceRow Setting="{x:Bind Settings.FrameRate}" />
+      <controls:ChoiceRow Setting="{x:Bind Settings.Quality}" />
+      <controls:ChoiceRow Setting="{x:Bind Settings.Codec}" />
+      <controls:SwitchRow Setting="{x:Bind Settings.HardwareDecoding}" />
+
+      <TextBlock Style="{StaticResource SectionTitle}" Text="Keyboard and trackpad" />
+      <controls:ChoiceRow Setting="{x:Bind Settings.Keyboard}" />
+      <Grid Style="{StaticResource Row}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="Keyboard layout" />
+          <TextBlock
+              Style="{StaticResource ExplanationText}"
+              Text="The phone remembers it. If the wrong characters appear, open the desktop and choose your layout on Android's page for physical keyboards." />
+        </StackPanel>
+        <Button
+            Grid.Column="1"
+            VerticalAlignment="Center"
+            AutomationProperties.AutomationId="KeyboardLayout"
+            Command="{x:Bind Settings.ShowKeyboardSettingsCommand}"
+            Content="Choose on the phone" />
+      </Grid>
+      <controls:SwitchRow Setting="{x:Bind Settings.OnScreenKeyboard}" />
+      <controls:ChoiceRow Setting="{x:Bind Settings.PointerMovement}" />
+      <controls:ChoiceRow Setting="{x:Bind Settings.ClientKey}" />
+
+      <TextBlock Style="{StaticResource SectionTitle}" Text="Clipboard and sound" />
+      <controls:SwitchRow Setting="{x:Bind Settings.Clipboard}" />
+      <controls:ChoiceRow Setting="{x:Bind Settings.Audio}" />
+
+      <TextBlock Style="{StaticResource SectionTitle}" Text="Start and end" />
+      <controls:SwitchRow Setting="{x:Bind Settings.StartsAutomatically}" />
+      <controls:SwitchRow Setting="{x:Bind Settings.StartsWithPanelOff}" />
+      <controls:SwitchRow Setting="{x:Bind Settings.StartsFullscreen}" />
+      <controls:SwitchRow Setting="{x:Bind Settings.LocksPhoneAtEnd}" />
+
+      <TextBlock Style="{StaticResource SectionTitle}" Text="Shortcuts" />
+      <TextBlock
+          Style="{StaticResource ExplanationText}"
+          Text="They work everywhere in Windows while a desktop is open. Click into a field and press the new combination." />
+      <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Settings.Hotkeys}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="presentation:HotkeySetting">
+            <controls:HotkeyRow Setting="{x:Bind}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <TextBlock Style="{StaticResource SectionTitle}" Text="About" />
+      <TextBlock Margin="0,4,0,0" Style="{StaticResource BodyTextBlockStyle}">
+        <Run Text="PixelDesktopBridge" /> <Run Text="{x:Bind Settings.Version}" />
+      </TextBlock>
+      <TextBlock
+          Margin="0,4,0,0"
+          Style="{StaticResource ExplanationText}"
+          Text="The picture, input and sound are transferred by scrcpy, the connection to the phone is made by Android's adb. Not affiliated with Google. Pixel and Android are trademarks of Google LLC." />
+      <StackPanel Margin="-12,8,0,0" Orientation="Horizontal" Spacing="4">
+        <HyperlinkButton Click="OnOpenLicenses" Content="Licenses" />
+        <HyperlinkButton Content="Help and source code" NavigateUri="https://github.com/mkstvefx/PixelDesktopBridge" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

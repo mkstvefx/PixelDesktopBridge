@@ -1,0 +1,34 @@
+# Build output
+bin/
+obj/
+out/
+artifacts/
+publish/
+*.user
+*.suo
+.vs/
+.idea/
+.vscode/
+*.binlog
+TestResults/
+coverage/
+
+# Third-party binaries are downloaded and hash-checked by the build, never committed
+/third_party/cache/
+/third_party/scrcpy/
+
+# Local evidence and logs
+/evidence/
+*.log
+
+# Signing material must never be committed
+*.pfx
+*.p12
+*.snk
+*.pem
+*.key
+adbkey
+adbkey.pub
+
+.DS_Store
+Thumbs.db

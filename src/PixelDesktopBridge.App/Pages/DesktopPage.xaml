@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="PixelDesktopBridge.App.Pages.DesktopPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:PixelDesktopBridge.App"
+    xmlns:controls="using:PixelDesktopBridge.App.Controls">
+  <ScrollViewer>
+    <StackPanel Style="{StaticResource PageColumn}">
+      <controls:SituationPanel App="{x:Bind App}" />
+
+      <StackPanel Visibility="{x:Bind Desktop.IsRunning, Mode=OneWay}">
+        <InfoBar
+            Margin="0,20,0,0"
+            IsClosable="False"
+            IsOpen="{x:Bind Desktop.IsPhoneAsleep, Mode=OneWay}"
+            Message="The phone was put to sleep, probably with its power button."
+            Severity="Warning">
+          <InfoBar.ActionButton>
+            <Button AutomationProperties.AutomationId="Wake" Command="{x:Bind Desktop.WakeCommand}" Content="Wake phone" />
+          </InfoBar.ActionButton>
+        </InfoBar>
+        <InfoBar
+            Margin="0,20,0,0"
+            IsClosable="False"
+            IsOpen="{x:Bind Desktop.IsPhoneLocked, Mode=OneWay}"
+            Message="The phone is locked. Windows that are open stay usable, new ones appear after unlocking."
+            Severity="Warning">
+          <InfoBar.ActionButton>
+            <Button AutomationProperties.AutomationId="Unlock" Command="{x:Bind Desktop.UnlockCommand}" Content="Unlock from here" />
+          </InfoBar.ActionButton>
+        </InfoBar>
+        <InfoBar
+            Margin="0,20,0,0"
+            IsClosable="False"
+            IsOpen="{x:Bind Desktop.IsSoundOnPhoneOnly, Mode=OneWay}"
+            Message="Windows has no working sound output, so the phone plays the sound itself. Open the desktop again once Windows has one."
+            Severity="Informational" />
+        <InfoBar
+            Margin="0,20,0,0"
+            IsClosable="False"
+            IsOpen="{x:Bind Desktop.IsTaskbarMissing, Mode=OneWay}"
+            Message="Android's taskbar is missing. Opening the desktop again usually brings it back, and your apps stay open. If it does not, restart the phone."
+            Severity="Warning">
+          <InfoBar.ActionButton>
+            <Button AutomationProperties.AutomationId="Reopen" Command="{x:Bind Desktop.ReopenCommand}" Content="Open again" />
+          </InfoBar.ActionButton>
+        </InfoBar>
+      </StackPanel>
+
+      <TextBlock Style="{StaticResource SectionTitle}" Text="Window" />
+      <Grid Style="{StaticResource Row}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="Desktop window" />
+          <TextBlock Style="{StaticResource ExplanationText}" Text="F11 switches between a window and fullscreen as well." />
+        </StackPanel>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal" Spacing="8">
+          <Button AutomationProperties.AutomationId="ShowDesktop" Command="{x:Bind Desktop.ShowDesktopCommand}" Content="Show" />
+          <Button AutomationProperties.AutomationId="Fullscreen" Command="{x:Bind Desktop.ToggleFullscreenCommand}" Content="Fullscreen" />
+        </StackPanel>
+      </Grid>
+      <controls:ChoiceRow Setting="{x:Bind Desktop.Resolution}" />
+      <controls:ChoiceRow Setting="{x:Bind Desktop.Scale}" />
+
+      <TextBlock Style="{StaticResource SectionTitle}" Text="Phone screen" />
+      <Grid Style="{StaticResource Row}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="The phone's own screen" />
+          <TextBlock
+              Style="{StaticResource ExplanationText}"
+              Text="Switched off completely, not only dimmed. Android and the desktop keep running. It comes back when the desktop is closed or the cable is pulled." />
+        </StackPanel>
+        <Button
+            Grid.Column="1"
+            MinWidth="180"
+            VerticalAlignment="Center"
+            AutomationProperties.AutomationId="PhoneScreenOnDesktopPage"
+            Command="{x:Bind Desktop.TogglePhoneScreenCommand}"
+            Content="{x:Bind Desktop.PhoneScreenAction, Mode=OneWay}" />
+      </Grid>
+
+      <StackPanel Visibility="{x:Bind app:Show.IfAny(Desktop.Facts), Mode=OneWay}">
+        <TextBlock Style="{StaticResource SectionTitle}" Text="Picture" />
+        <controls:FactList Facts="{x:Bind Desktop.Facts, Mode=OneWay}" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

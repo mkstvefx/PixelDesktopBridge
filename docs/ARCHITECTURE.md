@@ -1,0 +1,178 @@
+# Architecture
+
+## The idea
+
+PixelDesktopBridge contains no desktop of its own. It asks Android 17 for one:
+
+1. A small program on the phone creates an additional display. It may do so because ADB, the debugging interface that the
+   owner of the phone has switched on and allowed, runs with the permissions Google gives to developers.
+2. The display is marked as one that may become a desktop, the way Android marks an external monitor. Android's own window
+   manager then puts its Desktop Mode on it: wallpaper, taskbar, windows with title bars, window switching.
+3. The phone encodes this display as video and sends it through the USB cable. The computer shows it and sends keyboard and
+   pointer events back.
+
+Apps run on the phone, windows are managed by Android, and the computer is a monitor with a keyboard and a trackpad. The
+phone's own screen is a different display. It can be switched off without the desktop noticing.
+
+## Parts
+
+```mermaid
+flowchart LR
+  subgraph PC["Windows computer"]
+    App["PixelDesktopBridge.App<br/>windows and pages (WinUI 3)"] --> Presentation["Presentation<br/>what is shown and said"]
+    Presentation --> Core["Core<br/>phones, sessions, settings, log"]
+    Core -- starts --> Client["scrcpy.exe<br/>desktop window, video, input"]
+    Core -- "127.0.0.1" --> Server["adb server"]
+    Client -- "127.0.0.1" --> Server
+  end
+  Server == "USB cable" ==> Daemon
+  subgraph Phone["Pixel with Android 17"]
+    Daemon["adbd"] --> Guardian["guardian.sh<br/>changes and restores the phone"]
+    Daemon --> Helper["scrcpy server, modified<br/>display, video encoder, input"]
+    Helper --> Android["Android's window manager<br/>desktop, taskbar, app windows"]
+  end
+```
+
+| Part | What it does | Where |
+|---|---|---|
+| Core | Finds phones, checks them, runs sessions, keeps settings and the log. Has no user interface and runs on Linux too, which is how most of it is tested. | `src/PixelDesktopBridge.Core` |
+| Presentation | View models: turns states into sentences, facts and buttons. Knows no Windows types either. | `src/PixelDesktopBridge.Presentation` |
+| App | The WinUI 3 shell: pages, dialogs, hotkeys, monitors. Contains no logic worth testing apart from Windows itself. | `src/PixelDesktopBridge.App` |
+| Guardian | A shell script that Core starts on the phone. The only part that changes the phone, and the one that restores it. | `src/PixelDesktopBridge.Core/Session/guardian.sh` |
+| scrcpy 5.2 | Open source, by Genymobile. The Windows program is the official release, checked against its published SHA-256. | downloaded by `packaging/get-programs.ps1` |
+| scrcpy server | The part of scrcpy that runs on the phone, built from the source of the same release with two small patches. | `packaging/scrcpy` |
+| adb 37.0.4 | Google's, as contained in the release of scrcpy. | |
+
+Nothing is installed on the phone. The scrcpy server and the guardian are gone when the session ends.
+
+## A session
+
+`DesktopSession` goes through these phases. Each one can end in *Stopping* because the person wants it, or in *Reconnecting*
+because the connection broke.
+
+| Phase | What happens | Ends when |
+|---|---|---|
+| Preparing | Waits for the phone, starts the guardian, changes the settings in the table below, wakes the phone. | everything is acknowledged |
+| Waiting for unlock | Only if the phone is locked: Android creates no desktop then. The person unlocks it by hand or in a small window on the computer. | the lock screen is gone |
+| Starting | Starts scrcpy, which creates the display. Then asks Android's window manager until it lists the display as a desktop with floating windows. A display that only shows a picture does not count. After an interruption the apps that were open are moved back. | the first picture is there |
+| Running | Looks at the phone every five seconds: display, windows, panel, lock. | the window is closed, or the connection is gone |
+| Reconnecting | The phone has already restored itself. Waits up to two minutes for it, then starts again from the top. | the phone is back |
+| Stopping | Closes the window, then the guardian restores the phone and confirms it. | the phone says `restored` |
+
+Three failures in a row, each within 20 seconds of the start, end the session with an explanation.
+
+## The guardian
+
+Whatever is changed on the phone has to be undone even if the computer crashes, sleeps or loses the cable. A computer that is
+gone cannot do that, so the phone does it by itself. `guardian.sh` runs on the phone for as long as the session. It accepts a
+handful of commands and the five setting names below, writes the original value of a setting to a file before the first change, and
+restores everything when
+
+- the session ends,
+- the connection closes, which adbd notices at once when the cable is pulled,
+- nothing has been heard from the computer for 20 seconds.
+
+If the guardian itself is stopped, because the phone restarts or USB debugging is switched off in the middle of a session, the
+file remains. Core finds it as soon as the phone is connected again and repairs the rest.
+
+| Changed on the phone | During a session | Why |
+|---|---|---|
+| `global stay_on_while_plugged_in` | `7` | The phone must not fall asleep. |
+| `secure mirror_built_in_display` | `0` | Otherwise Android may copy the phone's screen to the new display instead of opening a desktop. |
+| `secure show_ime_with_hard_keyboard` | `0`, or `1` if wanted | No on-screen keyboard, because there is a real one. |
+| `system screen_off_timeout` | longest, only while the panel is off | A screen that dims before its timeout is switched on by Android. |
+| `system screen_brightness_mode` | manual, only while the panel is off | The light sensor would switch the panel on as well. |
+| Panel of the phone | off on request | `cmd display power-off 0`, see below. |
+
+Outside of sessions there is one more change, and only after the person has agreed: the developer option *Enable freeform
+windows*. Phones that do not declare floating windows as a feature need it, together with one restart, for windows with title
+bars. It stays switched on until it is undone under *Diagnostics*.
+
+### The phone's screen
+
+`cmd display power-off 0` is a command of Android 15 and later for the shell user. It takes the power from the panel of display
+0, while Android goes on believing that the display is in use. The phone therefore does not sleep, does not lock, and the
+desktop, a display of its own, is not affected. The command always reports success, so the guardian looks at the state the panel
+has really reached.
+
+Android applies its own idea of the panel together with every change of brightness. That is why the guardian rules out the two
+usual causes (timeout and light sensor), checks the panel every two seconds and switches it off again if Android has lit it.
+If somebody presses the power button of the phone, that person wins: the panel stays on.
+
+## Decisions
+
+**scrcpy instead of a protocol of our own.** Capturing a display, encoding it with low delay, decoding it on the graphics card
+and passing on input is what scrcpy has done reliably for years. What it does not do is look after a phone: recognise and
+prepare it, start and restart sessions, switch the panel off against Android's will, restore everything. That is this project.
+
+**Two patches for the part on the phone.** scrcpy passes the left mouse button on as a finger, which suits phone apps. On a
+desktop a finger cannot take hold of the edge of a window or select text, and Ctrl+click arrives without the Ctrl. The patches
+make the mouse a mouse. The Windows part needs no change and stays the official one.
+
+**The desktop has a window of its own.** scrcpy's window could be embedded into the application's window, but windows of
+different processes that are nested lose focus, shortcuts and scaling in subtle ways. As a separate window the desktop behaves
+like any Windows program: it can be moved to another monitor, snapped, and made fullscreen.
+
+**The desktop follows the window.** By default Android's display always has exactly as many pixels as the window. Nothing is
+scaled, so text is sharp and a click lands on the pixel it was aimed at. Fixed resolutions are available and are scaled with
+their proportions kept.
+
+**The keyboard is a USB keyboard for Android** (UHID), so that every key, shortcut and layout works. The pointer is injected as
+mouse events, so that it can move in and out of the window freely. A captured mouse is available as a setting.
+
+**The ADB server is shared.** Only one ADB server can use the USB connection to a phone. If one is running already, for example
+that of Android Studio, it is used and left running. One that PixelDesktopBridge has started is stopped again.
+
+**The state is asked, not assumed.** Several of Android's commands report success although nothing has happened. Every step is
+followed by a look at what Android's window, display and power managers report.
+
+## Repository
+
+```
+src/PixelDesktopBridge.Core           engine
+  Adb/                                ADB protocol, list of phones
+  Phone/                              what the phone reports, compatibility checks
+  Session/                            session, guardian
+  Client/                             scrcpy: command line, messages, window
+  Hosting/                            Bridge: everything the application can do, without windows
+  Acceptance/                         the guided hardware test
+  Settings/  Diagnostics/             settings, log, report
+src/PixelDesktopBridge.Presentation   view models
+src/PixelDesktopBridge.App            Windows application
+tests/PixelDesktopBridge.*.Tests      unit tests; a fake phone answers in Android's own formats
+tests/android/                        guardian test, emulator, validation probe
+tests/windows/                        installer, interface and end-to-end tests
+packaging/                            scrcpy, licenses, installer
+.github/workflows/                    build.yml, android17-validation.yml
+```
+
+## Building
+
+The application needs Windows, the .NET 10 SDK and [Inno Setup](https://jrsoftware.org/isinfo.php). The part for the phone
+needs a JDK and the Android SDK and is built on Linux or macOS. GitHub Actions does all of it for every push; the installer is
+an artifact of the workflow *Build*.
+
+```bash
+packaging/scrcpy/build-server.sh scrcpy-server
+```
+
+```powershell
+packaging/build.ps1 -Server scrcpy-server
+```
+
+The installer is then in `artifacts/release`. `-Architecture arm64` builds it for Windows on Arm.
+
+Core, Presentation and their tests run on every system:
+
+```bash
+dotnet test --project tests/PixelDesktopBridge.Core.Tests
+```
+
+```bash
+dotnet test --project tests/PixelDesktopBridge.Presentation.Tests
+```
+
+`tests/android/guardian-test.sh` tests the script for the phone under `mksh`, the shell that Android uses.
+
+For development without a phone, PixelDesktopBridge accepts Android emulators if the environment variable
+`PDB_ALLOW_EMULATOR` is `1`.

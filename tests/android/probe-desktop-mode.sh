@@ -1,0 +1,528 @@
+#!/usr/bin/env bash
+#
+# Technical validation probe for native Desktop Mode on an ADB-reachable display.
+#
+# Runs scrcpy against a connected Android 17 device or emulator and records what Android's own
+# window manager, display manager and power manager report. It asserts nothing: its purpose is to collect
+# the facts that the engine design and the end-to-end test are based on. docs/VALIDATION.md quotes them.
+#
+# Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
+# SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
+# Scenarios: device flags desktop input edit pair taskbar flex keep panel power killed lock overlay
+set -uo pipefail
+
+: "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"
+OUT=${OUT:-evidence}
+SIZE=${SIZE:-1920x1080}
+DPI=${DPI:-160}
+export DISPLAY=${DISPLAY:-:99}
+mkdir -p "$OUT"
+
+GUARDIAN="$(cd "$(dirname "$0")/../.." && pwd)/src/PixelDesktopBridge.Core/Session/guardian.sh"
+SCRCPY="$SCRCPY_DIR/scrcpy"
+export ADB="${ADB:-$(command -v adb)}"
+export SCRCPY_SERVER_PATH="${SCRCPY_SERVER_PATH:-$SCRCPY_DIR/scrcpy-server}"
+SCRCPY_PID=
+VD_ID=
+W=
+DESKTOP="--new-display=$SIZE/$DPI --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake"
+
+title() { echo; echo "######## $*"; }
+sh_()   { timeout 60 "$ADB" shell "$@" 2>&1 | tr -d '\r'; }
+save()  { local f="$OUT/$1"; shift; sh_ "$@" > "$f"; }
+
+start_scrcpy() { # name, args...
+    local name=$1; shift
+    LOG="$OUT/$name.scrcpy.log"
+    : > "$LOG"
+    # A real window on a real X server, exactly like a user's session, only with a software renderer.
+    "$SCRCPY" --no-audio --render-driver=software --verbosity=debug --print-fps --window-title="probe $name" "$@" >> "$LOG" 2>&1 &
+    SCRCPY_PID=$!
+    for _ in $(seq 1 60); do
+        grep -q 'Texture:\|ERROR' "$LOG" && break
+        kill -0 "$SCRCPY_PID" 2>/dev/null || break
+        sleep 0.5
+    done
+    sleep 3
+    VD_ID=$(sed -n 's/.*New display: .*(id=\([0-9]*\)).*/\1/p' "$LOG" | tail -1)
+    W=$(xdotool search --onlyvisible --name "probe $name" 2>/dev/null | tail -1)
+    echo "scrcpy $* -> virtual display id=${VD_ID:-none}"
+    grep -E 'ERROR|WARN' "$LOG" | head -5
+}
+
+stop_scrcpy() {
+    [ -n "$SCRCPY_PID" ] || return 0
+    kill -TERM "$SCRCPY_PID" 2>/dev/null
+    for _ in $(seq 1 20); do kill -0 "$SCRCPY_PID" 2>/dev/null || break; sleep 0.5; done
+    kill -KILL "$SCRCPY_PID" 2>/dev/null
+    wait "$SCRCPY_PID" 2>/dev/null; echo "scrcpy exit code: $?"
+    SCRCPY_PID=
+    sleep 1
+}
+
+shot() { # name: picture of what the client window shows, also printed so that it survives in the job log
+    local f="$OUT/$1.png"
+    timeout 20 ffmpeg -v error -y -f x11grab -video_size 2200x1300 -i "$DISPLAY" -frames:v 1 "$f" || return
+    print_image "$1" "$f"
+}
+
+phone_shot() { # name: what the phone's own display shows
+    timeout 20 "$ADB" exec-out screencap -p -d "$(sh_ dumpsys SurfaceFlinger --display-id | sed -n 's/^Display \([0-9]*\) (HWC.*/\1/p' | head -1)" > "$OUT/$1.png"
+    print_image "$1" "$OUT/$1.png" 360
+}
+
+print_image() { # name, file, width
+    timeout 20 ffmpeg -v error -y -i "$2" -vf "scale=${3:-1120}:-2" -q:v 9 "$2.jpg" || return
+    echo "::group::picture $1"
+    echo "IMAGE-BEGIN $1"; base64 -w 200 "$2.jpg"; echo "IMAGE-END $1"
+    echo "::endgroup::"
+    rm -f "$2.jpg"
+}
+
+# Real pointer and keyboard events for the client window. The coordinates are those of the desktop, because the
+# window shows it unscaled.
+at()    { xdotool mousemove --window "$W" "$1" "$2"; sleep 0.2; }
+click() { at "$1" "$2"; xdotool click "${3:-1}"; sleep "${4:-2}"; }
+drag()  { # x1 y1 x2 y2
+    at "$1" "$2"; xdotool mousedown 1; sleep 0.2
+    for i in 1 2 3 4 5 6 7 8 9 10; do xdotool mousemove --window "$W" $(($1 + ($3 - $1) * i / 10)) $(($2 + ($4 - $2) * i / 10)); sleep 0.04; done
+    sleep 0.2; xdotool mouseup 1; sleep 2
+}
+
+built_in() { # state of the built-in panel as its display device reports it
+    sh_ dumpsys display | awk '/DisplayDeviceInfo\{.*(INTERNAL|internal)/ { f = 1 }
+        f && !b && /^ *mState=/ { s = $1 } f && !b && /^ *mCommittedState=/ { c = $1 } f && !b && /^ *mBrightnessState=/ { b = $1 }
+        END { print s, c, b }'
+}
+
+power_state() { sh_ dumpsys power | sed -n -e 's/^ *\(mWakefulness=[A-Za-z]*\).*/\1/p' -e 's/^ *\(mLast[A-Za-z]*Time=[0-9]*\).*/\1/p' -e '/powerGroupId/,/previous screen policy/{s/^ *Wakefulness Session Power Group powerGroupId: /group /p;s/^ *current wakefulness: /wakefulness /p;s/^ *current screen policy: /policy /p;s/^ *previous screen policy: /after /p}' | paste -sd' '; }
+
+now() { echo "[$(date +%T)] panel: $(built_in) | $(power_state)"; }
+
+watch_panel() { # seconds, interval
+    local end=$((SECONDS + $1))
+    while [ $SECONDS -lt $end ]; do echo "[$(date +%T)] panel: $(built_in)"; sleep "$2"; done
+}
+
+windows() { # every window with an activity: display, task, windowing mode, bounds, component
+    sh_ dumpsys activity containers | awk '
+        match($0, /Display [0-9]+ name=/) { split(substr($0, RSTART), d, " "); display = d[2] }
+        match($0, /Task=[0-9]+/) { task = substr($0, RSTART + 5, RLENGTH - 5); mode = $0; sub(/.* mode=/, "", mode); sub(/ .*/, "", mode); bounds = $0; sub(/.* bounds=/, "", bounds) }
+        /ActivityRecord\{/ && !seen[task]++ { c = $0; sub(/.*ActivityRecord\{[^ ]* u[0-9]+ /, "", c); sub(/ .*/, "", c); print "  display " display " task " task " " mode " " bounds " " c }
+        / Task=[0-9]+\((Desk|Mini)/ { print "  display " display " desk " task }'
+}
+await_window() { for _ in $(seq 1 20); do [ -n "$(bounds_of "$1")" ] && break; sleep 1; done; sleep 2; }
+await_text() { for _ in $(seq 1 10); do texts | grep -c "$1" > /dev/null && return; sleep 1; done; echo "never seen: $1"; }
+bounds_of() { windows | awk -v c="$1" '$1 == "display" && index($0, c) { print $6; exit }'; }
+edges() { echo "$1" | tr -c '0-9\n' ' '; } # [l,t][r,b] -> l t r b
+
+desk_log() { timeout 60 "$ADB" logcat -d 2>/dev/null | grep -E 'DesktopDisplay|createDeskRoot|desktop ineligible|canHostTasks|Setting new display group' | cut -c1-230 | tail -"${1:-25}"; }
+clear_log() { "$ADB" logcat -c; }
+
+launch() { sh_ am start --display "$1" "${@:2}" | grep -vE '^$' | tail -1 | cut -c1-160; }
+
+apps() {
+    launch "$1" -n com.android.settings/.Settings; sleep 4
+    launch "$1" -a android.intent.action.SHOW_ALARMS; sleep 4
+    launch "$1" -a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS; sleep 4
+}
+
+shell_ui() { sh_ dumpsys activity service SystemUIService WMShell desktopmode "$@"; } # Android's own window shell
+
+place_of() { # text: the middle of the element that shows it
+    sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null
+    sh_ cat /data/local/tmp/ui.xml | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds=//' | tr -c '0-9\n' ' ' |
+        awk 'NF == 4 { print int(($1 + $3) / 2), int(($2 + $4) / 2); exit }'
+}
+field() { # the text of the first text field, leaving out what else shows the same words, such as Android's preview of the clipboard
+    sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null
+    sh_ cat /data/local/tmp/ui.xml | grep -oE 'text="[^"]*"[^>]*class="android.widget.(EditText|AutoCompleteTextView|SearchView[^"]*)"' | sed -n '1s/^text="\([^"]*\)".*/\1/p'
+}
+first_field() { # its middle
+    sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null
+    sh_ cat /data/local/tmp/ui.xml | grep -oE 'class="android.widget.EditText"[^>]*bounds="[^"]*"' | sed 's/.*bounds=//' | tr -c '0-9\n' ' ' |
+        awk 'NF == 4 { print int(($1 + $3) / 2), int(($2 + $4) / 2); exit }'
+}
+closings() { # which windows were closed since the last clear_log, and what Android says about the reason
+    timeout 30 "$ADB" logcat -d -b events,crash 2>/dev/null | grep -E 'wm_finish_activity|wm_task_removed|wm_failed|am_crash|am_anr|am_kill|FATAL|Exception' | cut -c1-230 | tail -"${1:-12}"
+}
+texts() { sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null; sh_ cat /data/local/tmp/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | sort -u; }
+
+guardian() { # starts the real guardian the way the application does: the script is the command, the pipe its input
+    mkfifo "$OUT/guardian.in"; : > "$OUT/guardian.log"
+    "$ADB" shell "$(cat "$GUARDIAN")" < "$OUT/guardian.in" >> "$OUT/guardian.log" 2>&1 &
+    GUARDIAN_PID=$!
+    exec 9> "$OUT/guardian.in"
+    (while sleep 2; do echo ping; done >&9) 2>/dev/null &
+    PINGER=$!
+    sleep 2
+}
+tell() { echo "-> $*"; echo "$*" >&9; sleep 2; heard; }
+heard() { grep -v 'ok ping' "$OUT/guardian.log" | tail -n +$((${HEARD:-0} + 1)) | sed 's/^/<- /'; HEARD=$(grep -vc 'ok ping' "$OUT/guardian.log"); }
+guardian_gone() { kill "$PINGER" 2>/dev/null; exec 9>&-; wait "$GUARDIAN_PID" 2>/dev/null; rm -f "$OUT/guardian.in"; }
+
+device() {
+    title "device"
+    for p in ro.build.fingerprint ro.build.version.release ro.build.version.sdk ro.build.version.sdk_full ro.build.type \
+             ro.product.model ro.build.version.security_patch; do echo "$p=$(sh_ getprop $p)"; done
+    sh_ id
+    sh_ pm list features | grep -iE 'freeform|desktop|secondary|picture'
+    for r in config_isDesktopModeSupported config_isDesktopModeDevOptionSupported config_canInternalDisplayHostDesktops; do
+        echo "android:bool/$r=$(sh_ cmd overlay lookup android android:bool/$r | head -1)"
+    done
+    echo "--- settings"; for s in global secure system; do sh_ settings list $s; done | grep -iE 'desktop|freeform|display|overlay|stay_on|mirror|screen_|brightness'
+    echo "--- cmd display get-displays"; sh_ cmd display get-displays | cut -c1-1800
+    echo "--- dumpsys battery"; sh_ dumpsys battery | head -24
+    echo "--- cmd display help"; sh_ cmd display help | grep -E 'power|get-displays'
+}
+
+flags() {
+    title "flags: which virtual displays does Android treat as a desktop?"
+    sh_ settings put global enable_freeform_support 0; sleep 2
+    title "1. ordinary virtual display"
+    clear_log; start_scrcpy flags1 --new-display=$SIZE/$DPI; apps "$VD_ID" > /dev/null; windows; desk_log; stop_scrcpy
+    title "2. --vd-desktop-mode, nothing else changed"
+    clear_log; start_scrcpy flags2 --new-display=$SIZE/$DPI --vd-desktop-mode; apps "$VD_ID" > /dev/null; windows; desk_log; shot flags2; stop_scrcpy
+    title "3. the same with enable_freeform_support=1"
+    sh_ settings put global enable_freeform_support 1; sleep 2
+    clear_log; start_scrcpy flags3 --new-display=$SIZE/$DPI --vd-desktop-mode; apps "$VD_ID" > /dev/null; windows; desk_log; shot flags3; stop_scrcpy
+    title "4. the same with mirror_built_in_display=1, the choice 'Mirror' in Android's display settings"
+    sh_ settings put secure mirror_built_in_display 1; sleep 2
+    clear_log; start_scrcpy flags4 --new-display=$SIZE/$DPI --vd-desktop-mode; apps "$VD_ID"; windows; desk_log; shot flags4
+    title "5. switched back to 0 while the session runs"
+    sh_ settings put secure mirror_built_in_display 0; sleep 4
+    apps "$VD_ID"; windows; desk_log; stop_scrcpy
+    sh_ settings delete secure mirror_built_in_display
+}
+
+desktop() {
+    title "desktop: windows, title bars and what the pointer does with them"
+    clear_log
+    # shellcheck disable=SC2086
+    start_scrcpy desktop $DESKTOP
+    shot desktop-home
+    apps "$VD_ID"; shot desktop-apps; windows
+    echo "--- display topology"; sh_ dumpsys display | sed -n '/DisplayTopologyCoordinator/,/^$/p' | head -30
+    echo "--- title bar insets"; sh_ dumpsys window windows | grep -i 'captionBar' | cut -c1-200 | sort | uniq -c | head -5
+    echo "::group::WM Shell"; sh_ dumpsys activity service SystemUIService WMShell | cut -c1-200 | head -400; echo "::endgroup::"
+    echo "::group::cmd display get-displays"; sh_ cmd display get-displays | cut -c1-2200; echo "::endgroup::"
+
+    title "a window is dragged by its title bar"
+    launch "$VD_ID" -n com.android.settings/.Settings; sleep 2
+    local l t r b; read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "before: $l $t $r $b"
+    drag $(((l + r) / 2)) $((t + 20)) $(((l + r) / 2 - 180)) $((t + 170))
+    read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "after:  $l $t $r $b"; shot desktop-dragged
+    title "resized at its right edge"
+    drag $((r + 2)) $(((t + b) / 2)) $((r - 298)) $(((t + b) / 2))
+    read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "after:  $l $t $r $b"
+    title "text selected with the pointer"
+    launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; await_window SearchActivity
+    read -r l t r b <<< "$(edges "$(bounds_of SearchActivity)")"
+    click $((l + 300)) $((t + 63)); xdotool type --delay 60 "one two three"; await_text "one two three"
+    drag $((l + 74)) $((t + 63)) $((l + 100)) $((t + 63)); shot desktop-selected
+    xdotool key ctrl+x; sleep 2; echo "left after Ctrl+X:"; texts | grep -E '"[a-z ]*(one|two|three)[a-z ]*"'
+    click $((r - 30)) $((t + 21)); sleep 1
+    launch "$VD_ID" -n com.android.settings/.Settings; sleep 2
+    read -r l t r b <<< "$(edges "$(bounds_of com.android.settings/)")"
+    title "maximised with its button"
+    click $((r - 78)) $((t + 21)); sleep 1; windows; shot desktop-maximised
+    read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"
+    click $((r - 78)) $((t + 21)); sleep 1; echo "restored:"; windows
+    title "closed with its button"
+    read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"
+    click $((r - 30)) $((t + 21)); sleep 1; windows; shot desktop-closed
+    title "taskbar: all apps"
+    click 853 1058; sleep 1; shot desktop-all-apps
+    title "resolution change while the session runs"
+    sh_ wm size 2560x1440 -d "$VD_ID"; sleep 4; sh_ wm size -d "$VD_ID"; windows; grep -E 'Texture|size|resiz' "$LOG" | tail -4
+    sh_ wm size reset -d "$VD_ID"; sleep 2
+    sh_ wm density 240 -d "$VD_ID"; sleep 4; sh_ wm density -d "$VD_ID"; shot desktop-240dpi
+    title "frames"; grep -i fps "$LOG" | tail -5
+    title "client killed without warning"
+    kill -KILL "$SCRCPY_PID"; wait "$SCRCPY_PID" 2>/dev/null; SCRCPY_PID=; sleep 4
+    sh_ cmd display get-displays -i; windows
+}
+
+input_() {
+    title "input: the client as a real keyboard and mouse (UHID)"
+    sh_ settings put secure show_ime_with_hard_keyboard 0
+    # shellcheck disable=SC2086
+    start_scrcpy input $DESKTOP --keyboard=uhid --mouse=uhid --display-ime-policy=local
+    launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; sleep 5
+    click 960 540; sleep 1
+    echo "--- input devices"; sh_ dumpsys input | grep -iE -A16 'Device [0-9]+: scrcpy' | grep -iE 'Device|Display|Sources|Port|Layout' | head -24
+    xdotool type --delay 60 "bluetooth"; sleep 3; echo "--- texts on screen"; texts | grep -i bluetooth; shot input-typed
+    title "pointer moved, wheel turned"
+    xdotool mousemove_relative -- -300 -150; sleep 1; shot input-pointer
+    xdotool click 5 click 5; sleep 1
+    title "Ctrl+A, Backspace"
+    xdotool key ctrl+a; xdotool key BackSpace; sleep 2; texts | grep -i -E 'bluetooth|search' ; shot input-cleared
+    title "keyboard shortcuts of Android's desktop"
+    sh_ dumpsys input | sed -n '/InputGestureManager/,/^$/p' | grep -iE 'desktop|snap|maximi|minimi|DISPLAY|ALL_APPS|LOCK_SCREEN|SCREENSHOT|RECENT' | cut -c1-200 | head -40
+    stop_scrcpy
+    title "seamless pointer (SDK mouse) with a UHID keyboard"
+    # shellcheck disable=SC2086
+    start_scrcpy input2 $DESKTOP --keyboard=uhid --mouse=sdk --mouse-bind=++++ --display-ime-policy=local
+    apps "$VD_ID" > /dev/null
+    click 960 540 3; shot input-sdk-right-click; echo "--- events the windows get"; sh_ dumpsys input | grep -iE 'MotionEvent.*displayId=' | cut -c1-240 | tail -3
+    stop_scrcpy
+}
+
+edit() {
+    title "edit: the mouse together with modifier keys, and the clipboard"
+    sh_ settings put secure show_ime_with_hard_keyboard 0
+    # shellcheck disable=SC2086
+    start_scrcpy edit $DESKTOP --keyboard=uhid --mouse=sdk --mouse-bind=++++ --display-ime-policy=local
+    sh_ 'cd /sdcard/Download && for name in first second third fourth; do echo $name > $name.txt; done'
+    launch "$VD_ID" -a android.intent.action.VIEW -t vnd.android.document/root -d content://com.android.providers.downloads.documents/root/downloads
+    await_text first.txt; shot edit-files
+    title "click, Ctrl+click, Shift+click"
+    local x y; selected() { texts | grep -iE '"[0-9]+ (item|selected|file)[^"]*"|"[^"]*selected[^"]*"' | paste -sd' '; }
+    read -r x y <<< "$(place_of first.txt)"; echo "first.txt at $x,$y"; click "$x" "$y"; echo "click: $(selected)"
+    read -r x y <<< "$(place_of second.txt)"; at "$x" "$y"; xdotool keydown ctrl; sleep 0.3; xdotool click 1; sleep 0.3; xdotool keyup ctrl; sleep 2; echo "Ctrl+click: $(selected)"; shot edit-ctrl
+    read -r x y <<< "$(place_of fourth.txt)"; at "$x" "$y"; xdotool keydown shift; sleep 0.3; xdotool click 1; sleep 0.3; xdotool keyup shift; sleep 2; echo "Shift+click: $(selected)"; shot edit-shift
+    title "why the window of the settings search closes when it is clicked"
+    clear_log; launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; await_window SearchActivity
+    local l t r b; read -r l t r b <<< "$(edges "$(bounds_of SearchActivity)")"; echo "opened at $l $t $r $b"; shot edit-search
+    click $((l + 300)) $((t + 63)); echo "after a click: $(bounds_of SearchActivity)"; shot edit-search-clicked
+    xdotool type --delay 60 "abc"; sleep 1; echo "after typing: $(bounds_of SearchActivity)"; closings
+    title "clipboard: from the phone to the computer"
+    printf 'nothing yet' | xclip -selection clipboard
+    # The form for a new contact has simple text fields. Without these permissions the app would ask for them first.
+    for permission in READ_CONTACTS WRITE_CONTACTS GET_ACCOUNTS READ_PHONE_STATE READ_PHONE_NUMBERS CALL_PHONE POST_NOTIFICATIONS; do
+        sh_ pm grant com.google.android.contacts "android.permission.$permission" 2>/dev/null || true
+    done
+    launch "$VD_ID" -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact; await_text 'First name' || true; windows; shot edit-form
+    read -r x y <<< "$(first_field)"; echo "first text field at $x,$y"; click "$x" "$y"
+    xdotool type --delay 60 "written on the phone"; sleep 1; echo "text field: $(field)"
+    xdotool key ctrl+a; sleep 0.5; xdotool key ctrl+c; sleep 2; echo "the computer's clipboard holds: $(timeout 5 xclip -selection clipboard -o)"
+    title "clipboard: from the computer to the phone"
+    printf 'copied on the computer' | xclip -selection clipboard; sleep 1
+    xdotool key ctrl+a; sleep 0.5; xdotool key ctrl+v; sleep 1; shot edit-pasted; echo "text field: $(field)"; closings
+    stop_scrcpy
+}
+
+pair() {
+    title "pair: two apps opened one right after the other, as the hardware test does"
+    # shellcheck disable=SC2086
+    start_scrcpy pair $DESKTOP
+    local way pause root="-a android.intent.action.VIEW -t vnd.android.document/root -d content://com.android.providers.downloads.documents/root/downloads"
+    for way in "VIEW_DOWNLOADS 0" "root 0" "root 8"; do
+        pause=${way#* }; title "Settings, $pause s later Files by way of ${way% *}"
+        clear_log; launch "$VD_ID" -a android.settings.SETTINGS; sleep "$pause"
+        # shellcheck disable=SC2086
+        if [ "${way% *}" = root ]; then launch "$VD_ID" $root; else launch "$VD_ID" -a "android.intent.action.${way% *}"; fi
+        sleep 12; windows; shot "pair-${way% *}-$pause"
+        echo "windows with a surface:"; sh_ dumpsys window windows | awk '/Window #/{w=$0} /mHasSurface=true/{print w}' | grep -E 'documentsui|settings' | cut -c1-160
+        echo "activities:"; sh_ dumpsys activity activities | grep -E '^ +\* Hist|mVisibleRequested|state=' | grep -A2 -E 'documentsui|settings/' | cut -c1-200
+        timeout 60 "$ADB" logcat -d 2>/dev/null | grep -E 'documentsui|DesktopTasksController|START u0|Displayed|finishing' | cut -c1-260 | head -40
+        sh_ am force-stop com.google.android.documentsui; sh_ am force-stop com.android.settings; sleep 3
+    done
+    stop_scrcpy
+}
+
+taskbars() { # seconds: waits for the taskbar of the desktop and says how long it took
+    local since=$SECONDS
+    while [ $((SECONDS - since)) -lt "$1" ]; do
+        if [ "$(sh_ dumpsys window windows | awk '/Window #/{w=$0} /mDisplayId=/{print w, $1}' | grep -c "Taskbar.*mDisplayId=$VD_ID\$")" != 0 ]; then
+            echo "taskbar on display $VD_ID after $((SECONDS - since)) s"; return 0
+        fi
+        sleep 1
+    done
+    echo "NO TASKBAR on display $VD_ID within $1 s"; return 1
+}
+
+taskbar_round() { # name: a display that is gone after a moment, then another one, as on a computer that cannot play sound
+    # shellcheck disable=SC2086
+    "$SCRCPY" --no-audio --render-driver=software $DESKTOP > /dev/null 2>&1 &
+    local first=$!; sleep "$2"; kill -TERM $first; wait $first 2>/dev/null
+    # shellcheck disable=SC2086
+    start_scrcpy "$1" $DESKTOP
+    if taskbars 40; then
+        # Does it stay while apps are opened?
+        launch "$VD_ID" -a android.settings.SETTINGS; launch "$VD_ID" -a android.intent.action.VIEW_DOWNLOADS
+        launch "$VD_ID" -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact
+        sleep 15
+        if taskbars 3; then stop_scrcpy; return; fi
+        echo "LOST while apps were opened"
+    fi
+    shot "$1-missing"
+    timeout 60 "$ADB" logcat -d 2>/dev/null | grep -iE 'taskbar|TouchInteractionService|SystemDecorations|FATAL|ANR in' | cut -c1-260 | tail -60
+    sh_ dumpsys activity service TouchInteractionService | grep -iE 'taskbar|unlocked|display' | cut -c1-200 | head -60
+    echo "remedy 1, another display:"; stop_scrcpy
+    # shellcheck disable=SC2086
+    start_scrcpy "$1-again" $DESKTOP
+    if ! taskbars 40; then
+        echo "remedy 2, another start of the launcher:"; sh_ am force-stop com.google.android.apps.nexuslauncher
+        taskbars 60 || shot "$1-still-missing"
+    fi
+    stop_scrcpy
+}
+
+taskbar() {
+    title "taskbar: is it there on every desktop?"
+    local round
+    for round in 1 2 3 4 5 6; do
+        title "launcher just started, first display gone after $round s"
+        clear_log; sh_ am force-stop com.google.android.apps.nexuslauncher; taskbar_round "taskbar-launcher-$round" "$round"
+    done
+    for round in 1 2 3 4; do
+        title "phone just started, busy, first display gone after $((round * 2)) s"
+        "$ADB" reboot; sleep 5; "$ADB" wait-for-device
+        until [ "$(sh_ getprop sys.boot_completed)" = 1 ] && [ "$(shell_ui help | grep -c moveTaskToDesk)" != 0 ]; do sleep 1; done
+        for _ in 1 2 3 4; do "$ADB" shell "timeout 60 sh -c 'while :; do :; done'" & done > /dev/null 2>&1
+        taskbar_round "taskbar-phone-$round" $((round * 2))
+    done
+}
+
+flex() {
+    title "flex: the desktop follows the size of the client window"
+    start_scrcpy flex --new-display=1600x900/$DPI --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake --flex-display
+    apps "$VD_ID" > /dev/null; sh_ wm size -d "$VD_ID"; shot flex-start
+    for size in "1280 720" "2000 1100" "1100 1000"; do
+        # shellcheck disable=SC2086
+        xdotool windowsize "$W" $size; sleep 4; echo "window $(xdotool getwindowgeometry "$W" | tail -1) -> $(sh_ wm size -d "$VD_ID")"; windows
+    done
+    shot flex-end
+    stop_scrcpy
+}
+
+keep() {
+    title "keep: windows that are open when the connection breaks"
+    # shellcheck disable=SC2086
+    start_scrcpy keep $DESKTOP --no-vd-destroy-content
+    launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; sleep 4; click 960 540; xdotool type --delay 60 "unsaved"; sleep 1
+    launch "$VD_ID" -a android.intent.action.SHOW_ALARMS; sleep 4; echo "during:"; windows
+    kill -KILL "$SCRCPY_PID"; wait "$SCRCPY_PID" 2>/dev/null; SCRCPY_PID=; sleep 5
+    echo "after:"; windows
+    title "next session: Android's window shell puts them back into the desk"
+    # shellcheck disable=SC2086
+    start_scrcpy keep2 $DESKTOP --no-vd-destroy-content; windows
+    local desk; desk=$(windows | awk '$3 == "desk" { print $4; exit }')
+    echo "active desk: $(shell_ui getActiveDeskId "$VD_ID")"
+    for task in $(windows | awk '$2 == 0 && /settings|deskclock/ { print $4 }'); do echo "task $task -> desk $desk: $(shell_ui moveTaskToDesk "$task" "$desk")"; sleep 2; done
+    echo "moved back:"; windows; texts | grep -i unsaved; shot keep-moved
+    title "orderly end: where do the windows go?"
+    stop_scrcpy; windows; phone_shot keep-phone
+}
+
+panel() {
+    title "panel: built-in panel off while the desktop runs"
+    # shellcheck disable=SC2086
+    start_scrcpy panel $DESKTOP
+    now; echo "brightness setting: $(sh_ cmd display get-brightness 0)"
+    title "1. power-off alone, then a change of brightness"
+    sh_ "cmd display power-off 0; echo exit=\$?"; sleep 2; now
+    sh_ cmd display set-brightness 0.2; sleep 1; now; sleep 2; now; echo "brightness setting: $(sh_ cmd display get-brightness 0)"
+    title "2. power-off alone, then the screen timeout"
+    sh_ settings put system screen_off_timeout 10000
+    sh_ cmd display power-off 0; sleep 1; watch_panel 24 3; now
+    sh_ settings put system screen_off_timeout 600000; sh_ cmd display power-reset 0
+    title "3. the guardian, with the same provocations"
+    guardian; tell set global stay_on_while_plugged_in 7; tell panel off; now
+    sh_ cmd display set-brightness 0.4; sleep 5; now; heard
+    apps "$VD_ID" > /dev/null; shot panel-off; watch_panel 20 4
+    launch "$VD_ID" -a android.settings.SOUND_SETTINGS; sleep 3; click 960 300; shot panel-off-input
+    title "4. on, off again, orderly end"
+    tell panel on; now; tell panel off; now; tell end; now; guardian_gone
+    sh_ settings get system screen_off_timeout; sh_ settings get global stay_on_while_plugged_in; sh_ ls -l /data/local/tmp
+    title "5. the computer disappears while the panel is off"
+    HEARD=0; guardian; tell panel off; now; kill -KILL "$GUARDIAN_PID"; guardian_gone; sleep 4; now
+    sh_ settings get system screen_off_timeout; sh_ ls -l /data/local/tmp
+    stop_scrcpy
+}
+
+power_() {
+    title "power: the phone's own button during a session"
+    # shellcheck disable=SC2086
+    start_scrcpy power $DESKTOP
+    apps "$VD_ID" > /dev/null; guardian; tell panel off; now
+    title "pressed once"; sh_ input keyevent 26; sleep 5; now; heard; shot power-asleep
+    launch "$VD_ID" -a android.settings.SOUND_SETTINGS; sleep 3; shot power-asleep-app
+    title "pressed again"; sh_ input keyevent 26; sleep 5; now; heard; shot power-awake; phone_shot power-awake-phone
+    title "off again, then pressed twice quickly"
+    sh_ wm dismiss-keyguard; tell panel off; now; sleep 3; sh_ "input keyevent 26; input keyevent 26"; sleep 5; now; heard
+    title "off, asleep, then switched on from the computer"
+    tell panel off; sh_ input keyevent 223; sleep 4; now; tell panel on; sleep 1; now
+    tell end; guardian_gone; stop_scrcpy
+}
+
+killed() {
+    title "killed: USB debugging is switched off while the panel is dark, which kills adbd and all it has started"
+    "$ADB" root > /dev/null; sleep 3; "$ADB" wait-for-device
+    sh_ settings put system screen_off_timeout 600000 # The emulator's own value is the one the guardian sets.
+    local pipe; pipe=$(mktemp -u); mkfifo "$pipe"
+    "$ADB" shell "$(cat "$GUARDIAN")" < "$pipe" & exec 6> "$pipe"
+    printf 'set global stay_on_while_plugged_in 7\npanel off\n' >&6; sleep 3; echo ping >&6
+    echo "before: $(now)"
+    # Something has to look at the phone meanwhile and to switch adbd on again: a process that is not among those adbd has started.
+    sh_ "cat > /data/local/tmp/watch.sh" <<'WATCH'
+echo $$ > /sys/fs/cgroup/cgroup.procs
+state() { echo "$(date +%T) $1: panel $(cmd display get-displays | sed -n 's/^Display id 0: .*, committedState \([A-Z_]*\).*/\1/p'), guardians $(pgrep -f pixeldesktopbridge.state | wc -l)"; }
+state "before"
+settings put global adb_enabled 0; stop adbd; sleep 3
+state "3 s after USB debugging was switched off"; sleep 12
+state "15 s after"
+input keyevent 26; sleep 3; state "power button pressed once"
+input keyevent 26; sleep 3; state "power button pressed twice"
+settings put global adb_enabled 1; start adbd
+WATCH
+    "$ADB" shell "setsid nohup sh /data/local/tmp/watch.sh > /data/local/tmp/watch.log 2>&1 < /dev/null &"
+    sleep 30; exec 6>&-; "$ADB" wait-for-device; sleep 2
+    sh_ cat /data/local/tmp/watch.log
+    title "the next connection repairs what is left"
+    echo "stay_on_while_plugged_in: $(sh_ settings get global stay_on_while_plugged_in), screen_off_timeout: $(sh_ settings get system screen_off_timeout)"
+    echo end | "$ADB" shell "$(cat "$GUARDIAN")"
+    echo "stay_on_while_plugged_in: $(sh_ settings get global stay_on_while_plugged_in), screen_off_timeout: $(sh_ settings get system screen_off_timeout)"
+    now
+}
+
+lock() {
+    title "lock: session started while the phone is locked with a PIN"
+    sh_ locksettings set-pin 1234; sh_ input keyevent 223; sleep 7; sh_ input keyevent 224; sleep 2
+    locked() { sh_ dumpsys trust | sed -n 's/.*(id=0.*\(deviceLocked=[01]\).*/\1/p' | sed -n 1p; sh_ dumpsys window policy | grep -E '^ *showing=' | sed -n 1p; }
+    locked; clear_log
+    # shellcheck disable=SC2086
+    start_scrcpy lock $DESKTOP
+    windows; shot lock-locked
+    launch "$VD_ID" -a android.settings.SETTINGS; sleep 3; windows; shot lock-locked-app
+    title "unlocked from the computer: the phone's own screen in a second window, PIN typed on the keyboard"
+    local desktop_pid=$SCRCPY_PID desktop_vd=$VD_ID desktop_w=$W
+    start_scrcpy phone --max-size=1000
+    xdotool windowfocus --sync "$W"; drag 225 800 225 200; shot lock-bouncer
+    xdotool type --delay 100 1234; xdotool key Return; sleep 4; locked; shot lock-after-pin
+    stop_scrcpy; SCRCPY_PID=$desktop_pid VD_ID=$desktop_vd W=$desktop_w
+    windows; desk_log 14; launch "$VD_ID" -a android.settings.SETTINGS; sleep 3; windows; shot lock-unlocked
+    title "locked again with the power button while the session runs"
+    apps "$VD_ID" > /dev/null; sh_ input keyevent 26; sleep 8; locked; now; windows; shot lock-again
+    launch "$VD_ID" -a android.settings.SOUND_SETTINGS; sleep 3; shot lock-again-app
+    stop_scrcpy
+    sh_ input keyevent 224; sh_ locksettings clear --old 1234
+}
+
+overlay() {
+    title "overlay: the simulated secondary display of the developer options"
+    clear_log
+    sh_ settings put global overlay_display_devices $SIZE/$DPI; sleep 4
+    "$SCRCPY" --list-displays 2>&1 | tail -6 | tee "$OUT/overlay-displays.txt"
+    local id; id=$(sed -n 's/.*--display-id=\([1-9][0-9]*\).*/\1/p' "$OUT/overlay-displays.txt" | head -1)
+    start_scrcpy overlay --display-id="${id:-1}" --stay-awake
+    apps "${id:-1}"; windows; desk_log; shot overlay; phone_shot overlay-phone
+    title "panel off"
+    sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 2; now
+    launch "${id:-1}" -a android.settings.DISPLAY_SETTINGS; sleep 4; shot overlay-panel-off; now
+    sh_ cmd display power-reset 0
+    stop_scrcpy
+    sh_ settings delete global overlay_display_devices
+    sleep 2; sh_ cmd display get-displays -i
+}
+
+for scenario in "${@:-device}"; do
+    case $scenario in
+        device|flags|desktop|edit|pair|taskbar|flex|keep|panel|killed|lock|overlay) "$scenario" ;;
+        input|power) "${scenario}_" ;;
+        *) echo "unknown scenario $scenario" >&2; exit 2 ;;
+    esac
+done
+timeout 60 "$ADB" logcat -d > "$OUT/logcat-$1.txt" 2>/dev/null
+exit 0

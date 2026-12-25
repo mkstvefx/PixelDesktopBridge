@@ -1,0 +1,38 @@
+# Changelog
+
+## 0.9.0, pre-release
+
+The first version. A pre-release until it has passed the [hardware test](docs/HARDWARE_TESTS.md) with a Pixel 9 Pro XL.
+
+**Works, tested with Android 17 emulators**
+
+- Android's own Desktop Mode in a window on Windows, over the connection that a USB cable makes
+- Apps in floating windows: moving, resizing, maximising, closing, taskbar
+- Keyboard and mouse or trackpad, including right-click, scrolling, and clicks with `Ctrl` and `Shift`
+- The phone's screen off and on again, while the desktop keeps running
+- The phone restores itself when a desktop ends, for whatever reason
+- The desktop opens again after an interruption, with the same windows
+- Clipboard in both directions
+- Desktop that follows its window, or a fixed resolution up to 3840 × 2160; scale from 75 to 300 %
+- Unlocking the phone from the computer
+- One click to prepare phones that need the developer option *Enable freeform windows*
+- Diagnostics with log and report, and a guided hardware test
+- Installer without administrator rights, uninstaller
+
+**Built in, but not tested yet, because it needs a real phone or a sound card**
+
+- Sound on the computer
+- Decoding the video with the graphics card
+- Several phones at a time (choosing one is tested with simulated phones)
+
+**Not included**
+
+- Gestures with more than two fingers, touch input from the computer
+- Pictures and files in the clipboard (files can be dropped onto the desktop instead)
+- Wireless connections, on purpose
+
+**Planned**
+
+- A signed installer
+- Automatic updates, if wanted
+- A version for Windows on ARM
