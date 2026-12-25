@@ -8,7 +8,7 @@
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
-# Scenarios: device flags desktop input edit pair taskbar relaunch churn seen seen_app flex small aligned sizes sound keep panel
+# Scenarios: device flags desktop input edit pair taskbar relaunch churn seen seen_app, skipped flex small aligned sizes sound keep panel
 #            power killed lock overlay foreign button pace
 set -uo pipefail
 
@@ -520,6 +520,24 @@ seen_app() {
     echo "invisible: $bad of $((number - 1))"
 }
 
+# Android skips a display that asks for fewer pictures than the phone's screen shows, and forgets on the way what has changed on it.
+skipped() {
+    title "skipped: whether the taskbar can be seen when the phone's screen shows more pictures than the desktop asks for"
+    local number begin=$SECONDS look fps; declare -A bad=() all=()
+    sh_ cmd display get-displays | grep -oE 'renderFrameRate [0-9.]+' | head -1
+    for number in $(seq 1 60); do
+        [ $((SECONDS - begin)) -lt 720 ] || break
+        case $((number % 3)) in 0) fps=30 ;; 1) fps=60 ;; *) fps=120 ;; esac
+        # shellcheck disable=SC2086
+        start_scrcpy "skipped" $DESKTOP --max-fps=$fps > /dev/null
+        look=$(wait_seen 12); all[$fps]=$((${all[$fps]:-0} + 1))
+        echo "desktop $number, $fps pictures: $(taskbar_there), seen: $look, $(sh_ dumpsys display | grep -oE 'mRequestedRefreshRate=[0-9.]+' | sort -u | paste -sd' '), video: $(video)"
+        if [ "$look" = no ]; then bad[$fps]=$((${bad[$fps]:-0} + 1)); [ "${bad[$fps]}" -gt 1 ] || { shot "skipped-$number"; phone_picture "skipped-phone-$number"; }; fi
+        stop_scrcpy > /dev/null
+    done
+    for fps in 30 60 120; do echo "invisible with $fps: ${bad[$fps]:-0} of ${all[$fps]:-0}"; done
+}
+
 flex() {
     title "flex: the desktop follows the size of the client window"
     start_scrcpy flex --new-display=1600x900/$DPI --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake --flex-display
@@ -898,7 +916,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|keep|panel|killed|lock|overlay|foreign|button|pace|seen|seen_app) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|keep|panel|killed|lock|overlay|foreign|button|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
