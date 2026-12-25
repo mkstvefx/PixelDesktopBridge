@@ -13,8 +13,12 @@ public class Devices {
             Object device = attributes.getConstructor(int.class, String.class, String.class).newInstance(Integer.decode(args[0]), "", "probe");
             java.lang.reflect.Method getService = AudioManager.class.getDeclaredMethod("getService");
             getService.setAccessible(true);
-            Class.forName("android.media.IAudioService").getMethod("setTestDeviceConnectionState", attributes, boolean.class)
-                .invoke(getService.invoke(null), device, Boolean.valueOf(args[1]));
+            try {
+                Class.forName("android.media.IAudioService").getMethod("setTestDeviceConnectionState", attributes, boolean.class)
+                    .invoke(getService.invoke(null), device, Boolean.valueOf(args[1]));
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                System.out.println("Android refuses: " + e.getCause());
+            }
             Thread.sleep(1500);
         }
         StringBuilder text = new StringBuilder("connected:");
