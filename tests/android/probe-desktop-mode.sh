@@ -520,11 +520,13 @@ seen_app() {
     echo "invisible: $bad of $((number - 1))"
 }
 
-# Android skips a display that asks for fewer pictures than the phone's screen shows, and forgets on the way what has changed on it.
+# Android skips a display that asks for fewer pictures than the phone's screen shows. By its source it could forget on the way what has
+# changed on it. This has not been seen, not even with a display that asked for 30 while the screen showed 60.
 skipped() {
     title "skipped: whether the taskbar can be seen when the phone's screen shows more pictures than the desktop asks for"
     local number begin=$SECONDS look fps; declare -A bad=() all=()
-    sh_ cmd display get-displays | grep -oE 'renderFrameRate [0-9.]+' | head -1
+    sh_ settings put system peak_refresh_rate 120; sh_ settings put system min_refresh_rate 120; sleep 3
+    echo "the phone's screen: $(sh_ cmd display get-displays | grep -oE 'renderFrameRate [0-9.]+' | head -1)"
     for number in $(seq 1 60); do
         [ $((SECONDS - begin)) -lt 720 ] || break
         case $((number % 3)) in 0) fps=30 ;; 1) fps=60 ;; *) fps=120 ;; esac
@@ -535,6 +537,7 @@ skipped() {
         if [ "$look" = no ]; then bad[$fps]=$((${bad[$fps]:-0} + 1)); [ "${bad[$fps]}" -gt 1 ] || { shot "skipped-$number"; phone_picture "skipped-phone-$number"; }; fi
         stop_scrcpy > /dev/null
     done
+    sh_ settings delete system peak_refresh_rate; sh_ settings delete system min_refresh_rate
     for fps in 30 60 120; do echo "invisible with $fps: ${bad[$fps]:-0} of ${all[$fps]:-0}"; done
 }
 

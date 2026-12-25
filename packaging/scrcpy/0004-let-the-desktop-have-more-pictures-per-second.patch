@@ -25,8 +25,8 @@ index a68c105d..2715a61d 100644
 -            VirtualDisplay vd = ServiceManager.getDisplayManager()
 -                    .createNewVirtualDisplay(vdName, displaySize.getWidth(), displaySize.getHeight(), dpi, surface, flags);
 +            VirtualDisplay vd;
-+            // Android skips a display that wants fewer pictures than the panel shows, and with every picture that it skips it forgets which layers
-+            // have changed. So this asks only for what the panel has when the display is created.
++            // Android skips a display that wants fewer pictures than the panel shows, and by its source it could then forget which layers have
++            // changed. As a precaution this asks only for what the panel has when the display is created.
 +            if (contentModeSwitch && maxFps > 60 && ServiceManager.getDisplayManager().waitForPanelRefreshRate(maxFps)) {
 +                vd = ServiceManager.getDisplayManager()
 +                        .createNewVirtualDisplay(vdName, displaySize.getWidth(), displaySize.getHeight(), dpi, surface, flags, maxFps);

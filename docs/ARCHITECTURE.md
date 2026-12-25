@@ -119,8 +119,8 @@ prepare it, start and restart sessions, switch the panel off against Android's w
 desktop a finger cannot take hold of the edge of a window or select text, and Ctrl+click arrives without the Ctrl. The patches
 make the mouse a mouse. The third keeps a small window a desktop: below a height of 600 units Android's windows no longer fit, so the
 patch lowers the density together with the size, in one step. The fourth asks Android for a display with more than 60 pictures per
-second, but only once the phone's own screen shows as many: Android skips a display that asks for fewer than that screen shows, and can lose
-changes on the way. The fifth pauses the recording of the sound while headphones or a speaker are connected to the phone, because
+second, but only once the phone's own screen shows as many: Android skips a display that asks for fewer than that screen shows, and its
+source suggests that changes could get lost on the way. No test has shown that, so this is a precaution. The fifth pauses the recording of the sound while headphones or a speaker are connected to the phone, because
 Android plays the sound nowhere else while it is recorded. The Windows part needs no change and stays the official one.
 
 **Updates come from GitHub's releases.** `UpdateSource` reads `SHA256SUMS.txt` of the newest release, a file that every release has
