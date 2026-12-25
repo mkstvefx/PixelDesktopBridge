@@ -848,6 +848,7 @@ sound() {
                 sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 11" > /dev/null & player=$!; sleep 3
                 echo "$mode, connected: ${connected:-nothing}, the call is moved to ${call/#0/nothing}: the computer plays: $(record sound)"
                 echo "  media goes to: $(volume)"; wait $caller $player; sed 's/^/  /' "$OUT/call.log" | tail -4
+                [ -n "${asked:-}" ] || { asked=yes; "$ADB" logcat -d | grep -E 'AudioTrack|AudioFlinger|AudioPolicy|AudioAttributes' | grep -E ' [EW] ' | cut -c1-220 | tail -8; }
             done
             [ -z "$connected" ] || sh_ "$devices $connected false" > /dev/null
         done

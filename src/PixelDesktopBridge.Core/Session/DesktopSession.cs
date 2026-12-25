@@ -956,7 +956,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         long? looked = null; // when it was there
         bool hasHadTaskbar = false;
         bool hasRestartedLauncher = false;
-        TimeSpan patience = _timings.Taskbar;
+        TimeSpan patience = _hasReplacedForTaskbar ? _timings.Taskbar / 2 : _timings.Taskbar; // The launcher is no longer busy with starting.
         while (true)
         {
             TimeSpan pause = _timings.Watch;

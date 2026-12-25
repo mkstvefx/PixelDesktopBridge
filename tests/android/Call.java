@@ -14,16 +14,17 @@ public class Call {
     }
 
     private static void call(String[] args) throws Exception {
-        AudioManager audio = Shell.manager(AudioManager.class);
-
         short[] second = new short[48000];
         for (int i = 0; i < second.length; i++) {
             second[i] = (short) (12000 * Math.sin(2 * Math.PI * 400 * i / second.length));
         }
+        // First of all: once the managers are there, Android takes this process for a part of the system and refuses its sound.
+        android.os.Looper.prepareMainLooper();
         AudioAttributes voice = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build();
         AudioTrack track = new AudioTrack.Builder().setAudioFormat(new AudioFormat.Builder().setSampleRate(second.length)
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setBufferSizeInBytes(2 * second.length).setAudioAttributes(voice).build();
+        AudioManager audio = Shell.manager(AudioManager.class);
         audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
         int kind = Integer.parseInt(args[1]);
         for (AudioDeviceInfo device : audio.getAvailableCommunicationDevices()) {

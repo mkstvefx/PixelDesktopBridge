@@ -424,6 +424,7 @@ catch { Write-Failure $_ }
 finally {
     '::group::apps that did not answer in time, as Android has recorded it'
     Invoke-Phone 'for kind in system_server_crash system_server_anr system_app_crash SYSTEM_TOMBSTONE system_app_anr data_app_anr system_server_watchdog; do dumpsys dropbox --print $kind | grep -E "^20..-|^Process:|^Subject:|^Load:|^ +[0-9.]+% (TOTAL|[0-9]+/)" | cut -c1-200 | tail -60; done; uptime'
+    'why apps have crashed:'; Invoke-Phone 'dumpsys dropbox --print system_app_crash | grep -E "^Process:|^[a-z]+[.][A-Za-z.]+(Exception|Error)|^Caused by|^[[:space:]]+at " | cut -c1-180 | awk "/^Process/ { n = 0 } n++ < 12" | tail -80'
     '::endgroup::'
     Show-AppLog 400
 }
