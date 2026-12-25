@@ -651,6 +651,64 @@ outputs() {
     done
 }
 
+# Runs one of our own helpers the way the application does: its jar is in place, commands come through a pipe.
+helper() { # name, class, arguments...
+    local name=$1; shift
+    "$ADB" push "$SCRCPY_SERVER_PATH" "/data/local/tmp/pdb-$name.jar" > /dev/null
+    rm -f "$OUT/$name.in"; mkfifo "$OUT/$name.in"
+    "$ADB" shell -T "CLASSPATH=/data/local/tmp/pdb-$name.jar app_process / com.genymobile.scrcpy.$*" < "$OUT/$name.in" > "$OUT/$name.log" 2>&1 & HELPER=$!
+}
+said() { # name, pattern: waits for it
+    for _ in $(seq 1 60); do grep -qE "$2" "$OUT/$1.log" && break; sleep 0.5; done
+    grep -vE '^part ' "$OUT/$1.log" | tail -"${3:-1}" | cut -c1-250
+}
+colour_at() { # picture, x, y
+    ffmpeg -v error -i "$OUT/$1.png" -vf "format=rgb24,crop=1:1:$2:$3" -frames:v 1 -f rawvideo - | od -An -tu1 | xargs
+}
+# The desktop has a wallpaper of its own: neither may change the other.
+wallpaper() {
+    title "wallpaper"
+    local platform tools dir id facts='dumpsys wallpaper | grep -E "mId=|mAllowBackup|mWallpaperComponent|mCropHint|name=" | sort | md5sum'
+    platform=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name 'android-3*' | sort -V | tail -1)
+    tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1); dir=$(mktemp -d)
+    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/PhonePicture.java" 2>&1 | grep -i error
+    "$tools/d8" --lib "$platform/android.jar" --output "$dir/picture.jar" "$dir/PhonePicture.class" || return
+    "$ADB" push "$dir/picture.jar" /data/local/tmp/picture.jar > /dev/null
+    local picture="CLASSPATH=/data/local/tmp/picture.jar app_process / PhonePicture"
+
+    title "the pictures of the phone"
+    sh_ mkdir -p /sdcard/DCIM/Camera; sh_ "$picture save /sdcard/DCIM/Camera/red.png 200 30 40"; sh_ "$picture save '/sdcard/DCIM/Camera/Größe 1.jpg' 40 60 200"
+    sh_ "content call --uri content://media --method scan_volume --arg external_primary" | cut -c1-120; sleep 3
+    helper gallery Gallery; exec 8> "$OUT/gallery.in"; said gallery ready
+    echo "list 0 10" >&8; said gallery '^(ok|error) ' 12
+    id=$(awk '$1 == "picture" && $3 == 3000 { print $2 }' "$OUT/gallery.log" | tail -1)
+    echo "small $id" >&8; said gallery '^(ok small|error)'; echo "small 999999999" >&8; said gallery '^error'
+    : > "$OUT/large.log"; echo "large $id" >&8; said gallery '^ok large'
+    sed -n '/^error/,/^ok large/{s/^part //p}' "$OUT/gallery.log" | base64 -d > "$OUT/large.jpg"; ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$OUT/large.jpg"
+    exec 8>&-; wait "$HELPER"; echo "the helper has ended with $?; left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"
+
+    title "the wallpaper of the desktop"
+    sh_ "$picture phone 20 160 60"; sleep 3; sh_ dumpsys wallpaper | head -40 | cut -c1-160
+    start_scrcpy wallpaper $DESKTOP
+    phone_picture before; echo "before: desktop $(colour_at before 960 300)"
+    local before; before=$(sh_ "$facts")
+    clear_log; helper wallpaper DesktopWallpaper "$VD_ID"; exec 8> "$OUT/wallpaper.in"; said wallpaper '^(ready|error)' 5
+    echo "picture $(base64 -w0 "$OUT/large.jpg")" >&8; said wallpaper '^(ok|error)' 5; sleep 1
+    phone_picture own; echo "with its own: desktop $(colour_at own 960 300)"
+    echo "Android's own wallpaper: $before -> $(sh_ "$facts")"
+    phone_shot phone; echo "the phone: $(colour_at phone 360 500)"
+    launch "$VD_ID" -a android.settings.SETTINGS; sleep 4; phone_picture app; echo "beside the app: $(colour_at app 100 300), in it: $(colour_at app 960 500)"
+    sh_ "$picture phone 150 20 160"; sleep 4
+    phone_picture changed; echo "the phone has another one now: desktop $(colour_at changed 100 300)"; phone_shot phone2; echo "the phone: $(colour_at phone2 360 500)"
+    sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 3; phone_picture off; echo "panel off: desktop $(colour_at off 100 300)"; sh_ cmd display power-reset 0
+    echo "nonsense" >&8; said wallpaper '^error'; echo "picture AAAA" >&8; sleep 1; said wallpaper '^error.*picture'
+    sh_ wm size 1600x900 -d "$VD_ID"; sleep 3; phone_picture small; echo "another size: desktop $(colour_at small 60 300)"; sh_ wm size reset -d "$VD_ID"; sleep 2
+    "$ADB" logcat -d | grep -E 'DisplayArea|FATAL|AndroidRuntime' | cut -c1-200 | tail -12
+    exec 8>&-; wait "$HELPER"; echo "the helper has ended with $?"; sleep 2
+    phone_picture after; echo "afterwards: desktop $(colour_at after 100 300)"; taskbar_there; phone_shot phone3; echo "the phone: $(colour_at phone3 360 500)"
+    echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"; stop_scrcpy
+}
+
 record() { # name: records what the computer plays for 5 s
     timeout 5 parec --device=probe.monitor --format=s16le --rate=48000 --channels=1 > "$OUT/$1.raw"
     python3 -I "$HERE/loudness.py" "$OUT/$1.raw" 2>&1; rm -f "$OUT/$1.raw"
@@ -1005,7 +1063,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|outputs|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|outputs|wallpaper|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

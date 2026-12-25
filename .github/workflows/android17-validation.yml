@@ -16,6 +16,7 @@ on:
       - tests/android/Tone.java
       - tests/android/Devices.java
       - tests/android/Call.java
+      - tests/android/PhonePicture.java
       - tests/android/loudness.py
       - tests/android/foreign/**
       - packaging/scrcpy/**

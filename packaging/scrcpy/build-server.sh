@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Builds the part of scrcpy that runs on the phone, with the patches in this folder applied. The Windows part
-# is used exactly as released. Needs a JDK and the Android SDK (ANDROID_HOME).
+# Builds the part of scrcpy that runs on the phone, with the patches in this folder applied and the
+# classes in "additions" added. The Windows part is used exactly as released. Needs a JDK and the Android SDK (ANDROID_HOME).
 #
 # Usage: packaging/scrcpy/build-server.sh OUTPUT_FILE
 set -euo pipefail
@@ -25,6 +25,7 @@ git fetch -q --depth 1 https://github.com/Genymobile/scrcpy.git "$SCRCPY_COMMIT"
 git -c advice.detachedHead=false checkout -q FETCH_HEAD
 [ "$(git rev-parse HEAD)" = "$SCRCPY_COMMIT" ]
 for patch in "$HERE"/*.patch; do echo "applying $(basename "$patch")"; git apply "$patch"; done
+cp "$HERE"/additions/*.java server/src/main/java/com/genymobile/scrcpy/
 
 BUILD_DIR="$WORK/out" bash server/build_without_gradle.sh
 mkdir -p "$(dirname "$OUTPUT")"
