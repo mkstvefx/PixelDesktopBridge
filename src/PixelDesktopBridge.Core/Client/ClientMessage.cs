@@ -76,7 +76,8 @@ internal abstract partial record ClientMessage
     [GeneratedRegex("""^New display: .*\(id=(?<id>[0-9]{1,9})\)$""", RegexOptions.CultureInvariant)]
     private static partial Regex DisplayText();
 
-    [GeneratedRegex("""^Texture: (?<w>[0-9]{1,5})x(?<h>[0-9]{1,5})$""", RegexOptions.CultureInvariant)]
+    // Texture: 1920x1080      Texture (D3D11VA): 1664x848, if the graphics card decodes the video
+    [GeneratedRegex("""^Texture(?: \([^()]{1,40}\))?: (?<w>[0-9]{1,5})x(?<h>[0-9]{1,5})$""", RegexOptions.CultureInvariant)]
     private static partial Regex SizeText();
 
     // 60 fps (+3 frames skipped)

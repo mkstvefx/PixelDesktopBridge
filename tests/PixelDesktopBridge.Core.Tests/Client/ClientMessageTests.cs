@@ -10,6 +10,7 @@ public sealed class ClientMessageTests
     {
         { "[server] INFO: New display: 1920x1080/160 (id=2)", new ClientMessage.DisplayCreated(2) },
         { "INFO: Texture: 1920x1080", new ClientMessage.PictureSize(1920, 1080) },
+        { "INFO: Texture (D3D11VA): 1664x848", new ClientMessage.PictureSize(1664, 848) },
         { "INFO: 60 fps", new ClientMessage.FrameRate(60) },
         { "INFO: 58 fps (+3 frames skipped)", new ClientMessage.FrameRate(58) },
         { "INFO: Renderer: direct3d11", new ClientMessage.Renderer("direct3d11") },

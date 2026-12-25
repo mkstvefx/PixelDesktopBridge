@@ -87,5 +87,8 @@ public sealed record SessionState
     /// <summary>How often the connection was lost and found again.</summary>
     public int Reconnections { get; init; }
 
+    /// <summary>Why the connection was lost the last time.</summary>
+    public SessionError? LastInterruption { get; init; }
+
     public bool IsActive => Phase != SessionPhase.Ended;
 }
