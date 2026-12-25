@@ -91,7 +91,9 @@ public sealed class PagesTests : AppTest
         await UntilAsync(() => !App.Desktop.IsRunning);
         App.Desktop.Scale.Selected = App.Desktop.Scale.Names.ToList().IndexOf("200 %");
 
-        await UntilAsync(() => App.Desktop.IsRunning && !App.HasSettingsToApply && Phone.Clients.Last().Arguments.Contains("--new-display=1280x720/320"));
+        // With another display, or on the one that has opened just before: the scale of an open desktop can be changed.
+        await UntilAsync(() => App.Desktop.IsRunning && !App.HasSettingsToApply
+            && (Phone.Clients.Last().Arguments.Contains("--new-display=1280x720/320") || Phone.Log.Contains("wm density 320 -d 3")));
     }
 
     [Fact]

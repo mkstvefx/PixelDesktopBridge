@@ -143,7 +143,7 @@ tests/PixelDesktopBridge.*.Tests      unit tests; a fake phone answers in Androi
 tests/android/                        guardian test, emulator, validation probe
 tests/windows/                        installer, interface and end-to-end tests
 packaging/                            scrcpy, licenses, installer
-.github/workflows/                    build.yml, android17-validation.yml
+.github/workflows/                    build.yml, android17-validation.yml, release.yml
 ```
 
 ## Building
@@ -161,6 +161,8 @@ packaging/build.ps1 -Server scrcpy-server
 ```
 
 The installer is then in `artifacts/release`. `-Architecture arm64` builds it for Windows on Arm.
+
+The workflow *Release* does the same, runs all tests and drafts a release with the installer. It is started by hand.
 
 Core, Presentation and their tests run on every system:
 

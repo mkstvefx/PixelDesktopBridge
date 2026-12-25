@@ -67,6 +67,7 @@ It needs no root, no unlocked bootloader and no app on the phone.
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | what to do if something does not work |
 | [Security](docs/SECURITY.md) | what you allow, how it is protected, what remains |
 | [Architecture](docs/ARCHITECTURE.md) | how it works, how to build it |
+| [Evidence](docs/EVIDENCE.md) | every requirement, its state and its proof, and what is unresolved |
 | [Validation](docs/VALIDATION.md) | what is proven, by which test, and what is not |
 | [Hardware tests](docs/HARDWARE_TESTS.md) | what has to be tried with a real phone |
 | [Changelog](CHANGELOG.md) | what is new, what is planned |
