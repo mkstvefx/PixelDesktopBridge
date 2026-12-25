@@ -208,6 +208,9 @@ internal sealed partial class FakePhone
     /// <summary>Runs when such a file has arrived.</summary>
     public Action? OnHelperFile { get; set; }
 
+    /// <summary>Called between the moment that a status describes and its arrival at the computer.</summary>
+    public Action? OnStatusTaken { get; set; }
+
     /// <summary>What happens when the person drags a window.</summary>
     public void Drag(string package, int x, int y)
     {
@@ -508,7 +511,9 @@ internal sealed partial class FakePhone
 
         if (command == PhoneStatus.Command)
         {
-            return new ShellReply(0, DescribeStatus());
+            string status = DescribeStatus();
+            OnStatusTaken?.Invoke();
+            return new ShellReply(0, status);
         }
 
         if (command == PhoneSecurity.Command)

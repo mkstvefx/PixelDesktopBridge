@@ -61,6 +61,34 @@ public sealed class DesktopSessionControlTests : SessionTest
     }
 
     [Fact]
+    public async Task An_answer_from_before_does_not_undo_a_switch()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        using var taken = new SemaphoreSlim(0);
+        using var arrives = new ManualResetEventSlim();
+        Phone.OnStatusTaken = () =>
+        {
+            Phone.OnStatusTaken = null;
+            taken.Release();
+            arrives.Wait(TimeSpan.FromSeconds(10), CancellationToken.None);
+        };
+        Assert.True(await taken.WaitAsync(TimeSpan.FromSeconds(10), Token));
+
+        // The phone has said that its panel is on. Before that arrives, it is switched off.
+        Assert.True(await session.SetPanelAsync(on: false, Token));
+        var states = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        session.Changed += (_, _) => states.Enqueue(session.State.IsPanelOff);
+        using var next = new SemaphoreSlim(0);
+        Phone.OnStatusTaken = () => next.Release();
+        arrives.Set();
+        Assert.True(await next.WaitAsync(TimeSpan.FromSeconds(10), Token));
+
+        Assert.True(session.State.IsPanelOff);
+        Assert.DoesNotContain(false, states);
+    }
+
+    [Fact]
     public async Task A_panel_that_stays_on_is_not_reported_as_off()
     {
         Phone.RefusesPanelOff = true;

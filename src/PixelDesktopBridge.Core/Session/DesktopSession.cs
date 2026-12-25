@@ -50,6 +50,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
     /// <summary>What the density was corrected for the last time.</summary>
     private (int Display, int Width, int Height, int Density) _corrected;
     private bool _wantsPanelOff;
+
+    /// <summary>Counts how often the panel was switched, so that an answer from before does not count any more.</summary>
+    private int _panelSwitches;
     private Guardian? _guardian;
     private ClientProcess? _client;
 
@@ -557,8 +560,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
         bool hasAsked = false;
         while (true)
         {
+            int switches = CountPanelSwitches();
             PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, stop).ConfigureAwait(false);
-            Observe(status, null);
+            Observe(status, null, switches);
             if (!status.IsLocked)
             {
                 break;
@@ -823,8 +827,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
         long since = Stopwatch.GetTimestamp();
         while (true)
         {
+            int switches = CountPanelSwitches();
             PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
-            Observe(status, display);
+            Observe(status, display, switches);
             DisplayWindows? windows = status.FindWindows(display);
             if (windows is { IsDesktop: true, DeskId: { } desk })
             {
@@ -972,8 +977,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
             ObserveWindow(); // Once somebody has closed it there is nothing left to look at.
             try
             {
+                int switches = CountPanelSwitches();
                 PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
-                Observe(status, display);
+                Observe(status, display, switches);
                 DisplayWindows? windows = status.FindWindows(display);
                 _windowsToBringBack = windows?.Windows ?? [];
                 bool isMoving = await FindLostWindowsAsync(windows, lost, alive).ConfigureAwait(false);
@@ -1077,12 +1083,24 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
     }
 
+    private int CountPanelSwitches()
+    {
+        lock (_lock)
+        {
+            return _panelSwitches;
+        }
+    }
+
     private async Task<bool> SwitchPanelAsync(Guardian guardian, bool on, CancellationToken cancellationToken)
     {
         bool isDone = await guardian.SetPanelAsync(on, cancellationToken).ConfigureAwait(false);
         if (isDone)
         {
-            Update(s => s with { IsPanelOff = !on });
+            Update(s =>
+            {
+                _panelSwitches++;
+                return s with { IsPanelOff = !on };
+            });
         }
         else
         {
@@ -1159,7 +1177,11 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 _wantsPanelOff = false;
             }
 
-            Update(s => s with { IsPanelOff = false });
+            Update(s =>
+            {
+                _panelSwitches++;
+                return s with { IsPanelOff = false };
+            });
         }
         else if (report == GuardianEvent.PowerButton)
         {
@@ -1207,11 +1229,17 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
     }
 
-    private void Observe(PhoneStatus status, int? display) => Update(s => s with
+    /// <param name="status">What the phone has answered.</param>
+    /// <param name="display">The desktop's display.</param>
+    /// <param name="switches">
+    /// How often the panel had been switched when the phone was asked. If that has changed, the answer may be from before, and the next press of a
+    /// button would do the same thing once more instead of the opposite.
+    /// </param>
+    private void Observe(PhoneStatus status, int? display, int switches) => Update(s => s with
     {
         IsPhoneLocked = status.IsLocked,
         IsPhoneAsleep = status.IsAsleep,
-        IsPanelOff = status.Panel?.CommittedState == DisplayPower.Off,
+        IsPanelOff = switches == _panelSwitches ? status.Panel?.CommittedState == DisplayPower.Off : s.IsPanelOff,
         Desktop = display is { } id ? status.FindDisplay(id) : null,
         Windows = display is { } number ? status.FindWindows(number)?.Windows ?? [] : [],
     });

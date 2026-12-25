@@ -13,6 +13,8 @@ settings are kept.
 - **The desktop froze or lost its taskbar when the phone was switched off with its power button.** Now the button switches only
   the phone's screen off while a desktop is open, and the desktop stays as it is. **It then does not lock the phone** until the desktop
   is closed. If you want that, switch *The phone's power button turns only its screen off* off in the settings.
+- **Switching the phone's screen on or off sometimes did nothing**, if PixelDesktopBridge was just asking the phone about its state. An
+  answer from before the switch no longer counts.
 - **An empty desktop without a taskbar** is opened once more. Before, Android's launcher was started again, which seldom helps on
   Android 17.2 when no app is open.
 - **"Restart the phone once" right after that restart.** A phone that is still busy with starting is now asked again.

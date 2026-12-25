@@ -92,6 +92,7 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
     $begin = Get-Date
     do { $result = & $Condition; if ($result) { break }; Start-Sleep -Milliseconds 400 } while (((Get-Date) - $begin).TotalSeconds -lt $Seconds)
     Assert-That "$What ($([int]((Get-Date) - $begin).TotalSeconds) s)" $result
+    if (-not $result) { Show-AppLog 60 | Out-Host } # By the end of the test, this moment is no longer among the last lines.
 }
 
 # What a session may change on the phone.
