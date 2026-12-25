@@ -923,6 +923,16 @@ public sealed partial class DesktopSession : IAsyncDisposable
                     }
 
                     bool isMissing = Stopwatch.GetElapsedTime(taskbarSeen) > patience;
+                    bool isEmpty = windows is { Windows.Count: 0 };
+                    if (isMissing && !_hasReplacedForTaskbar && (isEmpty || (hasRestartedLauncher && !hasHadTaskbar)))
+                    {
+                        // A new display gets a taskbar. If no app is open there is nothing to lose, and the launcher would be no help:
+                        // since the second quarterly release of Android 17 it seldom gives an empty desktop another one.
+                        _hasReplacedForTaskbar = true;
+                        LogNoTaskbar();
+                        return;
+                    }
+
                     if (isMissing && !hasRestartedLauncher)
                     {
                         // Android's launcher sometimes removes the taskbar and does not bring it back. It does when it starts anew,
@@ -933,13 +943,6 @@ public sealed partial class DesktopSession : IAsyncDisposable
                         taskbarSeen = Stopwatch.GetTimestamp();
                         patience = _timings.Taskbar * 2; // A busy phone needs a while to start the launcher.
                         isMissing = false;
-                    }
-                    else if (isMissing && !hasHadTaskbar && !_hasReplacedForTaskbar)
-                    {
-                        // Another display is the second attempt. Nobody has worked on this one yet.
-                        _hasReplacedForTaskbar = true;
-                        LogNoTaskbar();
-                        return;
                     }
 
                     // Somebody may be at work on a desktop that has had one, so that is for them to decide.
@@ -1251,7 +1254,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
     [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. It had one before: {HasHadOne}. Starting Android's launcher again.")]
     private partial void LogRestartingLauncher(bool hasHadOne);
 
-    [LoggerMessage(LogLevel.Warning, "Android's launcher has not drawn its taskbar. Trying once more with a new display.")]
+    [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. Opening it once more.")]
     private partial void LogNoTaskbar();
 
     [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. It had one before: {HasHadOne}.")]

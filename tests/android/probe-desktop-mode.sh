@@ -458,8 +458,8 @@ remedy() { # name, what helps?
         launcher) sh_ am force-stop com.google.android.apps.nexuslauncher; echo "    $1: $(wait_seen 20)" ;;
     esac
 }
-seen() { # crash, or nothing
-    title "seen: whether the taskbar of one desktop after the other can be seen${1:+, after a $1}"
+seen() {
+    title "seen: whether the taskbar of one desktop after the other can be seen"
     local number begin=$SECONDS bad=0 worse=0 first look since
     sh_ locksettings set-pin 1234; sh_ input keyevent 223; sleep 2; sh_ input keyevent 224; sleep 1; sh_ locksettings clear --old 1234; sh_ wm dismiss-keyguard; sleep 2
     for number in $(seq 1 60); do
@@ -477,18 +477,48 @@ seen() { # crash, or nothing
         look=$(wait_seen 15); echo "  the launcher started again, seen: $look"
         if [ "$look" = no ]; then
             worse=$((worse + 1)); [ $worse -gt 3 ] || taskbar_facts; [ $worse != 1 ] || shot "seen-$number-launcher"
-            case $((number % 3)) in 0) set -- "${1:-}" home pointer app ;; 1) set -- "${1:-}" pointer home app ;; *) set -- "${1:-}" app home pointer ;; esac
-            remedy "$2"; remedy "$3"; remedy "$4"; [ $worse -gt 2 ] || taskbar_facts
+            case $((number % 3)) in 0) set -- home pointer app ;; 1) set -- pointer home app ;; *) set -- app home pointer ;; esac
+            remedy "$1"; remedy "$2"; remedy "$3"; [ $worse -gt 2 ] || taskbar_facts
         else [ $worse -gt 0 ] || taskbar_facts; fi
         sh_ am force-stop com.android.settings
-        if [ "${1:-}" = crash ]; then
-            sh_ cmd display power-off 0 > /dev/null; sleep 1; kill -KILL "$SCRCPY_PID"; wait "$SCRCPY_PID" 2>/dev/null; SCRCPY_PID=
-            sleep 1; sh_ cmd display power-reset 0 > /dev/null; sleep 2
-        else stop_scrcpy > /dev/null; fi
+        stop_scrcpy > /dev/null
     done
     echo "invisible: $bad of $((number - 1)), after another start of the launcher $worse"
 }
-seen_crash() { seen crash; }
+# The same with everything the application does: its arguments, the guardian with its settings, the phone's screen off, and then the
+# end of all processes on the computer at once. The picture has got stuck that way, with the taskbar missing from it.
+video() { grep -o '[0-9]* fps' "$LOG" | tail -5 | paste -sd' '; }
+phone_picture() { # name: the desktop as the phone sees it, without any video
+    local id; id=$(sh_ dumpsys SurfaceFlinger --displays | grep -iE '^ *(Virtual )?Display [0-9]+' | grep -i virtual | grep -oE '[0-9]{4,}' | head -1)
+    echo "    displays: $(sh_ dumpsys SurfaceFlinger --displays | grep -iE '^ *(Virtual )?Display [0-9]+' | cut -c1-90 | paste -sd';')"
+    timeout 20 "$ADB" exec-out screencap -p ${id:+-d "$id"} > "$OUT/$1.png"; print_image "$1" "$OUT/$1.png" 900
+}
+seen_app() {
+    title "seen_app: whether the taskbar can be seen after the application has crashed"
+    local number begin=$SECONDS bad=0 look
+    sh_ locksettings set-pin 1234; sh_ input keyevent 223; sleep 2; sh_ input keyevent 224; sleep 1; sh_ locksettings clear --old 1234; sh_ wm dismiss-keyguard; sleep 2
+    for number in $(seq 1 60); do
+        [ $((SECONDS - begin)) -lt 780 ] || break
+        HEARD=0; guardian > /dev/null
+        for s in "global stay_on_while_plugged_in 7" "secure mirror_built_in_display 0" "secure show_ime_with_hard_keyboard 0" "system peak_refresh_rate 60" "system min_refresh_rate 60"; do echo "set $s" >&9; done; sleep 1
+        set -- --new-display=1650x928/160 --vd-desktop-mode --vd-name=PixelDesktopBridge --no-vd-destroy-content --display-ime-policy=local --keep-active --no-power-on --max-fps=60 --video-bit-rate=14M --keyboard=uhid --mouse=sdk --mouse-bind=++++ --flex-display --no-window-aspect-ratio-lock
+        "$SCRCPY" --render-driver=software --no-audio "$@" > /dev/null 2>&1 & local first=$!; sleep 4; kill -TERM $first; wait $first 2>/dev/null
+        start_scrcpy "seen" "$@" > /dev/null
+        look=$(wait_seen 20); echo "desktop $number, $((SECONDS - begin)) s: $(taskbar_there), seen: $look, video: $(video)"
+        if [ "$look" = no ]; then
+            bad=$((bad + 1)); [ $bad -gt 4 ] || { taskbar_facts; shot "seen-$number"; phone_picture "phone-$number"; date +%T; sh_ date +%T; shot "seen-$number-then"; }
+            sleep 20; echo "    20 s later: $(wait_seen 1), video: $(video)"
+            at 700 400; at 720 410; echo "    the pointer moves: $(wait_seen 4), video: $(video)"
+            launch "$VD_ID" -a android.settings.SETTINGS; echo "    an app opens: $(wait_seen 8), video: $(video)"; [ $bad -gt 4 ] || shot "seen-$number-app"
+            sh_ cmd display power-off 0 > /dev/null; sleep 1; sh_ cmd display power-reset 0 > /dev/null; echo "    the phone's screen off and on: $(wait_seen 5)"
+        fi
+        [ $((number % 2)) != 0 ] || { launch "$VD_ID" -a android.settings.SETTINGS > /dev/null; sleep 2; }
+        echo "panel off" >&9; sleep 4
+        kill -KILL "$SCRCPY_PID" "$GUARDIAN_PID" "$PINGER"; wait "$SCRCPY_PID" "$GUARDIAN_PID" "$PINGER" 2>/dev/null; SCRCPY_PID=; exec 9>&-; rm -f "$OUT/guardian.in"
+        sleep $((3 + number % 4)); sh_ am force-stop com.android.settings
+    done
+    echo "invisible: $bad of $((number - 1))"
+}
 
 flex() {
     title "flex: the desktop follows the size of the client window"
@@ -868,7 +898,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|keep|panel|killed|lock|overlay|foreign|button|pace|seen|seen_crash) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|keep|panel|killed|lock|overlay|foreign|button|pace|seen|seen_app) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
