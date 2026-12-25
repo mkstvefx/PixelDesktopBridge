@@ -9,6 +9,9 @@ on:
       scenarios:
         description: Which ones, as a JSON list
         default: ''
+      apis:
+        description: Which versions of Android, as a JSON list
+        default: ''
   push:
     paths:
       - tests/android/boot-emulator.sh
@@ -27,7 +30,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android17-validation-${{ github.ref }}-${{ inputs.scenarios }}
+  group: android17-validation-${{ github.ref }}-${{ inputs.scenarios }}-${{ inputs.apis }}
   cancel-in-progress: true
 
 jobs:
@@ -52,7 +55,7 @@ jobs:
       fail-fast: false
       matrix:
         # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
-        api: ["37.0", "37.2"]
+        api: ${{ fromJSON(inputs.apis || '["37.0", "37.2"]') }}
         scenario: ${{ fromJSON(inputs.scenarios || '["device", "flags", "desktop", "input", "edit", "pair", "taskbar", "relaunch", "churn", "flex", "small", "aligned", "sizes", "sound", "keep", "panel", "power", "killed", "lock", "overlay", "foreign", "button", "dark", "pace", "seen", "seen_app", "skipped"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

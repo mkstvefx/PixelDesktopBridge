@@ -632,6 +632,41 @@ sizes() {
     done
 }
 
+restart_phone() {
+    "$ADB" reboot; sleep 5; timeout 240 "$ADB" wait-for-device
+    for _ in $(seq 1 120); do [ "$(sh_ getprop sys.boot_completed)" = 1 ] && break; sleep 2; done; sleep 20
+    sh_ input keyevent 82; sh_ wm dismiss-keyguard; sleep 3
+}
+# What a version of Android before 17 can do with a virtual display.
+older() {
+    title "older: is there a native desktop on a virtual display?"
+    device; local way
+    sh_ cmd window help | grep -iE 'windowing|freeform|desktop|display' | head -30
+    sh_ dumpsys activity service SystemUIService WMShell help | grep -iE 'desktop|freeform' | head -20
+    sh_ settings list global | grep -iE 'desktop|freeform|force_'; sh_ getprop | grep -iE 'desktop|freeform' | head -20
+    sh_ "pm list features; cmd device_config list 2> /dev/null; cmd aconfig_flags list 2> /dev/null" | grep -iE 'desktop|connected_display|freeform' | cut -c1-140 | head -90
+    try_ways() {
+        for way in "--vd-desktop-mode" "" "--vd-no-content --vd-desktop-mode"; do
+            title "$1, scrcpy ${way:-with an ordinary display}"; clear_log
+            # shellcheck disable=SC2086
+            start_scrcpy "older-$2" --new-display=$SIZE/$DPI $way --stay-awake
+            [ -n "$VD_ID" ] || { tail -5 "$LOG"; stop_scrcpy; continue; }
+            apps "$VD_ID" | tail -3; windows; taskbar_there; sh_ dumpsys display | grep -oE 'FLAG_[A-Z_]+' | sort | uniq -c | sort -rn | head -40 | paste -sd' '
+            sh_ wm get-display-windowing-mode -d "$VD_ID" 2>&1 | head -2; desk_log 12; shot "older-$2"
+            if [ -z "$way" ]; then
+                title "$1, the ordinary display told to have floating windows"
+                sh_ wm set-display-windowing-mode freeform -d "$VD_ID" 2>&1 | head -2; sh_ cmd window set-display-windowing-mode freeform -d "$VD_ID" 2>&1 | head -2; sleep 3
+                apps "$VD_ID" | tail -3; windows; taskbar_there; shot "older-$2-freeform"
+            fi
+            stop_scrcpy
+        done
+    }
+    try_ways "as it comes" plain
+    for way in enable_freeform_support force_resizable_activities force_desktop_mode_on_external_displays override_desktop_mode_features override_desktop_experience_features; do sh_ settings put global $way 1; done
+    sh_ setprop persist.wm.debug.desktop_experience_devopts 1; sh_ setprop persist.wm.debug.desktop_mode 1
+    restart_phone; sh_ getprop | grep -iE 'desktop|freeform' | head
+    try_ways "with every developer option for a desktop" options
+}
 # Which headphones and speakers an emulator can pretend to have.
 outputs() {
     title "outputs"
@@ -1063,7 +1098,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|outputs|wallpaper|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|outputs|wallpaper|older|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
