@@ -40,7 +40,8 @@ flowchart LR
 | App | The WinUI 3 shell: pages, dialogs, hotkeys, monitors. Contains no logic worth testing apart from Windows itself. | `src/PixelDesktopBridge.App` |
 | Guardian | A shell script that Core starts on the phone. The only part that changes the phone, and the one that restores it. | `src/PixelDesktopBridge.Core/Session/guardian.sh` |
 | scrcpy 5.2 | Open source, by Genymobile. The Windows program is the official release, checked against its published SHA-256. | downloaded by `packaging/get-programs.ps1` |
-| scrcpy server | The part of scrcpy that runs on the phone, built from the source of the same release with five small patches. | `packaging/scrcpy` |
+| scrcpy server | The part of scrcpy that runs on the phone, built from the source of the same release with six small patches. | `packaging/scrcpy` |
+| Wallpaper and gallery | Two small programs for the phone: one shows the desktop's own wallpaper, the other reads pictures. | `packaging/scrcpy/additions` |
 | adb 37.0.4 | Google's, as contained in the release of scrcpy. | |
 
 Nothing is installed on the phone. The scrcpy server and the guardian are gone when the session ends.
@@ -115,13 +116,22 @@ reads them from the button's own input device, which the shell user may do, and 
 and passing on input is what scrcpy has done reliably for years. What it does not do is look after a phone: recognise and
 prepare it, start and restart sessions, switch the panel off against Android's will, restore everything. That is this project.
 
-**Five patches for the part on the phone.** scrcpy passes the left mouse button on as a finger, which suits phone apps. On a
+**Six patches for the part on the phone.** scrcpy passes the left mouse button on as a finger, which suits phone apps. On a
 desktop a finger cannot take hold of the edge of a window or select text, and Ctrl+click arrives without the Ctrl. The patches
 make the mouse a mouse. The third keeps a small window a desktop: below a height of 600 units Android's windows no longer fit, so the
 patch lowers the density together with the size, in one step. The fourth asks Android for a display with more than 60 pictures per
 second, but only once the phone's own screen shows as many: Android skips a display that asks for fewer than that screen shows, and its
 source suggests that changes could get lost on the way. No test has shown that, so this is a precaution. The fifth pauses the recording of the sound while headphones or a speaker are connected to the phone, because
-Android plays the sound nowhere else while it is recorded. If a call uses them, the recording goes on: Android keeps calls out of it. The Windows part needs no change and stays the official one.
+Android plays the sound nowhere else while it is recorded. If a call uses them, the recording goes on: Android keeps calls out of it. The sixth asks Android itself whether
+it has displays for a desktop, instead of going by its version. The Windows part needs no change and stays the official one.
+
+**The desktop's wallpaper is a layer, not a wallpaper of Android.** Android has one wallpaper for the home screen, which it also shows on
+the desktop, and one for the lock screen. Setting another one through Android would change the phone. So nothing here uses Android's
+interface for wallpapers, and a test makes sure of that. Instead, `DesktopWallpaper` runs on the phone during a session and puts a layer with
+the picture between Android's wallpaper and the windows of the desktop, on that display only. It gets the place for it from Android's
+window manager, which offers it to the shell user (`DisplayAreaOrganizer`). When the program ends, for whatever reason, Android takes the
+layer away. The picture is kept on the computer (`WallpaperStore`) and sent each time; it is never stored on the phone. `Gallery` reads the phone's pictures through Android's
+media library and changes nothing. Both classes are part of the file with scrcpy's server, see `packaging/scrcpy/additions`.
 
 **Updates come from GitHub's releases.** `UpdateSource` reads `SHA256SUMS.txt` of the newest release, a file that every release has
 anyway. That takes no key, no server and no limit on requests. When the person agrees, the installer is downloaded and compared with

@@ -6,6 +6,7 @@
 - [Start and stop the desktop](#start-and-stop-the-desktop)
 - [Switch the phone's screen off](#switch-the-phones-screen-off)
 - [Keyboard, trackpad and shortcuts](#keyboard-trackpad-and-shortcuts)
+- [Wallpaper](#wallpaper)
 - [Clipboard, sound and files](#clipboard-sound-and-files)
 - [Settings](#settings)
 - [Update and uninstall](#update-and-uninstall)
@@ -119,6 +120,21 @@ settings. Click into the desktop to use it. It stays there until you press the r
 
 The right `Ctrl` key belongs to the window and never reaches the phone. You can choose another key, and other shortcuts, in the
 settings. The Windows key and `Alt+Tab` stay with Windows.
+
+## Wallpaper
+
+The desktop has a wallpaper of its own. It has nothing to do with the wallpaper of your phone: you can change either one, and the other
+stays as it is.
+
+1. Open the page *Wallpaper* and click *Show pictures*. You see the pictures on your phone, the newest first.
+2. Click one. An open desktop shows it at once.
+
+PixelDesktopBridge keeps a copy of the picture on your computer. So it is still there after you have pulled the cable or restarted
+anything, and even if you delete the picture on the phone. *Back to the original one* returns to the picture that comes with the application.
+
+The wallpaper fills the desktop; what does not fit is cut off at the edges. Android takes the colours of its menus and buttons from the
+wallpaper of the *phone*, on the desktop as well. If the phone does not accept the wallpaper, the desktop shows the one of the phone, and the
+page says so.
 
 ## Clipboard, sound and files
 

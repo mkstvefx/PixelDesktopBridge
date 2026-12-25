@@ -19,6 +19,9 @@ settings are kept.
 
 **New**
 
+- **A wallpaper of its own for the desktop.** The new page *Wallpaper* shows the pictures on your phone. The one you click becomes the
+  wallpaper of the desktop, and only of the desktop: the phone keeps its own for home screen and lock screen, and changing either one never
+  changes the other. The choice is kept on the computer, and can be reset there.
 - **Smart sound.** Headphones or a speaker connected to the phone come first, and the computer plays the sound only when nothing is
   connected. During a call, the call stays where the phone has it, and videos and music play on the computer, or on the phone's
   headphones if the call does not use them. The desktop stays open when this changes. *Smart sound* in the settings switches it off.
