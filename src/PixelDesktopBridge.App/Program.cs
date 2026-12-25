@@ -36,10 +36,10 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// Starts the installer of a newer version. To be called when everything is stopped, right before the window closes. It can take
-    /// 20 seconds, because Windows examines the file first. Setup shows its progress, asks nothing, and opens the new version at the
-    /// end. It replaces this copy, so it has to install for the same people: for everybody means that Windows asks for an
-    /// administrator.
+    /// Starts the installer of a newer version. To be called when everything is stopped, right before the window closes: Windows can
+    /// examine the file first, and until then there is something to see. Setup shows its progress, asks nothing, and opens the new
+    /// version at the end. It replaces this copy, so it has to install for the same people: for everybody means that Windows asks for
+    /// an administrator.
     /// </summary>
     internal static void StartInstaller(string installer)
     {
