@@ -86,6 +86,13 @@ internal sealed class FakePlatform(UiThread thread) : IPlatform
 
     public void Open(string target) => Opened.Add(target);
 
+    public bool CanInstallUpdates { get; set; } = true;
+
+    /// <summary>The installer that was started.</summary>
+    public string? Installer { get; private set; }
+
+    public void InstallUpdate(string installer) => Installer = installer;
+
     public void ShowWindow() => WindowShown++;
 
     public bool SeesPhoneOnUsb() => HasUnknownPhone;

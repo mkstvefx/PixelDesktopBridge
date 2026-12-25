@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "PixelDesktopBridge.ico"));
         SetSize();
         AppWindow.Closing += OnClosing;
+        _platform.UpdateReady += OnUpdateReady;
         Activated += OnActivated;
         Navigation.SelectedItem = DashboardItem;
         App.Start();
@@ -102,6 +103,21 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        await RestoreAndCloseAsync();
+    }
+
+    private async void OnUpdateReady(string installer)
+    {
+        if (!_isClosing)
+        {
+            _isClosing = true;
+            Program.Installer = installer;
+            await RestoreAndCloseAsync();
+        }
+    }
+
+    private async Task RestoreAndCloseAsync()
+    {
         ClosingCover.Visibility = Visibility.Visible;
         await App.DisposeAsync();
         _platform.Dispose();

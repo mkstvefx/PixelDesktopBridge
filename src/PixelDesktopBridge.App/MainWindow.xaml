@@ -57,6 +57,7 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <InfoBar
@@ -79,7 +80,31 @@
             <Button AutomationProperties.AutomationId="ApplySettings" Command="{x:Bind App.ApplySettingsCommand}" Content="Apply now" />
           </InfoBar.ActionButton>
         </InfoBar>
-        <ContentPresenter x:Name="PageHost" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        <InfoBar
+            Grid.Row="2"
+            Margin="40,16,40,0"
+            AutomationProperties.AutomationId="Update"
+            IsClosable="False"
+            IsOpen="{x:Bind App.Updates.IsOffered, Mode=OneWay}"
+            Message="{x:Bind App.Updates.Offer, Mode=OneWay}"
+            Severity="Informational">
+          <StackPanel Margin="0,0,0,12" Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button
+                  AutomationProperties.AutomationId="UpdateNow"
+                  Command="{x:Bind App.Updates.InstallCommand}"
+                  Content="Update now"
+                  Style="{StaticResource AccentButtonStyle}" />
+              <Button AutomationProperties.AutomationId="UpdateLater" Command="{x:Bind App.Updates.PostponeCommand}" Content="Later" />
+              <HyperlinkButton Command="{x:Bind App.Updates.ShowNewsCommand}" Content="What is new" />
+            </StackPanel>
+            <ProgressBar
+                AutomationProperties.Name="Download"
+                Visibility="{x:Bind App.Updates.IsInstalling, Mode=OneWay}"
+                Value="{x:Bind App.Updates.Progress, Mode=OneWay}" />
+          </StackPanel>
+        </InfoBar>
+        <ContentPresenter x:Name="PageHost" Grid.Row="3" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
       </Grid>
     </NavigationView>
 

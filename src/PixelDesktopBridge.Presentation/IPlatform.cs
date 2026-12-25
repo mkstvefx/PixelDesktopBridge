@@ -22,6 +22,12 @@ public interface IPlatform
     /// <summary>Opens a web page or a folder.</summary>
     void Open(string target);
 
+    /// <summary>Whether this copy was installed by the installer, which can then replace it.</summary>
+    bool CanInstallUpdates { get; }
+
+    /// <summary>Closes the application like the person would, runs the installer, and opens the application again.</summary>
+    void InstallUpdate(string installer);
+
     /// <summary>Brings the application's own window to the front.</summary>
     void ShowWindow();
 

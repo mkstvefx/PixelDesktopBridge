@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -7,6 +9,9 @@ namespace PixelDesktopBridge.App;
 
 internal static partial class Program
 {
+    /// <summary>The installer of a newer version, to be started when this one has closed.</summary>
+    internal static string? Installer { get; set; }
+
     /// <summary>Two instances would compete for the phone, so a second one only brings the first to the front.</summary>
     [STAThread]
     private static void Main()
@@ -22,12 +27,38 @@ internal static partial class Program
         }
 
         // Setup and uninstaller look for it, see packaging/installer.
-        using var running = new Mutex(initiallyOwned: false, "PixelDesktopBridge");
-        Application.Start(arguments =>
+        using (new Mutex(initiallyOwned: false, "PixelDesktopBridge"))
         {
-            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-            _ = new App();
-        });
+            Application.Start(arguments =>
+            {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+                _ = new App();
+            });
+        }
+
+        if (Installer is { } installer)
+        {
+            StartInstaller(installer);
+        }
+    }
+
+    /// <summary>
+    /// Setup shows its progress, asks nothing, and opens the new version at the end. It replaces this copy, so it has to install
+    /// for the same people: for everybody means that Windows asks for an administrator.
+    /// </summary>
+    private static void StartInstaller(string installer)
+    {
+        bool isForEverybody = AppContext.BaseDirectory.StartsWith(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            using Process? setup = Process.Start(installer, ["/SILENT", "/NORESTART", isForEverybody ? "/ALLUSERS" : "/CURRENTUSER", "/update=1"]);
+        }
+        catch (Win32Exception)
+        {
+            // Windows or a virus scanner does not allow it. This version stays, and offers the update again.
+            using Process? again = Process.Start(Environment.ProcessPath!);
+        }
     }
 
     [LibraryImport("user32.dll")]

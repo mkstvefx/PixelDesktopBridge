@@ -28,11 +28,13 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         _engine = engine;
         _platform = platform;
+        Closing = _closing.Token;
         Situation = Situation.Describe(State);
         Settings = new SettingsViewModel(this, engine, platform, version);
         Dashboard = new DashboardViewModel();
         Desktop = new DesktopViewModel(this, Settings);
         Diagnostics = new DiagnosticsViewModel(this, engine, platform, version);
+        Updates = new UpdateViewModel(this, engine, platform, version);
         engine.Bridge.Changed += OnEngineChanged;
         engine.Settings.Changed += OnEngineChanged;
         platform.HotkeyPressed += OnHotkeyPressed;
@@ -47,6 +49,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public SettingsViewModel Settings { get; }
 
     public DiagnosticsViewModel Diagnostics { get; }
+
+    public UpdateViewModel Updates { get; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(DoMainActionCommand))]
@@ -87,6 +91,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
 
     internal BridgeState State => _engine.Bridge.State;
 
+    /// <summary>Ends together with the application.</summary>
+    internal CancellationToken Closing { get; }
+
     internal DesktopSession? Session => _engine.Bridge.Session;
 
     private bool HasMainAction => Situation.Action != MainAction.None;
@@ -96,6 +103,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         _engine.Bridge.Start();
         _ = WatchUsbAsync();
+        _ = Updates.WatchAsync(Closing);
     }
 
     /// <summary>The person has come back to the application and may have changed something on the phone.</summary>
@@ -217,6 +225,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Dashboard.Update(state, _engine.Settings.Current);
         Desktop.Update(state);
         Settings.Update(state);
+        Updates.LooksForUpdates.Update();
         Diagnostics.Update(state);
         UseHotkeys(state);
     }

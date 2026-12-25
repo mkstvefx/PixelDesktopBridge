@@ -27,6 +27,12 @@ internal sealed partial class WindowsPlatform : IPlatform, IDisposable
 
     public event Action<HotkeyAction>? HotkeyPressed;
 
+    /// <summary>An installer is ready and waits for the application to close.</summary>
+    public event Action<string>? UpdateReady;
+
+    /// <summary>The installer leaves its uninstaller next to the application.</summary>
+    public bool CanInstallUpdates => File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
+
     public nint Handle { get; }
 
     public void Post(Action action) => _queue.TryEnqueue(() => action());
@@ -70,6 +76,8 @@ internal sealed partial class WindowsPlatform : IPlatform, IDisposable
 
     /// <summary>Opens a web page or a folder with the program Windows has for it.</summary>
     public void Open(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+
+    public void InstallUpdate(string installer) => UpdateReady?.Invoke(installer);
 
     public void ShowWindow()
     {
