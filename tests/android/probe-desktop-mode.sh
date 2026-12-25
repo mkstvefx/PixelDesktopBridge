@@ -646,22 +646,30 @@ older() {
     sh_ settings list global | grep -iE 'desktop|freeform|force_'; sh_ getprop | grep -iE 'desktop|freeform' | head -20
     sh_ "pm list features; cmd device_config list 2> /dev/null; cmd aconfig_flags list 2> /dev/null" | grep -iE 'desktop|connected_display|freeform' | cut -c1-140 | head -90
     try_ways() {
-        for way in "--vd-desktop-mode" "" "--vd-no-content --vd-desktop-mode"; do
+        local way
+        for way in "--vd-desktop-mode" ""; do
             title "$1, scrcpy ${way:-with an ordinary display}"; clear_log
             # shellcheck disable=SC2086
             start_scrcpy "older-$2" --new-display=$SIZE/$DPI $way --stay-awake
             [ -n "$VD_ID" ] || { tail -5 "$LOG"; stop_scrcpy; continue; }
-            apps "$VD_ID" | tail -3; windows; taskbar_there; sh_ dumpsys display | grep -oE 'FLAG_[A-Z_]+' | sort | uniq -c | sort -rn | head -40 | paste -sd' '
+            apps "$VD_ID" | tail -3; sleep 2; windows; taskbar_there; sh_ dumpsys display | grep -oE 'FLAG_[A-Z_]+' | sort | uniq -c | sort -rn | head -40 | paste -sd' '
             sh_ wm get-display-windowing-mode -d "$VD_ID" 2>&1 | head -2; desk_log 12; shot "older-$2"
             if [ -z "$way" ]; then
                 title "$1, the ordinary display told to have floating windows"
-                sh_ wm set-display-windowing-mode freeform -d "$VD_ID" 2>&1 | head -2; sh_ cmd window set-display-windowing-mode freeform -d "$VD_ID" 2>&1 | head -2; sleep 3
-                apps "$VD_ID" | tail -3; windows; taskbar_there; shot "older-$2-freeform"
+                sh_ cmd window set-display-windowing-mode -d "$VD_ID" 5 2>&1 | head -4; sh_ cmd window get-display-windowing-mode -d "$VD_ID"; sleep 3
+                apps "$VD_ID" | tail -3; sleep 2; windows; taskbar_there; shot "older-$2-freeform"
             fi
             stop_scrcpy
         done
     }
-    try_ways "as it comes" plain
+    # Which single switch is needed? Google's own developer options set the same ones.
+    sh_ settings put global enable_freeform_support 0; try_ways "as it comes" plain
+    if [ "$(sh_ cmd overlay lookup android android:bool/config_isDesktopModeSupported)" = true ]; then
+        for way in "settings put global override_desktop_experience_features 1" "setprop persist.wm.debug.desktop_experience_devopts 1" "settings put global enable_freeform_support 1"; do
+            title "and now: $way"; sh_ "$way"; echo "exit: $?"; restart_phone; try_ways "with $way" "with-$(echo "$way" | cksum | cut -c1-4)"
+        done
+        return
+    fi
     for way in enable_freeform_support force_resizable_activities force_desktop_mode_on_external_displays override_desktop_mode_features override_desktop_experience_features; do sh_ settings put global $way 1; done
     sh_ setprop persist.wm.debug.desktop_experience_devopts 1; sh_ setprop persist.wm.debug.desktop_mode 1
     restart_phone; sh_ getprop | grep -iE 'desktop|freeform' | head

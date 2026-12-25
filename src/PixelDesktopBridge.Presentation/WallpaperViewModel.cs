@@ -18,6 +18,9 @@ public sealed partial class PictureViewModel(PhonePicture picture) : ObservableO
     public partial byte[]? Preview { get; internal set; }
 
     internal long Id => picture.Id;
+
+    /// <summary>Windows takes the name of an entry in a list from here.</summary>
+    public override string ToString() => Name;
 }
 
 /// <summary>

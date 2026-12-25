@@ -48,6 +48,15 @@ function Wait-Element([string]$Id, [switch]$Name, [int]$Seconds = 15) {
     throw "'$Id' did not appear within $Seconds s"
 }
 
+function Show-App {
+    $window = (Get-AppWindow).Current.NativeWindowHandle
+    foreach ($i in 1..5) {
+        if ([Input32]::GetForegroundWindow() -eq $window) { return }
+        Send-Keys Alt; [void][Input32]::SetForegroundWindow($window); Start-Sleep -Milliseconds 400
+    }
+    throw 'the application does not come to the front'
+}
+
 function Set-AppSize([int]$Width, [int]$Height) {
     (Get-AppWindow).GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize($Width, $Height)
     $size = (Get-AppWindow).Current.BoundingRectangle; "window: $($size.Width)x$($size.Height)"
@@ -55,7 +64,7 @@ function Set-AppSize([int]$Width, [int]$Height) {
 
 # Opens one page after the other and takes a picture of each.
 function Save-Pages([string]$Name) {
-    foreach ($page in 'Dashboard', 'Desktop', 'Settings', 'Diagnostics') {
+    foreach ($page in 'Dashboard', 'Desktop', 'Wallpaper', 'Settings', 'Diagnostics') {
         Invoke-Element $page
         Start-Sleep 2
         Save-Screen "$Name-$($page.ToLowerInvariant())"

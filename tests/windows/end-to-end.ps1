@@ -165,47 +165,6 @@ try {
     Save-Screen ready
     Wait-Settled
 
-    if ($env:TRIAL) {
-        # Trial: what Android's compositor knows when the taskbar is missing from the picture, and what makes it look again.
-        function Write-Compositor([string]$Name) {
-            "DUMP-BEGIN $Name"; Invoke-Phone 'dumpsys SurfaceFlinger | gzip | base64'; "DUMP-END $Name"
-        }
-        $nudges = @(
-            @{ Name = 'repaint'; Do = { Invoke-Phone 'service call SurfaceFlinger 1004' } }
-            @{ Name = 'density'; Do = { $d = Get-Desktop; Invoke-Phone "wm density $($d.Density) -d $($d.Id)" } }
-            @{ Name = 'panel off and on'; Do = { Invoke-Phone 'cmd display power-off 0; sleep 1; cmd display power-reset 0' } }
-            @{ Name = 'refresh rate'; Do = { Invoke-Phone 'settings put system peak_refresh_rate 61; sleep 1; settings put system peak_refresh_rate 60' } }
-        )
-        $begin = Get-Date; $round = 0; $bad = 0
-        while (((Get-Date) - $begin).TotalMinutes -lt 24) {
-            $round++
-            Open-Desktop
-            if ($round % 3 -eq 0) { [void](Show-Desktop); Send-Keys Ctrl+Shift+F9 }
-            $opened = Get-Date; $seen = $false
-            while (-not $seen -and ((Get-Date) - $opened).TotalSeconds -lt 25) { $seen = Test-Picture; Start-Sleep -Milliseconds 500 }
-            "round ${round}: seen $seen after $([int]((Get-Date) - $opened).TotalSeconds) s, window $(Test-Taskbar), display $((Get-Desktop).Id)" | Out-Host
-            if ($round -eq 1) { Write-Compositor good | Out-Host }
-            if (-not $seen) {
-                $bad++
-                if ($bad -le 3) { Write-Compositor "bad-$round" | Out-Host; Save-Screen "bad-$round" | Out-Host }
-                foreach ($i in 0..3) {
-                    $nudge = $nudges[($i + $bad - 1) % 4]; $said = & $nudge.Do; Start-Sleep 4; $seen = Test-Picture
-                    "    $($nudge.Name): $seen  ($said)" | Out-Host
-                    if ($seen) { break }
-                }
-                if (-not $seen) { [void](Invoke-Phone "am start --display $((Get-Desktop).Id) -a android.settings.SETTINGS"); Start-Sleep 8; "    an app: $(Test-Picture)" | Out-Host; [void](Invoke-Phone 'am force-stop com.android.settings') }
-                if ($bad -le 3) { Write-Compositor "after-$round" | Out-Host }
-            }
-            if ($round % 2) { [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 4 }
-            else {
-                Stop-Process -Id $app.Id -Force; Start-Sleep 12
-                $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru; Wait-Text Situation 'is ready$' 60
-            }
-        }
-        "invisible: $bad of $round" | Out-Host
-        return
-    }
-
     Test-Part 'the hardware test, with this script as the person' {
         Invoke-Element Diagnostics
         Invoke-Element TestStart
@@ -349,6 +308,39 @@ try {
         [void](Wait-Element ApplySettings); Save-Screen settings
         Invoke-Element ApplySettings
         Assert-Soon 'another frame rate takes a new desktop, after a click on Apply now' { $now = Get-Desktop; $now -and $now.Id -ne $same.Id } 60
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
+    }
+
+    Test-Part 'a wallpaper of its own for the desktop' {
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        Add-PhonePicture red.png Red
+        $phone = Get-PhoneWallpaper; "the phone's: $phone"
+        Open-Desktop; $desktop = Get-Desktop
+        Assert-Soon 'the desktop shows the picture that comes with the application' { Test-Color 0.5 0.3 { param($c) $c.B -gt $c.R + 25 } } 30
+        Save-Screen wallpaper-original
+
+        Invoke-Element Wallpaper; Invoke-Element ShowPictures
+        $picture = Wait-Phone 'showing the pictures of the phone' { Find-Control 'red.png' ([System.Windows.Automation.ControlType]::ListItem) } 60
+        [void](Show-App); $picture.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep 3
+        Save-Screen wallpaper-page
+        $place = $picture.Current.BoundingRectangle; Send-Click ($place.X + $place.Width / 2) ($place.Y + $place.Height / 2)
+        $isRed = { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 }
+        Assert-Soon 'a picture of the phone becomes the wallpaper of the desktop' { Test-Color 0.5 0.3 $isRed } 40
+        Save-Screen wallpaper-chosen
+        Assert-That 'while the desktop stays the same' ((Get-Desktop).Id -eq $desktop.Id)
+        Assert-That 'the phone keeps its own wallpaper' ((Get-PhoneWallpaper) -eq $phone)
+
+        # Once more after a restart, and the other way round: the original one again.
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 6
+        Stop-Process -Id $app.Id -Force; Start-Sleep 3
+        $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
+        Wait-Text Situation 'is ready$' 60
+        Open-Desktop
+        Assert-Soon 'it is still there after the application was started again' { Test-Color 0.5 0.3 $isRed } 40
+        Invoke-Element Wallpaper; Invoke-Element ResetWallpaper
+        Assert-Soon 'and can be reset' { Test-Color 0.5 0.3 { param($c) $c.B -gt $c.R + 25 } } 40
+        Assert-That 'the phone still has its own' ((Get-PhoneWallpaper) -eq $phone)
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
     }
 

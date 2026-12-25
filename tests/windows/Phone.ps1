@@ -116,6 +116,28 @@ function Test-Picture {
     @($bright).Count -ge 5
 }
 
+# Whether the picture has a certain colour somewhere. The place is a share of the window's size.
+function Test-Color([double]$X, [double]$Y, [scriptblock]$Condition) {
+    $left, $top, $width, $height = [Input32]::ClientArea((Show-Desktop))
+    $shot = [System.Drawing.Bitmap]::new(1, 1); $graphics = [System.Drawing.Graphics]::FromImage($shot)
+    $graphics.CopyFromScreen([int]($left + $X * $width), [int]($top + $Y * $height), 0, 0, $shot.Size)
+    $color = $shot.GetPixel(0, 0); $graphics.Dispose(); $shot.Dispose()
+    $script:lastColor = "$($color.R) $($color.G) $($color.B)"
+    [bool](& $Condition $color)
+}
+
+# Puts a picture of one colour into the phone's gallery, as if it had been taken with the camera.
+function Add-PhonePicture([string]$Name, [string]$Color) {
+    $bitmap = [System.Drawing.Bitmap]::new(2400, 1600); $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.Clear([System.Drawing.Color]::FromName($Color)); $graphics.Dispose()
+    $bitmap.Save("$env:TEMP\$Name", [System.Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose()
+    [void](Invoke-Phone 'mkdir -p /sdcard/DCIM/Camera'); [void](& $Adb push "$env:TEMP\$Name" "/sdcard/DCIM/Camera/$Name" 2>&1)
+    [void](Invoke-Phone 'content call --uri content://media --method scan_volume --arg external_primary'); Start-Sleep 2
+}
+
+# Everything that changes with the wallpaper of the phone.
+function Get-PhoneWallpaper { (Invoke-Phone 'dumpsys wallpaper | grep -E "mId=|: id=|mWallpaperComponent|mCropHint|name=" | sort -u') -join ' ' }
+
 # If the taskbar is missing: what Android and its launcher, which draws it, say about that.
 function Test-Taskbar {
     $desktop = Get-Desktop

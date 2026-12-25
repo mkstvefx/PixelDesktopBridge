@@ -1,0 +1,58 @@
+diff --git a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
+index 2715a61d..29f2bb31 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
++++ b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
+@@ -19,6 +19,7 @@ import com.genymobile.scrcpy.util.Command;
+ import com.genymobile.scrcpy.util.Ln;
+ import com.genymobile.scrcpy.wrappers.ServiceManager;
+ 
++import android.annotation.SuppressLint;
+ import android.graphics.Rect;
+ import android.hardware.display.VirtualDisplay;
+ import android.os.Build;
+@@ -82,6 +83,9 @@ public class NewDisplayCapture extends SurfaceCapture {
+     // Modified for PixelDesktopBridge: below 600 dp Android arranges a display like a phone, without a taskbar and without title bars. So a desktop
+     // that follows its window is drawn smaller where the window has no room for it. This is the density it has where there is room.
+     private static final int SMALLEST_DESKTOP_DP = 600;
++
++    // Modified for PixelDesktopBridge: Android itself is asked instead of its version. The flag came with a quarterly release of Android 16.
++    private static final boolean KNOWS_DESKTOP_DISPLAYS = knowsDesktopDisplays();
+     private static final int SMALLEST_DENSITY = 72; // Android refuses less
+     private int wantedDpi;
+     private int appliedDpi;
+@@ -102,8 +106,8 @@ public class NewDisplayCapture extends SurfaceCapture {
+         this.vdDestroyContent = options.getVDDestroyContent();
+         this.vdSystemDecorations = options.getVDSystemDecorations();
+         this.vdDesktopMode = options.getVDDesktopMode();
+-        if (vdDesktopMode && Build.VERSION.SDK_INT < AndroidVersions.API_37_ANDROID_17) {
+-            Ln.w("Virtual display desktop mode is not supported before Android 17, ignored");
++        if (vdDesktopMode && !KNOWS_DESKTOP_DISPLAYS) {
++            Ln.w("This Android does not know virtual displays for its desktop, ignored");
+         }
+         this.vdName = options.getVDName();
+         this.flexDisplay = options.getFlexDisplay();
+@@ -241,13 +245,23 @@ public class NewDisplayCapture extends SurfaceCapture {
+         displayTransform = AffineMatrix.multiplyAll(displayRotationMatrix, eventTransform);
+     }
+ 
++    @SuppressLint("SoonBlockedPrivateApi")
++    private static boolean knowsDesktopDisplays() {
++        try {
++            return android.hardware.display.DisplayManager.class.getDeclaredField("VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH").getInt(null)
++                    == VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH;
++        } catch (ReflectiveOperationException e) {
++            return Build.VERSION.SDK_INT >= AndroidVersions.API_37_ANDROID_17;
++        }
++    }
++
+     public void startNew(Surface surface) {
+         try {
+             // On Android 17, if requested, make the display eligible for desktop mode (otherwise some launchers fail to start apps).
+             // The system then manages the system decorations by itself, so this replaces VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+             // (VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH is ignored if SHOULD_SHOW_SYSTEM_DECORATIONS or OWN_CONTENT_ONLY is set).
+             assert !vdDesktopMode || vdSystemDecorations : "desktop mode requires system decorations";
+-            boolean contentModeSwitch = Build.VERSION.SDK_INT >= AndroidVersions.API_37_ANDROID_17 && vdDesktopMode;
++            boolean contentModeSwitch = vdDesktopMode && KNOWS_DESKTOP_DISPLAYS;
+ 
+             int flags = VIRTUAL_DISPLAY_FLAG_PUBLIC
+                     | VIRTUAL_DISPLAY_FLAG_PRESENTATION
