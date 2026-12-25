@@ -441,7 +441,10 @@ wait_seen() { # seconds
     echo no; return 1
 }
 taskbar_facts() {
-    taskbar_window | grep -oE 'mTouchableInsets=[0-9]|touchable region=.*|isVisible=.*' | paste -sd' '
+    taskbar_window | sed -n '/mTouchableInsets/,$p' | grep -E 'touchable region|mHasSurface|Frames:|mLeash|Surface|DrawState|isOnScreen|isVisible|Animation' | cut -c1-240
+    echo '    --- insets'; sh_ dumpsys window displays | awk -v d="mDisplayId=$VD_ID" '/^ *Display: mDisplayId=/ { f = $2 == d } f' | sed -n '/InsetsState\|InsetsSourceProvider\|WindowInsetsStateController/,/^$/p' | grep -iE 'navigationBars|ontrolTarget|isLeashReady|mClientVisible|mServerVisible|RequestedVisible|FocusedWin|mFakeControl|mWindowContainer' | cut -c1-260 | head -50
+    sh_ dumpsys SurfaceFlinger | grep -E 'Taskbar' | cut -c1-220 | head -20
+    echo '    --- launcher'
     sh_ dumpsys activity service TouchInteractionService | grep -E ' (mState|appliedState|mIsStashed|mTaskbarAlpha|isStashedHandleVisible|mSysuiStateFlags|mLastSetBackgroundAlpha)=|lastSetTouchableReason' | cut -c1-260 | sed 's/^[[:space:]]*/    /'
 }
 
@@ -473,10 +476,10 @@ seen() { # crash, or nothing
         sh_ am force-stop com.google.android.apps.nexuslauncher; sleep 1
         look=$(wait_seen 15); echo "  the launcher started again, seen: $look"
         if [ "$look" = no ]; then
-            worse=$((worse + 1)); taskbar_facts; [ $worse != 1 ] || shot "seen-$number-launcher"
+            worse=$((worse + 1)); [ $worse -gt 3 ] || taskbar_facts; [ $worse != 1 ] || shot "seen-$number-launcher"
             case $((number % 3)) in 0) set -- "${1:-}" home pointer app ;; 1) set -- "${1:-}" pointer home app ;; *) set -- "${1:-}" app home pointer ;; esac
-            remedy "$2"; remedy "$3"; remedy "$4"; [ $worse != 1 ] || taskbar_facts
-        fi
+            remedy "$2"; remedy "$3"; remedy "$4"; [ $worse -gt 2 ] || taskbar_facts
+        else [ $worse -gt 0 ] || taskbar_facts; fi
         sh_ am force-stop com.android.settings
         if [ "${1:-}" = crash ]; then
             sh_ cmd display power-off 0 > /dev/null; sleep 1; kill -KILL "$SCRCPY_PID"; wait "$SCRCPY_PID" 2>/dev/null; SCRCPY_PID=
