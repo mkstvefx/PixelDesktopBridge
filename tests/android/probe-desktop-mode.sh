@@ -425,51 +425,65 @@ churn() {
     done
 }
 
-# Whether the taskbar can be seen: it is bright, and there is nothing else at the lower edge of the window.
+# Whether the taskbar can be seen: it is bright, and there is nothing else at the lower edge of the window. xdotool counts the title
+# bar twice, so this looks at the upper half of the taskbar.
 taskbar_seen() {
     local X Y WIDTH HEIGHT f="$OUT/edge.gray"
     eval "$(xdotool getwindowgeometry --shell "$W" | grep -E '^(X|Y|WIDTH|HEIGHT)=')"
-    timeout 20 ffmpeg -v error -y -f x11grab -video_size "$((WIDTH / 2 * 2))x2" -i "$DISPLAY+$X,$((Y + HEIGHT - 8))" -frames:v 1 -vf scale=9:1 -f rawvideo -pix_fmt gray "$f" || return
+    timeout 20 ffmpeg -v error -y -f x11grab -video_size "$((WIDTH / 2 * 2))x2" -i "$DISPLAY+$X,$((Y + HEIGHT - 34))" -frames:v 1 -vf scale=9:1 -f rawvideo -pix_fmt gray "$f" || return
     [ "$(od -An -v -tu1 "$f" | tr -s ' ' '\n' | awk '$1 > 128' | wc -l)" -ge 5 ]
 }
 taskbar_window() { sh_ dumpsys window windows | awk -v d="mDisplayId=$VD_ID" '/^ *Window #/ { if (t && m) print b; b = ""; m = 0; t = /Taskbar}/ } { b = b "\n" $0 } $1 == d { m = 1 } END { if (t && m) print b }'; }
 
-# Existing is not enough: in some runs with Windows the launcher had made a taskbar and showed nothing of it.
+wait_seen() { # seconds
+    local since=$SECONDS
+    while [ $((SECONDS - since)) -lt "$1" ]; do if taskbar_seen; then echo "yes, after $((SECONDS - since)) s"; return 0; fi; sleep 1; done
+    echo no; return 1
+}
+taskbar_facts() {
+    taskbar_window | grep -oE 'mTouchableInsets=[0-9]|touchable region=.*|isVisible=.*' | paste -sd' '
+    sh_ dumpsys activity service TouchInteractionService | grep -E ' (mState|appliedState|mIsStashed|mTaskbarAlpha|isStashedHandleVisible|mSysuiStateFlags|mLastSetBackgroundAlpha)=|lastSetTouchableReason' | cut -c1-260 | sed 's/^[[:space:]]*/    /'
+}
+
+# Existing is not enough: on an empty desktop of Android 17.2 the launcher sometimes makes a taskbar and shows nothing of it.
+remedy() { # name, what helps?
+    if taskbar_seen; then return; fi
+    case "$1" in
+        pointer) at 900 1078; at 910 1079; sleep 2; echo "    $1 at the lower edge: $(wait_seen 5)"; at 900 400; sleep 4; echo "    and away from it: $(wait_seen 1)" ;;
+        home) launch "$VD_ID" -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME; echo "    $1: $(wait_seen 8)" ;;
+        app) launch "$VD_ID" -a android.settings.SETTINGS; echo "    $1: $(wait_seen 8)" ;;
+        launcher) sh_ am force-stop com.google.android.apps.nexuslauncher; echo "    $1: $(wait_seen 20)" ;;
+    esac
+}
 seen() { # crash, or nothing
     title "seen: whether the taskbar of one desktop after the other can be seen${1:+, after a $1}"
-    local number begin=$SECONDS bad=0 first look since
+    local number begin=$SECONDS bad=0 worse=0 first look since
     sh_ locksettings set-pin 1234; sh_ input keyevent 223; sleep 2; sh_ input keyevent 224; sleep 1; sh_ locksettings clear --old 1234; sh_ wm dismiss-keyguard; sleep 2
     for number in $(seq 1 60); do
         [ $((SECONDS - begin)) -lt 780 ] || break
-        clear_log
         # shellcheck disable=SC2086
         "$SCRCPY" --no-audio --render-driver=software $DESKTOP > /dev/null 2>&1 &
         first=$!; sleep $((2 + number % 3)); kill -TERM $first; wait $first 2>/dev/null
         # shellcheck disable=SC2086
         start_scrcpy "seen" $DESKTOP > /dev/null
-        since=$SECONDS; look=no
-        while [ $((SECONDS - since)) -lt 15 ]; do if taskbar_seen; then look=yes; break; fi; sleep 1; done
-        echo "desktop $number, $((SECONDS - begin)) s: $(taskbar_there), seen: $look after $((SECONDS - since)) s, $(taskbar_window | grep -oE 'mTouchableInsets=[0-9]|touchable region=.*' | paste -sd' ')"
-        if [ $look = no ] || [ "$number" = 1 ]; then
-            echo "::group::everything about the taskbar"; taskbar_window; echo '--- launcher'
-            sh_ dumpsys activity service TouchInteractionService | grep -iE -A1 'flag_|touchable|alpha|stash|visib|sysui' | cut -c1-260 | sort -u | head -150; echo '::endgroup::'
+        look=$(wait_seen 15); echo "desktop $number, $((SECONDS - begin)) s: $(taskbar_there), seen: $look"
+        [ "$number" != 1 ] || taskbar_facts
+        if [ "$look" = no ]; then bad=$((bad + 1)); taskbar_facts; shot "seen-$number"; for r in pointer home app launcher; do remedy $r; done; fi
+
+        sh_ am force-stop com.google.android.apps.nexuslauncher; sleep 1
+        look=$(wait_seen 15); echo "  the launcher started again, seen: $look"
+        if [ "$look" = no ]; then
+            worse=$((worse + 1)); taskbar_facts; [ $worse != 1 ] || shot "seen-$number-launcher"
+            case $((number % 3)) in 0) set -- "${1:-}" home pointer app ;; 1) set -- "${1:-}" pointer home app ;; *) set -- "${1:-}" app home pointer ;; esac
+            remedy "$2"; remedy "$3"; remedy "$4"; [ $worse != 1 ] || taskbar_facts
         fi
-        if [ $look = no ]; then
-            bad=$((bad + 1)); shot "seen-$number"
-            if [ $bad -le 2 ]; then echo "::group::log"; timeout 60 "$ADB" logcat -d | grep -iE 'taskbar|SystemDecorations|FATAL|ANR in' | cut -c1-260 | tail -120; echo '::endgroup::'; fi
-            sleep 10; if taskbar_seen; then echo "    came by itself"; else
-                sh_ am force-stop com.google.android.apps.nexuslauncher; since=$SECONDS; look=no
-                while [ $((SECONDS - since)) -lt 40 ]; do if taskbar_seen; then look=yes; break; fi; sleep 1; done
-                echo "    after another start of the launcher, seen: $look after $((SECONDS - since)) s"; [ $look = yes ] || shot "seen-$number-relaunched"
-            fi
-        fi
-        [ $((number % 3)) != 0 ] || launch "$VD_ID" -a android.settings.SETTINGS > /dev/null
+        sh_ am force-stop com.android.settings
         if [ "${1:-}" = crash ]; then
             sh_ cmd display power-off 0 > /dev/null; sleep 1; kill -KILL "$SCRCPY_PID"; wait "$SCRCPY_PID" 2>/dev/null; SCRCPY_PID=
-            sleep 1; sh_ cmd display power-on 0 > /dev/null; sleep 2
+            sleep 1; sh_ cmd display power-reset 0 > /dev/null; sleep 2
         else stop_scrcpy > /dev/null; fi
     done
-    echo "invisible: $bad of $((number - 1))"
+    echo "invisible: $bad of $((number - 1)), after another start of the launcher $worse"
 }
 seen_crash() { seen crash; }
 
