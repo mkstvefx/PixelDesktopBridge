@@ -884,7 +884,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
     private async Task WatchAsync(int display, Task optionsChanged, CancellationToken alive)
     {
         var lost = new Dictionary<int, int>();
-        long taskbarSeen = Stopwatch.GetTimestamp();
+        long? missingSince = null; // the first look at which it was not there
         long? looked = null; // when it was there
         bool hasHadTaskbar = false;
         bool hasRestartedLauncher = false;
@@ -904,7 +904,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 pause = await IsStillUnlockingAsync(status).ConfigureAwait(false) || isMoving ? _timings.Wait : _timings.Watch;
                 if (status.IsLocked)
                 {
-                    taskbarSeen = Stopwatch.GetTimestamp(); // There is no taskbar while the phone is locked.
+                    missingSince = null; // There is no taskbar while the phone is locked.
                     looked = null;
                 }
                 else
@@ -916,18 +916,15 @@ public sealed partial class DesktopSession : IAsyncDisposable
                     }
 
                     bool isThere = looked is not null;
-                    if (isThere)
-                    {
-                        taskbarSeen = Stopwatch.GetTimestamp();
-                        hasHadTaskbar = true;
-                    }
-
-                    bool isMissing = Stopwatch.GetElapsedTime(taskbarSeen) > patience;
+                    hasHadTaskbar |= isThere;
+                    missingSince = isThere ? null : missingSince ?? Stopwatch.GetTimestamp();
+                    bool isMissing = missingSince is { } since && Stopwatch.GetElapsedTime(since) > patience;
                     bool isEmpty = windows is { Windows.Count: 0 };
                     if (isMissing && !_hasReplacedForTaskbar && (isEmpty || (hasRestartedLauncher && !hasHadTaskbar)))
                     {
                         // A new display gets a taskbar. If no app is open there is nothing to lose, and the launcher would be no help:
                         // since the second quarterly release of Android 17 it seldom gives an empty desktop another one.
+                        alive.ThrowIfCancellationRequested(); // Somebody may be closing it at this moment.
                         _hasReplacedForTaskbar = true;
                         LogNoTaskbar();
                         return;
@@ -940,7 +937,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
                         hasRestartedLauncher = true;
                         LogRestartingLauncher(hasHadTaskbar);
                         await _services.Shell.RestartLauncherAsync(_serial, alive).ConfigureAwait(false);
-                        taskbarSeen = Stopwatch.GetTimestamp();
+                        missingSince = Stopwatch.GetTimestamp();
                         patience = _timings.Taskbar * 2; // A busy phone needs a while to start the launcher.
                         isMissing = false;
                     }
