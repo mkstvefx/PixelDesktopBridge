@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Tests.Fakes;
@@ -102,8 +101,16 @@ public sealed partial class SeparationTests : SessionTest
         Assert.Matches(SettingAWallpaper(), "am start -a android.intent.action.SET_WALLPAPER");
     }
 
-    private static string FindRepository([CallerFilePath] string here = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", ".."));
+    private static string FindRepository()
+    {
+        string folder = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(folder, "global.json")))
+        {
+            folder = Path.GetDirectoryName(folder) ?? throw new DirectoryNotFoundException("The tests do not run inside the repository.");
+        }
+
+        return folder;
+    }
 
     [GeneratedRegex(@"WallpaperManager|\bcmd wallpaper|service call wallpaper|SET_WALLPAPER|ATTACH_DATA|CROP_AND_SET|lockscreen_wallpaper|\bsetWallpaper", RegexOptions.IgnoreCase)]
     private static partial Regex SettingAWallpaper();
