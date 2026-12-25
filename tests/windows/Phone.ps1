@@ -125,6 +125,8 @@ function Test-Taskbar {
 function Write-Taskbar {
     '::group::why is there no taskbar?' | Out-Host
     Invoke-Phone "dumpsys window windows | grep -A3 -E 'Window #.*(Taskbar|Launcher)' | cut -c1-200 | head -40" | Out-Host
+    Invoke-Phone "dumpsys window windows | grep -A32 -E 'Window #.* Taskbar}:' | cut -c1-240" | Out-Host
+    Invoke-Phone "dumpsys activity service TouchInteractionService | grep -iE 'flag_|touchable|alpha|stash|visib' | cut -c1-260 | sort -u | head -120" | Out-Host
     Invoke-Phone "logcat -d | grep -iE 'taskbar|TouchInteractionService|SystemDecorations|FATAL|ANR in' | cut -c1-260 | tail -100" | Out-Host
     Invoke-Phone "dumpsys activity service TouchInteractionService | grep -iE 'taskbar|unlocked|display' | cut -c1-200 | head -60" | Out-Host
     Invoke-Phone "ps -A -o PID,ETIME,S,NAME | grep -E 'nexuslauncher|systemui'; cat /proc/loadavg; dumpsys activity processes | grep nexuslauncher | cut -c1-200 | head -8" | Out-Host

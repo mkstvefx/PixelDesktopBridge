@@ -216,11 +216,14 @@ try {
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F11
         Assert-Soon 'and back' { -not (Test-Fullscreen) }
         Start-Sleep 3; Assert-That 'where it stays' (-not (Test-Fullscreen))
+        # A size that arrives late from the phone would undo the next change.
+        Assert-Soon 'and Android has its former size' { $now = Get-Desktop; $now.Width -eq $first.Width -and $now.Height -eq $first.Height } 30
 
         # In a small window the desktop stays one, with smaller things on it, and grows again with the window.
         $size = $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
         $before = $window.Current.BoundingRectangle
         $size.Resize(900, 560)
+        "the window after 0 to 6 s: $((0..12 | ForEach-Object { $now = $window.Current.BoundingRectangle; "$($now.Width)x$($now.Height)"; Start-Sleep -Milliseconds 500 } | Get-Unique) -join ', ')"
         Assert-Soon 'a small window makes everything smaller' { $now = Get-Desktop; $now.Width -lt 910 -and $now.Density -eq [Math]::Floor($now.Height * 160 / 600) } 30
         Start-Sleep 5; Save-Screen small; $now = Get-Desktop; "desktop: $($now.Width)x$($now.Height), $($now.Density) dpi"
         Assert-That 'the taskbar is there' ((Invoke-Phone "dumpsys window windows | grep -A 1 ' Taskbar}'") -match "mDisplayId=$($now.Id)\b")
