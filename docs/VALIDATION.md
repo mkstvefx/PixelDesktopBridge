@@ -23,9 +23,11 @@ manager and display service. What they lack is a phone's hardware, and whatever 
 | J | Installed and started without complicated steps | passed: installer, *Prepare phone*, *Start desktop* | **open** |
 
 The results come from the application's own hardware test, which a script goes through like a person, with real clicks and keys.
-[In this run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134), the job *End to end* passed completely with
-Android 17.0 and with 17.2. Its pictures also show something that no check looked for: with 17.2, the taskbar disappeared for a
-part of the session. Since then the application watches for that and offers to open the desktop again.
+[In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51698265238), the job *End to end* passed completely
+with Android 17.0 and with 17.2, as in [the one before](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134).
+The pictures of the earlier one show something that no check looked for: with 17.2, the taskbar disappeared for a part of the
+session. **Why is not known**, and it has not happened again. Since then the application watches for it and offers to open the
+desktop again; that has only been tested with a simulated phone.
 Where the test asks what a person sees, the script answers with what Android reports.
 
 ## Test matrix
@@ -53,7 +55,7 @@ Where the test asks what a person sees, the script answers with what Android rep
 
 *Tests*, *Installer* and *End to end* are jobs of the workflow [Build](../.github/workflows/build.yml), the others of
 [Android 17 validation](../.github/workflows/android17-validation.yml), which runs with both releases of Android 17:
-[last complete run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51692171267).
+[last complete run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51698265227).
 
 The jobs of *Build* judge: they fail if something is not as expected. The scenarios of the validation only record what Android
 reports. That such a job is green means that it came to its end. The results above were read from the logs.
@@ -83,7 +85,7 @@ Read in Android's source, then measured. The words in brackets are the scenarios
   flags)*
 - The desktop can follow the size of its window at any time. *(flex)*
 - The taskbar belongs to Android's launcher, which sometimes takes it away again while it is busy: for a moment it is told that the
-  new display has no navigation bar. In the first release of Android 17 that happened in 3 of 10 attempts right after a start of the
+  new display has no navigation bar. In the first release of Android 17 that happened in 4 of 19 attempts right after a start of the
   launcher or the phone, and another display had a taskbar each time. The application does just that, once. *(taskbar)*
 - Virtual displays run at 60 Hz, whatever the phone's own screen can do. *(device)*
 
