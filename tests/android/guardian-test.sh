@@ -283,6 +283,14 @@ tampered_state_file() {
     expect "only known settings touched" "$(grep -v power-reset "$DB/log" | tr '\n' '|')" "put secure mirror_built_in_display 0|"
 }
 
+programs_left_behind() {
+    begin "programs left behind"
+    touch -d '5 minutes ago' "$DB/pixeldesktopbridge-0123456789abcdef.jar" "$DB/other.jar"; touch "$DB/pixeldesktopbridge-fedcba9876543210.jar"
+    out=$(printf 'end\n' | guardian | tr '\n' '|')
+    expect "replies" "$out" "ready|restored|"
+    expect "only the old one is gone" "$(cd "$DB" && echo *.jar)" "other.jar pixeldesktopbridge-fedcba9876543210.jar"
+}
+
 repeated_change_keeps_the_first_original() {
     begin "repeated change keeps the first original"
     echo 0 > "$DB/global.stay_on_while_plugged_in"
@@ -297,7 +305,7 @@ CASES="orderly_end end_that_the_panel_ignores_at_first end_while_the_phone_sleep
     line_that_arrives_in_pieces \
     cable_pulled computer_frozen hangup_signal_with_closed_pipes crash_recovery \
     connection_that_is_back_at_once power_button_that_is_reported power_button_that_cannot_be_read number_of_a_guardian_that_is_long_gone hostile_input \
-    tampered_state_file repeated_change_keeps_the_first_original"
+    tampered_state_file programs_left_behind repeated_change_keeps_the_first_original"
 for case in $CASES; do "$case" > "$WORK/$case.result" 2>&1 & done
 wait
 for case in $CASES; do cat "$WORK/$case.result"; done | tee "$WORK/results"

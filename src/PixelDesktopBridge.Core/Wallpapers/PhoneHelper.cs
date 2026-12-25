@@ -15,6 +15,8 @@ internal sealed class PhoneHelper : IAsyncDisposable
 
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(20);
 
+    private static readonly TimeSpan RemoveTimeout = TimeSpan.FromSeconds(3);
+
     private readonly AdbShellSession _shell;
     private readonly Channel<string> _lines = Channel.CreateUnbounded<string>();
     private readonly Task _reader;
@@ -39,17 +41,24 @@ internal sealed class PhoneHelper : IAsyncDisposable
     {
         // A name that no other app on the phone can foresee.
         string file = $"{Folder}pixeldesktopbridge-{RandomNumberGenerator.GetHexString(16, lowercase: true)}.jar";
-        await adb.SendFileAsync(serial, await File.ReadAllBytesAsync(program, cancellationToken).ConfigureAwait(false), file, cancellationToken).ConfigureAwait(false);
+        byte[] content = await File.ReadAllBytesAsync(program, cancellationToken).ConfigureAwait(false);
         string command = $"CLASSPATH={file} app_process / com.genymobile.scrcpy.{name}{argument?.ToString(" 0", CultureInfo.InvariantCulture)}; rm -f {file}";
-        var helper = new PhoneHelper(await adb.OpenShellAsync(serial, command, cancellationToken).ConfigureAwait(false));
+        PhoneHelper? helper = null;
         try
         {
+            await adb.SendFileAsync(serial, content, file, cancellationToken).ConfigureAwait(false);
+            helper = new PhoneHelper(await adb.OpenShellAsync(serial, command, cancellationToken).ConfigureAwait(false));
             string answer = await helper.ReadAnswerAsync(StartTimeout, null, cancellationToken).ConfigureAwait(false);
             return answer == "ready" ? helper : throw new AdbException(AdbFailure.Rejected, Explain(answer));
         }
         catch
         {
-            await helper.DisposeAsync().ConfigureAwait(false);
+            if (helper is not null)
+            {
+                await helper.DisposeAsync().ConfigureAwait(false);
+            }
+
+            await RemoveAsync(adb, serial, file).ConfigureAwait(false);
             throw;
         }
     }
@@ -69,6 +78,22 @@ internal sealed class PhoneHelper : IAsyncDisposable
     {
         await _shell.DisposeAsync().ConfigureAwait(false);
         await _reader.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The program may not have come so far as to delete its file, for example because the desktop was closed at that moment. If the phone
+    /// is gone as well, the guardian of the next session finds the file.
+    /// </summary>
+    private static async Task RemoveAsync(AdbClient adb, string serial, string file)
+    {
+        try
+        {
+            await adb.ShellAsync(serial, $"rm -f {file}", RemoveTimeout).ConfigureAwait(false);
+        }
+        catch (AdbException)
+        {
+            // See above.
+        }
     }
 
     private static string Explain(string answer) => "The phone answered: " + (answer.StartsWith("error ", StringComparison.Ordinal) ? answer[6..] : answer);

@@ -260,6 +260,10 @@ echo $$ > "$STATE.owner"
 # A state file that still exists belongs to a session that never got to clean up.
 if [ -f "$STATE" ]; then light_up; undo_all; say "recovered"; fi
 
+# Programs that were copied here and could not delete themselves, because the cable was pulled at that moment. One
+# that is just being started is younger.
+find "${STATE%/*}" -maxdepth 1 -name 'pixeldesktopbridge-*.jar' -mmin +1 -exec rm -f {} + 2>/dev/null
+
 obey() { # words of one line
     case "$1" in
         ping)        say "ok ping" ;;

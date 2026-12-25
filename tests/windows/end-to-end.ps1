@@ -384,6 +384,8 @@ try {
 
     Test-Part 'the application crashes while the desktop is open and the phone''s screen is off' {
         Invoke-Element Dashboard
+        # As if the cable had been pulled in an earlier session at the moment a program was copied.
+        [void](Invoke-Phone 'touch -d 2020-01-01T00:00:00 /data/local/tmp/pixeldesktopbridge-0000000000000000.jar')
         $settings = Get-PhoneSettings; "before: $settings"
         Open-Desktop
         Assert-Picture 'it shows a picture'

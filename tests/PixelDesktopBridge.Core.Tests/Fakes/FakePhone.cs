@@ -202,6 +202,12 @@ internal sealed partial class FakePhone
     /// <summary>How many of the next requests to move a window Android skips.</summary>
     public int SkippedMoves { get; set; }
 
+    /// <summary>Our own programs that lie on the phone, with their size.</summary>
+    public ConcurrentDictionary<string, long> HelperFiles { get; } = [];
+
+    /// <summary>Runs when such a file has arrived.</summary>
+    public Action? OnHelperFile { get; set; }
+
     /// <summary>What happens when the person drags a window.</summary>
     public void Drag(string package, int x, int y)
     {
@@ -397,7 +403,21 @@ internal sealed partial class FakePhone
     {
         if (command.StartsWith("umask 077; cat > /data/local/tmp/pixeldesktopbridge-", StringComparison.Ordinal))
         {
-            return new InteractiveShell { OnFile = length => $"{length}\n" };
+            string path = command.Split(' ')[4];
+            return new InteractiveShell
+            {
+                OnFile = length =>
+                {
+                    HelperFiles[path] = length;
+                    OnHelperFile?.Invoke();
+                    return $"{length}\n";
+                },
+            };
+        }
+
+        if (command.StartsWith("CLASSPATH=", StringComparison.Ordinal))
+        {
+            HelperFiles.TryRemove(command.Split(' ')[0]["CLASSPATH=".Length..], out _); // The program deletes its file as soon as it runs.
         }
 
         if (command.Contains("com.genymobile.scrcpy.Gallery;", StringComparison.Ordinal))
@@ -527,6 +547,10 @@ internal sealed partial class FakePhone
         else if (command == "input keyevent 224")
         {
             IsAsleep = false;
+        }
+        else if (command.StartsWith("rm -f /data/local/tmp/", StringComparison.Ordinal))
+        {
+            HelperFiles.TryRemove(command["rm -f ".Length..], out _);
         }
         else if (command.StartsWith("wm density ", StringComparison.Ordinal))
         {
