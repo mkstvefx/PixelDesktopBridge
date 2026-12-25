@@ -750,6 +750,28 @@ wallpaper() {
     echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"; stop_scrcpy
 }
 
+# Ways to minimize a window from the computer, which a desktop needs that is to come back as it was.
+minimize() {
+    title "minimize"
+    local clock l t r b
+    again() { # makes sure that there is a window again
+        sh_ am start --display "$VD_ID" --windowingMode 5 -n com.google.android.deskclock/com.android.deskclock.DeskClock > /dev/null; sleep 4
+        read -r l t r b <<< "$(windows | awk '$3 == "task" && /deskclock/ { print $6; exit }' | tr -c '0-9\n' ' ')"
+    }
+    result() { sleep 3; if sh_ dumpsys activity containers | sed -n '/(MinimizedDesk/,/Task=/p' | grep -q "Task=$clock "; then echo "$1: MINIMIZED"; else echo "$1: still there"; fi; windows | grep deskclock; }
+    start_scrcpy minimize $DESKTOP; launch "$VD_ID" -a android.settings.SETTINGS; sleep 5; again
+    clock=$(windows | awk '$3 == "task" && /deskclock/ { print $4; exit }')
+    sh_ dumpsys activity activities | grep -E "mFocusedApp|topResumed|ResumedActivity" | cut -c1-160
+    sh_ dumpsys input | grep -E "FocusedDisplayId|focusedDisplay" | head -4
+    sh_ "input keyboard -d $VD_ID keycombination -t 300 117 69"; result "shortcut for 300 ms"; again
+    sh_ "input keyboard -d $VD_ID keycombination -t 1000 117 69"; result "shortcut for 1000 ms"; again
+    sh_ "input mouse -d $VD_ID tap $(((l + r) / 2)) $(((t + b) / 2))"; sleep 1
+    sh_ "input keyboard -d $VD_ID keycombination -t 300 117 69"; result "shortcut after a click into the window"; again
+    sh_ "input mouse -d $VD_ID tap $((r - 146)) $((t + 22))"; result "click on the button"; again
+    sh_ "input touchscreen -d $VD_ID tap $((r - 146)) $((t + 22))"; result "finger on the button"; again
+    shot minimize
+}
+
 record() { # name: records what the computer plays for 5 s
     timeout 5 parec --device=probe.monitor --format=s16le --rate=48000 --channels=1 > "$OUT/$1.raw"
     python3 -I "$HERE/loudness.py" "$OUT/$1.raw" 2>&1; rm -f "$OUT/$1.raw"
@@ -1131,7 +1153,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|minimize|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
