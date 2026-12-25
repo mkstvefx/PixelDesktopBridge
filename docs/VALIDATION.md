@@ -99,10 +99,16 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - The taskbar belongs to Android's launcher, which sometimes takes it away again while it is busy: for a moment it is told that the
   new display has no navigation bar. In the first release of Android 17 that happened in 8 of 39 attempts right after a start of the
   launcher or the phone, and another display had a taskbar each time. With 17.2 it happened in none of 39. *(taskbar)*
-- 220 desktops, one after the other on ten emulators, all had a taskbar. *(churn)*
+- 220 desktops, one after the other on ten emulators, all had the window of a taskbar. Whether it can be seen was not checked there.
+  *(churn)*
+- Whether it can be seen, measured in the picture: on [52 desktops](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51841187469) in a row, and on
+  [96 more](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51843759433) of which each was opened after everything on the computer had been
+  ended at once, as in a crash, with the phone's screen off. It was there every time, with 17.0 and with 17.2. *(seen, seen_app)*
 - If the launcher is started again under an open desktop, its taskbar is back after 2 to 5 seconds, 24 of 24 times, and the windows stay
-  where they are. The application does that if a taskbar is missing for 12 seconds, and opens another display if it does not help.
-  *(relaunch)*
+  where they are. *(relaunch)* That holds with an app open. On an **empty** desktop it came back 33 of 33 times with 17.0, but only
+  [3 of 19 times](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51841187469) with 17.2, and neither the pointer, nor the home screen, nor opening an app brought it back.
+  If a taskbar is missing for 12 seconds, the application therefore opens an empty desktop once more, and starts the launcher again if
+  apps are open. *(seen)*
 - Virtual displays run at 60 Hz unless they ask for more, and then only as fast as the phone's own screen. A display that asked for 120
   got 60 pictures per second. With the rate of the phone's screen set to 120 it got 120, with the panel on and off
   ([measured](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51820908434) with an app that counts its chances to draw; how fast a phone really draws is another matter). *(pace)*

@@ -128,7 +128,7 @@ work is described in [Validation](VALIDATION.md).
 | Whether clicking, scrolling and resizing feel right | the owner found them poor in 1.0.0. With emulators every click, drag and resize hits; how it feels with the Pixel and a trackpad is open |
 | Sound on Windows | the test computers have no sound output |
 | Video in full 4K | the desktop has 3840 × 2160 pixels and clicks land where they should, but the emulator's video encoder only managed 1920 × 1080. Whether the Pixel's does more is open |
-| Why the taskbar is sometimes missing | seen in some runs with Android 17.0 and 17.2, and not once in 220 desktops that were opened to find the cause. The application starts Android's launcher again, which has brought the taskbar back in both [cases](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51737408379) that came up since, and in 24 of 24 trials |
+| Why the taskbar is sometimes missing | seen in some runs with Android 17.0 and 17.2, and not once on 148 desktops that were opened to find the cause and looked at. The application opens an empty desktop once more. If apps are open it starts Android's launcher again, which has brought the taskbar back in both [cases](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51737408379) that came up since, and in 24 of 24 trials |
 | Letters doubled or swapped while typing | seen on overloaded emulators: Android stops waiting for its on-screen keyboard after 2.5 seconds. Not expected on a phone, but not ruled out |
 | Display stays off if somebody switches *USB debugging* off meanwhile | Android ends everything that ADB has started. Pressing the power button twice brings it back |
 | Protected content stays black | Android enforces that |

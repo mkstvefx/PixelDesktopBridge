@@ -47,8 +47,8 @@ phone's software.
 switched off since. Restart the phone and connect it; PixelDesktopBridge will ask to prepare it if that is necessary.
 
 **The taskbar is missing.** Android's launcher sometimes takes it away while the phone is busy, for example right after a restart.
-Wait 20 seconds: PixelDesktopBridge notices it and starts the launcher again, while your windows stay open. If that does not help, the
-page *Desktop* offers *Open again*.
+Wait 20 seconds: PixelDesktopBridge notices it and opens an empty desktop once more. If apps are open it starts the launcher again, and
+your windows stay. If that does not help, the page *Desktop* offers *Open again*.
 
 **The taskbar disappears when I switch the phone off with its power button.** The button puts the phone to sleep, and Android hides the
 taskbar then. Use *Turn phone screen off* or `Ctrl+Shift+F9`, or choose *The phone's power button turns only its screen off* in the
