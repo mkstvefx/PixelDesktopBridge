@@ -10,13 +10,17 @@ import android.util.Log;
 import android.view.Choreographer;
 import android.view.View;
 
-/** Draws for as long as it is visible. Every five seconds it logs how many pictures there were and which pauses were too long. */
+/**
+ * Draws for as long as it is visible, or only counts when started with the extra "still". Every five seconds it logs how many
+ * pictures there were and which pauses were too long.
+ */
 public class Pace extends Activity implements Choreographer.FrameCallback {
     private static final long PERIOD = 5_000_000_000L;
     private static final long MILLISECOND = 1_000_000L;
 
     private Bars bars;
     private boolean isVisible;
+    private boolean isStill;
     private long begin;
     private long last;
     private long longest;
@@ -26,6 +30,7 @@ public class Pace extends Activity implements Choreographer.FrameCallback {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        isStill = getIntent().getBooleanExtra("still", false);
         bars = new Bars(this);
         setContentView(bars);
     }
@@ -67,7 +72,9 @@ public class Pace extends Activity implements Choreographer.FrameCallback {
             count = 0;
             late = 0;
         }
-        bars.invalidate();
+        if (!isStill) {
+            bars.invalidate();
+        }
         Choreographer.getInstance().postFrameCallback(this);
     }
 

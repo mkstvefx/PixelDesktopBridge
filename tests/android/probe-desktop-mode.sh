@@ -727,18 +727,26 @@ foreign() {
         launch "$VD_ID" -n "com.example.foreign.recent/com.example.foreign.$name"; sleep 4; handle com.example.foreign.recent "$name"
         sh_ am force-stop com.example.foreign.recent; sleep 1
     done
+    title "an app that opens without a window"
+    launch "$VD_ID" --windowingMode 1 -n com.example.foreign.recent/com.example.foreign.Plain; sleep 4
+    line_of com.example.foreign.recent; shot foreign-fullscreen
+    local task desk
+    task=$(line_of com.example.foreign.recent | awk '{ print $4 }'); desk=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "desk" { print $5; exit }')
+    echo "task $task to desk $desk: $(sh_ dumpsys activity service SystemUIService WMShell desktopmode moveTaskToDesk "$task" "$desk" | tail -3)"; sleep 4
+    handle com.example.foreign.recent Plain
     stop_scrcpy
 }
 
 taskbar_there() { sh_ "dumpsys window windows | grep -E '^ *(Window #|mDisplayId=)'" | awk -v d="mDisplayId=$VD_ID" '/Window #/ { t = /Taskbar/ } $1 == d && t { f = 1 } END { print f ? "taskbar window" : "no taskbar window" }'; }
 taskbar_state() { echo "$(taskbar_there) | launcher: $(sh_ dumpsys activity service TouchInteractionService 2> /dev/null | grep -iE 'FLAG_TASKBAR_HIDDEN|FLAG_STASHED_DEVICE_LOCKED|^ *mState=|appliedState' | sort -u | head -4 | paste -sd' ' | cut -c1-300)"; }
 
-# The phone's button itself, not a key that somebody injects.
-press_power() { "$ADB" emu event send EV_KEY:KEY_POWER:1 > /dev/null; sleep 0.1; "$ADB" emu event send EV_KEY:KEY_POWER:0 > /dev/null; }
+# The phone's button itself, not a key that Android is told about.
+press_power() { sh_ "for value in 1 0; do sendevent $BUTTON 1 116 \$value; sendevent $BUTTON 0 0 0; done"; }
 
 button() {
     title "button: the phone's power button while the desktop is open"
     sh_ id; sh_ ls -l /dev/input; sh_ getevent -lp | grep -E 'add device|name:|KEY_POWER'
+    BUTTON=$(sh_ getevent -lp | awk '/^add device/ { d = $4 } /KEY_POWER/ { print d; exit }'); echo "button: $BUTTON"
     sh_ locksettings set-pin 1234; sh_ settings put global stay_on_while_plugged_in 7
     # shellcheck disable=SC2086
     start_scrcpy button $DESKTOP
@@ -748,6 +756,8 @@ button() {
     sleep 2; sh_ settings put global power_button_short_press 0; sleep 1
     for n in 1 2 3; do press_power; sleep 1.5; echo "press $n: $(wc -l < "$OUT/button.txt") lines"; done; cat "$OUT/button.txt"
     kill $listener 2> /dev/null; now; taskbar_state
+    "$ADB" shell "while dd if=$BUTTON bs=24 count=1 2> /dev/null | od -An -tx1; do echo; done" > "$OUT/button.txt" 2>&1 & listener=$!
+    sleep 1; press_power; sleep 1; echo "read from the device: $(tr -s '\n' < "$OUT/button.txt" | paste -sd';')"; kill $listener 2> /dev/null
     title "the button does nothing by itself, the panel is switched off instead"
     sh_ cmd display power-off 0; sleep 4; now; taskbar_state; shot button-panel-off
     title "with the button as Android has it, while the panel is dark"
@@ -763,19 +773,23 @@ button() {
 pace() {
     title "pace: how evenly do pictures come?"
     install_foreign; sh_ cmd display get-displays | cut -c1-900 | head -4
-    local load what fps status
-    status='cmd display get-displays; dumpsys power; dumpsys window policy; dumpsys activity containers'
+    local load what fps panel status
+    status='cmd display get-displays; dumpsys power; dumpsys window policy; dumpsys activity containers; dumpsys window windows'
     for fps in 60 120; do
         # shellcheck disable=SC2086
         start_scrcpy "pace$fps" $DESKTOP --max-fps=$fps
-        apps "$VD_ID" > /dev/null; launch "$VD_ID" -n com.example.foreign.recent/com.example.foreign.Pace; sleep 4
-        sh_ dumpsys display | grep -iE 'mRequestedRefreshRate|renderFrameRate' | grep -oiE '(mRequestedRefreshRate=|renderFrameRate )[0-9.]+' | sort | uniq -c
-        for load in "" "$status > /dev/null; dumpsys window windows | grep -cE '^ *(Window #|mDisplayId=)'" "$status > /dev/null"; do
-            title "$fps, the phone is asked every second: ${load:-nothing}"; clear_log
-            if [ -n "$load" ]; then "$ADB" shell "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do $load; sleep 1; done" > /dev/null & fi
-            sleep 17; "$ADB" logcat -d -s Pace:I | sed -n 's/.*Pace *: /    /p'; grep -a ' fps' "$LOG" | tail -4 | sed 's/^/    /'; wait_quiet
+        # Without drawing, because that is what takes a computer without a graphics card so long.
+        launch "$VD_ID" -n com.example.foreign.recent/com.example.foreign.Pace --ez still true; sleep 4
+        sh_ dumpsys display | grep -oiE '(mRequestedRefreshRate=|renderFrameRate )[0-9.]+' | sort | uniq -c
+        for panel in on off; do
+            [ $panel = off ] && { sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 2; }
+            for load in "" "$status > /dev/null"; do
+                title "$fps, panel $panel ($(built_in)), the phone is asked every second: ${load:-nothing}"; clear_log
+                if [ -n "$load" ]; then "$ADB" shell "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do $load; sleep 1; done" > /dev/null & fi
+                sleep 17; "$ADB" logcat -d -s Pace:I | sed -n 's/.*Pace *: /    /p'; wait_quiet
+            done
         done
-        stop_scrcpy
+        sh_ cmd display power-reset 0; sleep 2; stop_scrcpy
     done
     for what in "dumpsys activity containers" "dumpsys window windows" "dumpsys window policy" "dumpsys power" "cmd display get-displays"; do
         echo "$what: $(sh_ "s=\$(date +%s%N); for i in 1 2 3 4 5; do $what > /dev/null; done; e=\$(date +%s%N); echo \$(((e - s) / 5000000)) ms") $(sh_ "$what | wc -c") bytes"
