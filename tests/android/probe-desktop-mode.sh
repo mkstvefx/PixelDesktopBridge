@@ -377,6 +377,39 @@ taskbar() {
     done
 }
 
+launcher_state() {
+    echo "launcher: $(sh_ 'ps -A -o PID,ETIME,S,NAME | grep nexuslauncher' | paste -sd' ')"
+    sh_ dumpsys activity processes | grep -E 'nexuslauncher' | cut -c1-200 | head -8
+    timeout 60 "$ADB" logcat -d 2>/dev/null | grep -iE 'taskbar|TouchInteractionService|SystemDecorations|FATAL|ANR in|nexuslauncher|OutOfMemory|leaked' | cut -c1-260 | tail -120
+    sh_ dumpsys activity service TouchInteractionService | grep -iE 'taskbar|unlocked|display' | cut -c1-200 | head -60
+}
+
+churn() {
+    title "churn: one desktop after the other, for a quarter of an hour"
+    local number missing=0 begin=$SECONDS first
+    for number in $(seq 1 60); do
+        [ $((SECONDS - begin)) -lt 840 ] || break
+        echo "desktop $number, $((SECONDS - begin)) s, load $(sh_ cat /proc/loadavg | cut -d' ' -f1)"; clear_log
+        # The first display is gone after a moment, as on a computer that cannot play sound.
+        # shellcheck disable=SC2086
+        "$SCRCPY" --no-audio --render-driver=software $DESKTOP > /dev/null 2>&1 &
+        first=$!; sleep $((1 + number % 5)); kill -TERM $first; wait $first 2>/dev/null
+        # shellcheck disable=SC2086
+        start_scrcpy "churn" $DESKTOP > /dev/null
+        if taskbars 25; then missing=0; else
+            missing=$((missing + 1)); echo "MISSING, $missing times in a row"
+            if [ $missing = 1 ]; then launcher_state; shot "churn-$number"; fi
+            if [ $missing = 3 ]; then
+                echo "remedy, another start of the launcher:"; sh_ am force-stop com.google.android.apps.nexuslauncher
+                if taskbars 60; then echo "HEALED on the same display"; else launcher_state; fi
+                missing=0
+            fi
+        fi
+        [ $((number % 3)) != 0 ] || launch "$VD_ID" -a android.settings.SETTINGS > /dev/null
+        stop_scrcpy > /dev/null
+    done
+}
+
 flex() {
     title "flex: the desktop follows the size of the client window"
     start_scrcpy flex --new-display=1600x900/$DPI --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake --flex-display
@@ -588,7 +621,7 @@ overlay() {
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|flex|sizes|sound|keep|panel|killed|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|churn|flex|sizes|sound|keep|panel|killed|lock|overlay) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
