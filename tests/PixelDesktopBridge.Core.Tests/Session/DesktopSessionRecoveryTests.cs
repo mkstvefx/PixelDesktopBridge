@@ -189,7 +189,7 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
         Assert.Equal(SessionFailure.Client, session.State.Error?.Kind);
         Assert.Equal(["Could not open video device"], session.State.Error?.Details);
         Assert.Equal(3, Phone.Clients.Count);
-        Assert.Equal("restored on request", Phone.Log.Last());
+        Assert.Equal("restored on request", Phone.LastWord);
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
 
         Assert.Null(session.State.Error);
         Assert.Contains(Log.Lines, l => l.Contains("did not close in time", StringComparison.Ordinal) || OperatingSystem.IsWindows());
-        Assert.Equal("restored on request", Phone.Log.Last());
+        Assert.Equal("restored on request", Phone.LastWord);
     }
 
     [Fact]
@@ -268,7 +268,7 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
         await session.Completion.WaitAsync(Token);
 
         Assert.Equal(SessionFailure.Client, session.State.Error?.Kind);
-        Assert.Equal("restored on request", Phone.Log.Last());
+        Assert.Equal("restored on request", Phone.LastWord);
     }
 
     [Fact]

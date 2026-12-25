@@ -47,6 +47,9 @@ internal sealed partial class FakePhone
     /// <summary>Everything that was done to the phone, in order.</summary>
     public ConcurrentQueue<string> Log { get; } = new();
 
+    /// <summary>What the phone did last. It can notice a moment later that a client is gone, if that one did not end in an orderly way.</summary>
+    public string LastWord => Log.Last(l => l != "client gone");
+
     /// <summary>Every scrcpy that was started, the last one last.</summary>
     public ConcurrentQueue<FakeClient> Clients { get; } = new();
 

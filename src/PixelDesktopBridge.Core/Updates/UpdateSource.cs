@@ -168,6 +168,7 @@ public sealed partial class UpdateSource : IDisposable
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[128 * 1024];
         long total = 0;
+        long reported = -1;
         int count;
         while ((count = await from.ReadAsync(buffer, alive.Token).ConfigureAwait(false)) > 0)
         {
@@ -180,9 +181,12 @@ public sealed partial class UpdateSource : IDisposable
 
             hash.AppendData(buffer, 0, count);
             await to.WriteAsync(buffer.AsMemory(0, count), alive.Token).ConfigureAwait(false);
-            if (length > 0)
+
+            // Data arrives in thousands of small pieces. A window that draws every one of them does nothing else.
+            if (length > 0 && Math.Min(100, 100 * total / length.Value) is long percent && percent != reported)
             {
-                progress?.Report(Math.Min(1, (double)total / length.Value));
+                reported = percent;
+                progress?.Report(percent / 100.0);
             }
         }
 

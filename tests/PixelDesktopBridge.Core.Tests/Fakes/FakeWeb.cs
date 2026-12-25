@@ -41,7 +41,23 @@ internal sealed class FakeWeb : HttpMessageHandler
         }
 
         return _files.Count == 0 ? throw new HttpRequestException("No such host is known.")
-            : _files.TryGetValue(address, out byte[]? file) ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(file) }
+            : _files.TryGetValue(address, out byte[]? file) ? new HttpResponseMessage(HttpStatusCode.OK) { Content = InPieces(file) }
             : new HttpResponseMessage(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>A real connection delivers at most 16 KB at a time. This one is slower.</summary>
+    private static StreamContent InPieces(byte[] file)
+    {
+        var content = new StreamContent(new PieceStream(file));
+        content.Headers.ContentLength = file.Length;
+        return content;
+    }
+
+    private sealed class PieceStream(byte[] file) : MemoryStream(file)
+    {
+        public override int Read(Span<byte> buffer) => base.Read(buffer[..Math.Min(buffer.Length, 500)]);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            base.ReadAsync(buffer[..Math.Min(buffer.Length, 500)], cancellationToken);
     }
 }

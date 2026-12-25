@@ -95,6 +95,19 @@ public sealed class UpdateSourceTests : IDisposable
         Assert.False(Directory.Exists(_folder));
     }
 
+    /// <summary>More than that keeps the window too busy to show it.</summary>
+    [Fact]
+    public async Task Reports_every_percent_once()
+    {
+        _web.Publish("1.0.1");
+        AppUpdate update = (await _updates.FindAsync("1.0.0", Token))!;
+        var progress = new Reports();
+
+        await _updates.DownloadAsync(update, progress, Token);
+
+        Assert.Equal(Enumerable.Range(0, 101).Select(percent => percent / 100.0), progress);
+    }
+
     [Fact]
     public async Task A_file_that_was_not_published_is_removed()
     {
@@ -116,5 +129,11 @@ public sealed class UpdateSourceTests : IDisposable
 
         await Assert.ThrowsAsync<UpdateException>(() => _updates.DownloadAsync(update, cancellationToken: Token));
         Assert.False(Directory.Exists(_folder));
+    }
+
+    /// <summary>Unlike Progress, it is told in order and at once.</summary>
+    private sealed class Reports : List<double>, IProgress<double>
+    {
+        public void Report(double value) => Add(value);
     }
 }

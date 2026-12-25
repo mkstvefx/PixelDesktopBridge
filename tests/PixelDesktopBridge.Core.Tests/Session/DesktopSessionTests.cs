@@ -46,7 +46,7 @@ public sealed class DesktopSessionTests : SessionTest
         Assert.Contains("can host apps: False", session.State.Error?.Details[0], StringComparison.Ordinal);
         Assert.DoesNotContain(SessionPhase.Running, phases);
         Assert.Equal(2, Phone.Clients.Count);
-        Assert.Equal("restored on request", Phone.Log.Last());
+        Assert.Equal("restored on request", Phone.LastWord);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class DesktopSessionTests : SessionTest
 
         Assert.Equal((SessionPhase.Ended, null), (session.State.Phase, session.State.Error));
         Assert.Single(Phone.Clients);
-        Assert.Equal("restored on request", Phone.Log.Last());
+        Assert.Equal("restored on request", Phone.LastWord);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class DesktopSessionTests : SessionTest
         await session.StopAsync().WaitAsync(TimeSpan.FromSeconds(5), Token);
 
         Assert.Equal((SessionPhase.Ended, null), (session.State.Phase, session.State.Error));
-        Assert.Equal("restored on request", Phone.Log.Last());
+        Assert.Equal("restored on request", Phone.LastWord);
         await Phone.Clients.Last().Gone.WaitAsync(TimeSpan.FromSeconds(5), Token);
     }
 

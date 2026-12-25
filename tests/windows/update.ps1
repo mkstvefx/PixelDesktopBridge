@@ -62,7 +62,7 @@ try {
     [void](Wait-Element UpdateNow)
     $begin = Get-Date
     Invoke-Element UpdateNow
-    if (-not $app.WaitForExit(2000)) { Save-Screen update-start }
+    if (-not $app.WaitForExit(5000)) { Save-Screen update-start }
     if (-not $app.WaitForExit(60000)) { Save-Screen update-stuck; throw 'the application does not close for the update' }
     "closed after $([int]((Get-Date) - $begin).TotalSeconds) s"
     foreach ($attempt in 1..240) {
