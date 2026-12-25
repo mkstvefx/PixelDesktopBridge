@@ -41,6 +41,12 @@ $github = Start-Process python "$env:TEMP\github.py", $site, "$env:TEMP\cert.pem
 try {
     Add-Content $hosts "`r`n127.0.0.1 github.com"
     Clear-DnsClientCache
+    # The application asks once when it starts, so the answer has to be ready.
+    foreach ($attempt in 1..120) {
+        if (Get-NetTCPConnection -State Listen -LocalPort 443 -ErrorAction SilentlyContinue) { break }
+        if ($github.HasExited -or $attempt -eq 120) { throw "the stand-in for GitHub did not start: $(Get-Content requests.txt)" }
+        Start-Sleep -Milliseconds 500
+    }
 
     # A file that is not the published one is not installed.
     "$('0' * 64)  $name" | Set-Content $list
