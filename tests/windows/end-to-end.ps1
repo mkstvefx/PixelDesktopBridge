@@ -154,7 +154,7 @@ $env:PDB_ALLOW_EMULATOR = '1'
 $app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
 try {
     Write-Title 'prepare the phone'
-    Wait-Text Situation '^Prepare ' 120
+    Wait-Text Situation '^Prepare ' 400 # Until then the phone is still starting, which takes an emulator without a graphics card minutes.
     Save-Screen prepare
     Wait-Settled
     Invoke-Element MainAction
