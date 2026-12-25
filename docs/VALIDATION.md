@@ -151,7 +151,8 @@ Read in Android's source, then measured. The words in brackets are the scenarios
   silence. When it is gone, the computer plays again, without a new session. The emulator pretends to have the headset. *(sound)*
 - **During a call** of 400 Hz while a video plays 1000 Hz, the computer records the video only, whether the call is on the earpiece, the
   loudspeaker or the headset. A call that begins in the middle of a video changes nothing for longer than a moment. Before the repair Android moved the video to
-  the call's device in every case. The call is one like those of messengers; a call through the phone network has not been tested. *(sound)*
+  the call's device in every case. If the call would follow the video to the headphones, because the phone has one output for both, the computer plays the video
+  instead and the call returns. The call is one like those of messengers; a call through the phone network has not been tested. *(sound)*
 
 **Wallpaper**
 
