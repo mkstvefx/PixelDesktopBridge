@@ -149,12 +149,14 @@ try {
     Write-Title 'prepare the phone'
     Wait-Text Situation '^Prepare ' 120
     Save-Screen prepare
+    Wait-Settled
     Invoke-Element MainAction
     Invoke-Element 'Prepare and restart' -Name
     Wait-Text Situation 'is restarting' 30
     Wait-Text Situation 'is ready$' 400
     Assert-That 'the developer option for floating windows is on' ((Invoke-Phone 'settings get global enable_freeform_support') -eq '1')
     Save-Screen ready
+    Wait-Settled
 
     Test-Part 'the hardware test, with this script as the person' {
         Invoke-Element Diagnostics

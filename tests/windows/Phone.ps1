@@ -62,6 +62,19 @@ function Wait-Phone([string]$What, [scriptblock]$Condition, [int]$Seconds = 40) 
     throw "$What did not happen within $Seconds s"
 }
 
+# Waits until Android has started its apps in the background. Until then, an emulator with four cores has the work of twenty, and its
+# apps do not answer. This only waits: whatever comes afterwards has to pass all the same.
+function Wait-Settled([double]$Load = 3, [int]$Seconds = 420) {
+    $begin = Get-Date
+    do {
+        $now = "$(Invoke-Phone 'cat /proc/loadavg')".Split(' ')[0]
+        $value = if ($now -match '^[0-9.]+$') { [double]::Parse($now, [cultureinfo]::InvariantCulture) } else { 99 }
+        if ($value -lt $Load) { break }
+        Start-Sleep 5
+    } while (((Get-Date) - $begin).TotalSeconds -lt $Seconds)
+    Write-Host "the phone's load is $now after $([int]((Get-Date) - $begin).TotalSeconds) s"
+}
+
 # Brings the window with Android's desktop to the front.
 function Show-Desktop {
     $window = Wait-Phone 'opening the window of the desktop' {
