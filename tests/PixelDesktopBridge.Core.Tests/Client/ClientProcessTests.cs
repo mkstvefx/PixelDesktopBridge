@@ -70,6 +70,23 @@ public sealed class ClientProcessTests : IAsyncLifetime
         await process.FirstPicture.WaitAsync(Token);
     }
 
+    [Theory]
+    [InlineData("INFO: Texture: 1920x1080")]
+    [InlineData("INFO: Texture (D3D11VA): 1664x848")] // a computer whose graphics card decodes the video
+    [InlineData("INFO: 24 fps")] // pictures are drawn, so there was a first one
+    public async Task Every_sign_of_a_picture_counts(string line)
+    {
+        await using ClientProcess process = Start([]);
+        FakeClient client = await _started.Task.WaitAsync(Token);
+
+        await client.PrintAsync("INFO: 0 fps");
+        await client.PrintAsync("[server] INFO: New display: 1920x1080/160 (id=7)");
+        await process.Display.WaitAsync(Token);
+        Assert.False(process.FirstPicture.IsCompleted);
+        await client.PrintAsync(line);
+        await process.FirstPicture.WaitAsync(Token);
+    }
+
     [Fact]
     public async Task Disposing_ends_the_process()
     {

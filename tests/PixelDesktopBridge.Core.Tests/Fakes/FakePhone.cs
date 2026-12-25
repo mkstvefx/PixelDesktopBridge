@@ -24,6 +24,18 @@ internal sealed partial class FakePhone
     private string _desktopSize = "";
     private int _density;
 
+    /// <summary>Android ignores requests for another density.</summary>
+    public bool InsistsOnDensity { get; set; }
+
+    /// <summary>What the part of scrcpy on the phone does when the window gets another size.</summary>
+    public void Resize(int width, int height, int density)
+    {
+        lock (_lock)
+        {
+            (_desktopSize, _density) = ($"{width}x{height}", density);
+        }
+    }
+
     public FakePhone(FakeAdbServer server)
     {
         _server = server;
@@ -34,6 +46,9 @@ internal sealed partial class FakePhone
 
     /// <summary>Everything that was done to the phone, in order.</summary>
     public ConcurrentQueue<string> Log { get; } = new();
+
+    /// <summary>What the phone did last. It can notice a moment later that a client is gone, if that one did not end in an orderly way.</summary>
+    public string LastWord => Log.Last(l => l != "client gone");
 
     /// <summary>Every scrcpy that was started, the last one last.</summary>
     public ConcurrentQueue<FakeClient> Clients { get; } = new();
@@ -231,8 +246,10 @@ internal sealed partial class FakePhone
         Log.Enqueue($"display {display} {size}");
         await client.PrintAsync($"[server] INFO: New display: {size} (id={display})");
         await client.PrintAsync("INFO: Renderer: direct3d11");
+        await client.PrintAsync("INFO: Interop: d3d11va");
         await client.PrintAsync("INFO: Video decoding: d3d11va");
-        await client.PrintAsync($"INFO: Texture: {_desktopSize}");
+        await client.PrintAsync("INFO: FPS counter started");
+        await client.PrintAsync($"INFO: Texture (D3D11VA): {_desktopSize}");
         await client.PrintAsync("INFO: 60 fps");
         if (!ComputerPlaysSound && !client.Arguments.Contains("--no-audio"))
         {
@@ -394,6 +411,10 @@ internal sealed partial class FakePhone
         else if (command == "input keyevent 224")
         {
             IsAsleep = false;
+        }
+        else if (command.StartsWith("wm density ", StringComparison.Ordinal))
+        {
+            _density = InsistsOnDensity ? _density : int.Parse(command.Split(' ')[2], CultureInfo.InvariantCulture);
         }
         else if (command == "wm dismiss-keyguard")
         {

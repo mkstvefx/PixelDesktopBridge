@@ -119,4 +119,39 @@ public sealed class DesktopSessionControlTests : SessionTest
         Assert.Contains("set secure show_ime_with_hard_keyboard 1", Phone.Log);
         Assert.Single(Phone.Clients);
     }
+
+    [Fact]
+    public async Task The_scale_follows_the_size_of_the_window()
+    {
+        SessionOptions options = Options with { Client = Options.Client with { FollowsWindow = true, Density = 200 } };
+        DesktopSession session = await StartAsync(options);
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, Desktop.Density: 200 });
+
+        // A small window: scrcpy has lowered the density, and that is left alone.
+        Phone.Resize(900, 500, 133);
+        await UntilAsync(session, s => s.Desktop is { Width: 900, Density: 133 });
+        Assert.DoesNotContain(Phone.Log, l => l.StartsWith("wm density", StringComparison.Ordinal));
+
+        // Another scale is chosen, for which this window has no room. It comes as soon as there is.
+        await session.ApplyAsync(options with { Client = options.Client with { Density = 240 } }, Token);
+        Assert.Contains("wm density 133 -d 2", Phone.Log);
+        Phone.Resize(1920, 1080, 133);
+        await UntilAsync(session, s => s.Desktop is { Width: 1920, Density: 240 });
+        Assert.Contains("wm density 240 -d 2", Phone.Log);
+    }
+
+    [Fact]
+    public async Task A_phone_that_insists_on_a_density_is_asked_once()
+    {
+        Phone.InsistsOnDensity = true;
+        DesktopSession session = await StartAsync(Options with { Client = Options.Client with { FollowsWindow = true, Density = 200 } });
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, Desktop.Density: 200 });
+
+        Phone.Resize(1920, 1080, 150);
+        await UntilAsync(() => Phone.Log.Contains("wm density 200 -d 2"));
+        await Task.Delay(300, Token);
+
+        Assert.Single(Phone.Log, l => l.StartsWith("wm density", StringComparison.Ordinal));
+        Assert.Equal(SessionPhase.Running, session.State.Phase);
+    }
 }

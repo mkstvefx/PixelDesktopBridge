@@ -206,6 +206,26 @@ try {
         Start-Sleep 5; Save-Screen fullscreen
         Send-Keys Ctrl+Shift+F11
         Assert-Soon 'and back' { -not (Test-Fullscreen) }
+
+        # Somebody who maximizes the window does not want to see the taskbar of Windows.
+        $window = $Automation::FromHandle((Show-Desktop))
+        $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Maximized')
+        Assert-Soon 'maximizing makes the desktop fill the screen as well' { Test-Fullscreen }
+        Assert-Soon 'and Android follows' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1920x1080' }
+        Save-Screen maximized
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F11
+        Assert-Soon 'and back' { -not (Test-Fullscreen) }
+        Start-Sleep 3; Assert-That 'where it stays' (-not (Test-Fullscreen))
+
+        # In a small window the desktop stays one, with smaller things on it, and grows again with the window.
+        $size = $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
+        $before = $window.Current.BoundingRectangle
+        $size.Resize(900, 560)
+        Assert-Soon 'a small window makes everything smaller' { $now = Get-Desktop; $now.Width -lt 910 -and $now.Density -eq [Math]::Floor($now.Height * 160 / 600) } 30
+        Start-Sleep 5; Save-Screen small; $now = Get-Desktop; "desktop: $($now.Width)x$($now.Height), $($now.Density) dpi"
+        Assert-That 'the taskbar is there' ((Invoke-Phone "dumpsys window windows | grep -A 1 ' Taskbar}'") -match "mDisplayId=$($now.Id)\b")
+        $size.Resize($before.Width, $before.Height)
+        Assert-Soon 'and a large one everything as large as before' { (Get-Desktop).Density -eq $first.Density } 30
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F10
         Assert-Soon 'Ctrl+Shift+F10 shows the application' { [Input32]::GetForegroundWindow() -eq (Get-AppWindow).Current.NativeWindowHandle }
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12

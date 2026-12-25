@@ -103,7 +103,7 @@ public sealed record Situation(string Title, string Text, Tone Tone = Tone.Neutr
             "Stop desktop"),
         SessionPhase.Reconnecting => new(
             "The connection was interrupted",
-            $"{name} works as usual again. The desktop opens once more as soon as the phone is back.",
+            string.Join(" ", new[] { session.LastInterruption?.Message, $"{name} works as usual again. The desktop opens once more as soon as possible." }.OfType<string>()),
             Tone.Attention,
             MainAction.Stop,
             "Stop waiting",

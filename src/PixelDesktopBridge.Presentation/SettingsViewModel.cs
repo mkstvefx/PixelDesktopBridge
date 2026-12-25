@@ -108,10 +108,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             store,
             s => s.PointerMode,
             (s, v) => s with { PointerMode = v },
-            [(PointerMode.Seamless, "Moves in and out of the window"), (PointerMode.Captured, "Stays in the window")])
+            [(PointerMode.Seamless, "Windows pointer"), (PointerMode.Captured, "The phone's own pointer")])
         {
             Title = "Trackpad and mouse",
-            Explanation = "“Stays in the window” passes on movements only, as some games need it. Press the key for the desktop window to let the pointer go.",
+            Explanation = "The Windows pointer moves in and out of the desktop freely. The phone's own pointer looks as it does on a Pixel, with arrows at the edges of windows, and stays in the desktop until you press the key for the desktop window.",
         };
 
         Clipboard = new SwitchSetting(store, s => s.SyncClipboard, (s, v) => s with { SyncClipboard = v })
@@ -142,6 +142,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             Title = "Start in fullscreen",
         };
+        MaximizesToFullscreen = new SwitchSetting(store, s => s.MaximizesToFullscreen, (s, v) => s with { MaximizesToFullscreen = v })
+        {
+            Title = "Maximizing fills the whole screen",
+            Explanation = "Covers the taskbar of Windows as well. F11 brings the window back.",
+        };
         LocksPhoneAtEnd = new SwitchSetting(store, s => s.LocksPhoneAtEnd, (s, v) => s with { LocksPhoneAtEnd = v })
         {
             Title = "Lock the phone when the desktop is closed",
@@ -156,7 +161,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             new HotkeySetting(store, HotkeyAction.StopDesktop) { Title = "Stop desktop" },
         ];
         _all = [Resolution, Scale, FrameRate, Quality, Codec, Keyboard, ClientKey, PointerMovement, Audio];
-        _switches = [HardwareDecoding, OnScreenKeyboard, Clipboard, StartsAutomatically, StartsWithPanelOff, StartsFullscreen, LocksPhoneAtEnd];
+        _switches = [HardwareDecoding, OnScreenKeyboard, Clipboard, StartsAutomatically, StartsWithPanelOff, StartsFullscreen, MaximizesToFullscreen, LocksPhoneAtEnd];
     }
 
     private readonly IReadOnlyList<ChoiceSetting> _all;
@@ -191,6 +196,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     public SwitchSetting StartsWithPanelOff { get; }
 
     public SwitchSetting StartsFullscreen { get; }
+
+    public SwitchSetting MaximizesToFullscreen { get; }
 
     public SwitchSetting LocksPhoneAtEnd { get; }
 

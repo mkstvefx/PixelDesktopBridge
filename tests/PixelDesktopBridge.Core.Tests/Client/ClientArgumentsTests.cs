@@ -65,6 +65,22 @@ public sealed class ClientArgumentsTests
         Assert.DoesNotContain("--mouse=sdk", arguments);
     }
 
+    [Theory]
+    [InlineData(1280, 720, 200, 192)]
+    [InlineData(1650, 842, 200, 200)]
+    [InlineData(1300, 749, 200, 199)] // 199.7: rounded up it would be 599 units high, and a phone
+    [InlineData(900, 500, 200, 133)]
+    [InlineData(500, 900, 200, 133)]
+    [InlineData(300, 200, 200, 72)]
+    public void A_density_leaves_room_for_a_desktop(int width, int height, int wanted, int expected)
+    {
+        Assert.Equal(expected, ClientOptions.LimitDensity(wanted, width, height));
+
+        ClientOptions options = Options with { Width = width, Height = height, Density = wanted };
+        Assert.Contains($"--new-display={width}x{height}/{expected}", ClientArguments.ForDesktop(Serial, options));
+        Assert.Contains($"--new-display={width}x{height}/{wanted}", ClientArguments.ForDesktop(Serial, options with { FollowsWindow = true }));
+    }
+
     [Fact]
     public void A_desktop_that_follows_the_window_starts_with_its_size()
     {

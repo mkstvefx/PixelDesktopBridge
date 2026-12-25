@@ -51,7 +51,10 @@ bottom, move and resize them, switch between them: everything works as Android i
 - The phone has to be **unlocked** once for the desktop to open. If it is locked, unlock it by hand, or click *Unlock from here*
   and enter the PIN in the small window with the phone's lock screen. **That window stays black**, because Android shows a PIN pad
   to nobody but the person in front of the phone. Swipe up with the pointer, type the PIN, and press `Enter`.
-- The desktop **follows the size of its window**. For fullscreen press `F11`.
+- The desktop **follows the size of its window**. In a small window everything on it gets smaller, and larger again when the window
+  grows.
+- **For fullscreen** maximize the window or press `F11`. `F11` also brings the window back. If you prefer to keep the taskbar of Windows
+  next to a maximized window, switch *Maximizing fills the whole screen* off in the settings.
 - **To stop**, close the window of the desktop or click *Stop desktop*. Your apps stay open on the phone.
 - **If the cable comes loose**, the phone returns to normal by itself, at once. PixelDesktopBridge waits two minutes. If the
   phone is back by then, the desktop opens again with the same windows.
@@ -84,7 +87,11 @@ keyboard that is plugged into the phone.
 *Keyboard layout*, *Choose on the phone*. The phone remembers it.
 
 The trackpad moves the pointer. Click, right-click, drag, scroll with two fingers, `Ctrl`+click and `Shift`+click do what they do
-in any desktop. The pointer moves in and out of the window freely.
+in any desktop. The pointer moves in and out of the window freely. It is the pointer of Windows, so it does not turn into an arrow
+at the edge of an Android window. You can drag the edge all the same.
+
+**If you prefer Android's own pointer**, with those arrows, choose *The phone's own pointer* under *Trackpad and mouse* in the
+settings. Click into the desktop to use it. It stays there until you press the right `Ctrl` key.
 
 | Everywhere in Windows while a desktop is open | |
 |---|---|
@@ -126,19 +133,23 @@ wait until you click *Apply now*. Your apps stay open.
 | Setting | |
 |---|---|
 | Resolution | *Match the window* is the sharpest. 1280 × 720, 1920 × 1080, 2560 × 1440 and 3840 × 2160 are scaled to fit, with their proportions kept. |
-| Scale | Size of text and buttons on Android's desktop. *Automatic* makes them as large as in Windows. |
+| Scale | Size of text and buttons on Android's desktop. *Automatic* makes them as large as in Windows. In a small window, or with a low resolution, they are smaller than chosen, so that there is room for a desktop. |
 | Pictures per second | 60 or 30. Android draws this kind of display at 60 per second at most. |
 | Video quality, video format | Lower quality helps if the picture stutters or the phone gets warm. H.264 is the fastest. |
 | Decode video with the graphics card | Switch it off only if the picture shows errors. |
 | Keyboard | *USB keyboard*, or *Text only*, which uses the layout of the computer but lacks some keys. |
-| Trackpad and mouse | *Stays in the window* passes on movements only, as some games need it. |
+| Trackpad and mouse | The pointer of Windows, which moves in and out freely, or the phone's own, which stays in the desktop until you press the right `Ctrl` key. Some games need the phone's own. |
 | Play the phone's sound | Computer, both, or phone. |
 | Open the desktop when the phone is connected | PixelDesktopBridge has to be running. |
+| Maximizing fills the whole screen | Covers the taskbar of Windows as well. |
 | Lock the phone when the desktop is closed | Also when the cable is pulled. |
+| Look for new versions | Asks GitHub once a day while PixelDesktopBridge is open. |
 
 ## Update and uninstall
 
-**Update:** open the new installer. Settings are kept.
+**Update:** when there is a new version, PixelDesktopBridge says so. *Update now* downloads and installs it and opens the application
+again; an open desktop is closed for that. *Later* asks again the next time you start it. Under *Settings*, *About* you can check at any
+time, or switch this off. Opening a new installer by hand works as well. Settings are kept.
 
 **Uninstall:** *Settings*, *Apps*, *Installed apps*, *PixelDesktopBridge*. You are asked whether settings and logs are to be
 removed as well.

@@ -40,7 +40,7 @@ flowchart LR
 | App | The WinUI 3 shell: pages, dialogs, hotkeys, monitors. Contains no logic worth testing apart from Windows itself. | `src/PixelDesktopBridge.App` |
 | Guardian | A shell script that Core starts on the phone. The only part that changes the phone, and the one that restores it. | `src/PixelDesktopBridge.Core/Session/guardian.sh` |
 | scrcpy 5.2 | Open source, by Genymobile. The Windows program is the official release, checked against its published SHA-256. | downloaded by `packaging/get-programs.ps1` |
-| scrcpy server | The part of scrcpy that runs on the phone, built from the source of the same release with two small patches. | `packaging/scrcpy` |
+| scrcpy server | The part of scrcpy that runs on the phone, built from the source of the same release with three small patches. | `packaging/scrcpy` |
 | adb 37.0.4 | Google's, as contained in the release of scrcpy. | |
 
 Nothing is installed on the phone. The scrcpy server and the guardian are gone when the session ends.
@@ -105,9 +105,15 @@ If somebody presses the power button of the phone, that person wins: the panel s
 and passing on input is what scrcpy has done reliably for years. What it does not do is look after a phone: recognise and
 prepare it, start and restart sessions, switch the panel off against Android's will, restore everything. That is this project.
 
-**Two patches for the part on the phone.** scrcpy passes the left mouse button on as a finger, which suits phone apps. On a
+**Three patches for the part on the phone.** scrcpy passes the left mouse button on as a finger, which suits phone apps. On a
 desktop a finger cannot take hold of the edge of a window or select text, and Ctrl+click arrives without the Ctrl. The patches
-make the mouse a mouse. The Windows part needs no change and stays the official one.
+make the mouse a mouse. The third keeps a small window a desktop: below a height of 600 units Android's windows no longer fit, so the
+patch lowers the density together with the size, in one step. The Windows part needs no change and stays the official one.
+
+**Updates come from GitHub's releases.** `UpdateSource` reads `SHA256SUMS.txt` of the newest release, a file that every release has
+anyway. That takes no key, no server and no limit on requests. When the person agrees, the installer is downloaded and compared with
+its checksum, the application closes as always, which restores the phone, and starts the installer as its very last step. The
+installer opens the new version.
 
 **The desktop has a window of its own.** scrcpy's window could be embedded into the application's window, but windows of
 different processes that are nested lose focus, shortcuts and scaling in subtle ways. As a separate window the desktop behaves

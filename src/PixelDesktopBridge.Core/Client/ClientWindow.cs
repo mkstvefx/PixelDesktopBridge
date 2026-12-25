@@ -26,6 +26,20 @@ internal static partial class ClientWindow
     /// <summary>Presses F11 in the window, which is scrcpy's shortcut for fullscreen.</summary>
     public static bool ToggleFullscreen(nint window) => Activate(window) && OperatingSystem.IsWindows() && PressF11();
 
+    /// <summary>Takes a maximized window back to its former size, so that this is what fullscreen returns to.</summary>
+    public static void Restore(nint window)
+    {
+        const int Restore = 9;
+        if (OperatingSystem.IsWindows() && window != 0)
+        {
+            ShowWindow(window, Restore);
+        }
+    }
+
+    /// <summary>Whether the window is maximized. Null while it is minimized or fullscreen, or if there is none.</summary>
+    public static bool? IsMaximized(nint window) =>
+        !OperatingSystem.IsWindows() || window == 0 || IsIconic(window) || IsFullscreen(window) ? null : IsZoomed(window);
+
     /// <summary>True while the window covers a whole screen without borders.</summary>
     public static bool IsFullscreen(nint window)
     {

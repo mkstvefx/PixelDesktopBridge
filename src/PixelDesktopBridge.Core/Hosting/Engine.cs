@@ -4,6 +4,7 @@ using PixelDesktopBridge.Core.Diagnostics;
 using PixelDesktopBridge.Core.Phone;
 using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Settings;
+using PixelDesktopBridge.Core.Updates;
 
 namespace PixelDesktopBridge.Core.Hosting;
 
@@ -26,6 +27,9 @@ public sealed record EngineOptions
 
     internal ClientInstallation? Installation { get; init; }
 
+    /// <summary>Stands for the internet in tests.</summary>
+    internal HttpMessageHandler? Web { get; init; }
+
     internal SessionTimings Timings { get; init; } = SessionTimings.Default;
 }
 
@@ -44,6 +48,7 @@ public sealed class Engine : IAsyncDisposable
         Monitor = new DeviceMonitor(Adb, Server, Logger<DeviceMonitor>());
         Shell = new PhoneShell(Adb);
         GetScreens = options.GetScreens;
+        Updates = new UpdateSource(Path.Combine(options.DataFolder, "update"), Logger<UpdateSource>(), options.Web);
         Bridge = new Bridge(
             new SessionServices(Adb, Monitor, Shell, Installation, Log) { Timings = options.Timings },
             Settings,
@@ -76,12 +81,15 @@ public sealed class Engine : IAsyncDisposable
 
     public Bridge Bridge { get; }
 
+    public UpdateSource Updates { get; }
+
     /// <summary>Restores the phone if a session runs, then stops everything that was started.</summary>
     public async ValueTask DisposeAsync()
     {
         await Bridge.DisposeAsync().ConfigureAwait(false);
         await Monitor.DisposeAsync().ConfigureAwait(false);
         await Server.DisposeAsync().ConfigureAwait(false);
+        Updates.Dispose();
         Log.Dispose();
     }
 

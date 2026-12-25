@@ -62,6 +62,17 @@ function Save-Pages([string]$Name) {
     }
 }
 
+# Waits for a text in the window that contains something.
+function Wait-AnyText([string]$Part, [int]$Seconds = 60) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $end) {
+        $text = Get-AllText | Where-Object { $_.Contains($Part) } | Select-Object -First 1
+        if ($text) { return $text }
+        Start-Sleep -Milliseconds 300
+    }
+    throw "'$Part' did not appear within $Seconds s"
+}
+
 # Text of an element, or nothing if it is not there.
 function Get-Text([string]$Id) { (Find-Element $Id).Current.Name }
 

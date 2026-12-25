@@ -18,6 +18,9 @@ internal sealed class FakeAdbServer : IAsyncDisposable
     private readonly ConcurrentDictionary<int, Socket> _clients = new();
     private readonly ConcurrentDictionary<int, Socket> _shells = new();
     private readonly List<(StreamGate Gate, bool Proto)> _trackers = [];
+
+    /// <summary>Held while a list of devices is on its way, so that nobody who has just asked for it misses the next one.</summary>
+    private readonly SemaphoreSlim _telling = new(1, 1);
     private readonly Lock _lock = new();
     private readonly Task _acceptLoop;
     private int _nextClient;
@@ -53,17 +56,25 @@ internal sealed class FakeAdbServer : IAsyncDisposable
 
     public async Task SetDevicesAsync(string protoText, string lines)
     {
-        DevicesProtoText = protoText;
-        DevicesLines = lines;
-        (StreamGate Gate, bool Proto)[] trackers;
-        lock (_lock)
+        await _telling.WaitAsync();
+        try
         {
-            trackers = [.. _trackers];
-        }
+            DevicesProtoText = protoText;
+            DevicesLines = lines;
+            (StreamGate Gate, bool Proto)[] trackers;
+            lock (_lock)
+            {
+                trackers = [.. _trackers];
+            }
 
-        foreach ((StreamGate gate, bool proto) in trackers)
+            foreach ((StreamGate gate, bool proto) in trackers)
+            {
+                await gate.SendStringAsync(proto ? protoText : lines);
+            }
+        }
+        finally
         {
-            await gate.SendStringAsync(proto ? protoText : lines);
+            _telling.Release();
         }
     }
 
@@ -160,11 +171,19 @@ internal sealed class FakeAdbServer : IAsyncDisposable
                     return;
                 }
 
-                await gate.SendAsync("OKAY"u8.ToArray());
-                await gate.SendStringAsync(proto ? DevicesProtoText : DevicesLines);
-                lock (_lock)
+                await _telling.WaitAsync(_stop.Token);
+                try
                 {
-                    _trackers.Add((gate, proto));
+                    await gate.SendAsync("OKAY"u8.ToArray());
+                    await gate.SendStringAsync(proto ? DevicesProtoText : DevicesLines);
+                    lock (_lock)
+                    {
+                        _trackers.Add((gate, proto));
+                    }
+                }
+                finally
+                {
+                    _telling.Release();
                 }
 
                 await stream.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false, _stop.Token); // held open until the client leaves

@@ -23,6 +23,7 @@ public abstract class AppTest : IAsyncLifetime
             AdbPort = _server.Port,
             Installation = FakeClient.Installation,
             Timings = FakeEngine.Fast,
+            Web = Web,
         });
     }
 
@@ -37,6 +38,8 @@ public abstract class AppTest : IAsyncLifetime
     private protected UiThread Ui { get; } = new();
 
     private protected FakePhone Phone { get; }
+
+    private protected FakeWeb Web { get; } = new();
 
     private protected FakePlatform Platform { get; }
 

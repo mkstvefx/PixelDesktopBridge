@@ -58,7 +58,16 @@ card* off. If the desktop opens then, switch it on again to see which of the two
 **The picture stutters.** Choose a lower video quality, a smaller resolution or 30 pictures per second. Connect the phone directly
 to the computer. If the phone is hot, let it cool down; it slows itself down on purpose.
 
-**Everything is too small or too large.** Change *Scale*. It works at once.
+**Everything is too small or too large.** Change *Scale*. It works at once. In a small window things are smaller than chosen. Make the
+window larger, or maximize it.
+
+**The desktop closes and opens again about every 30 seconds.** Version 1.0.0 does that on computers with a graphics card. Install the
+newest version.
+
+**The taskbar of Windows is visible in fullscreen.** Press `F11`, or switch *Maximizing fills the whole screen* on in the settings.
+
+**There are three buttons (◀ ● ■) in the taskbar.** They are Android's, and appear if the phone uses *3-button navigation*. On the
+phone: *Settings*, *System*, *Navigation mode*, *Gesture navigation*.
 
 **An app stays black.** It protects its content from being recorded. Android enforces that, and PixelDesktopBridge does not get
 around it.

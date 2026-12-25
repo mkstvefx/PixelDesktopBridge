@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "PixelDesktopBridge.ico"));
         SetSize();
         AppWindow.Closing += OnClosing;
+        _platform.UpdateReady += OnUpdateReady;
         Activated += OnActivated;
         Navigation.SelectedItem = DashboardItem;
         App.Start();
@@ -102,9 +103,30 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        await RestoreAndCloseAsync();
+    }
+
+    private async void OnUpdateReady(string installer)
+    {
+        if (!_isClosing)
+        {
+            _isClosing = true;
+            ClosingText.Text = "Starting the update";
+            await RestoreAndCloseAsync(() => Task.Run(() => Program.StartInstaller(installer)));
+        }
+    }
+
+    /// <param name="last">What remains to be done when the phone is restored.</param>
+    private async Task RestoreAndCloseAsync(Func<Task>? last = null)
+    {
         ClosingCover.Visibility = Visibility.Visible;
         await App.DisposeAsync();
         _platform.Dispose();
+        if (last is not null)
+        {
+            await last();
+        }
+
         _mayClose = true;
         Close();
     }

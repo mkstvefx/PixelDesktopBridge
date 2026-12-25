@@ -65,8 +65,15 @@ Name: "{autodesktop}\PixelDesktopBridge"; Filename: "{app}\PixelDesktopBridge.ex
 
 [Run]
 Filename: "{app}\PixelDesktopBridge.exe"; Description: "{cm:LaunchProgram,PixelDesktopBridge}"; Flags: nowait postinstall skipifsilent
+; The application has started this setup to replace itself, see Program.cs.
+Filename: "{app}\PixelDesktopBridge.exe"; Flags: nowait runasoriginaluser; Check: IsUpdate
 
 [Code]
+function IsUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
+end;
+
 function IsInUse(const Name: String): Boolean;
 var
   Stream: TFileStream;

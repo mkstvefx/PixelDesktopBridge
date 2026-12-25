@@ -57,12 +57,18 @@ public sealed record WindowPlacement(int X, int Y, int Width, int Height);
 /// <summary>Everything that is decided before the desktop window opens. Changing any of it takes a restart of the client.</summary>
 public sealed record ClientOptions
 {
+    /// <summary>Below this height or width in its own units Android arranges the desktop like a phone, and squeezes the windows on it.</summary>
+    private const int SmallestDesktop = 600;
+
+    /// <summary>Android refuses less.</summary>
+    private const int SmallestDensity = 72;
+
     /// <summary>Size of Android's desktop in pixels.</summary>
     public required int Width { get; init; }
 
     public required int Height { get; init; }
 
-    /// <summary>Android's density in dots per inch. 160 is 100 %.</summary>
+    /// <summary>Android's density in dots per inch where the desktop has room for it, see <see cref="LimitDensity"/>. 160 is 100 %.</summary>
     public required int Density { get; init; }
 
     /// <summary>Android's desktop takes the size of the window whenever that changes.</summary>
@@ -92,4 +98,11 @@ public sealed record ClientOptions
     public WindowPlacement? Placement { get; init; }
 
     public string Title { get; init; } = "Pixel desktop";
+
+    /// <summary>
+    /// The density for a desktop of this size: the wanted one, or less if there is no room for it. Rounded down, because one unit
+    /// less than the smallest desktop is not a desktop. The part of scrcpy on the phone calculates it in the same way.
+    /// </summary>
+    public static int LimitDensity(int density, int width, int height) =>
+        Math.Min(density, Math.Max(Math.Min(width, height) * 160 / SmallestDesktop, SmallestDensity));
 }

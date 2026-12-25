@@ -1,12 +1,43 @@
 # Changelog
 
+## 1.0.1
+
+Repairs what the first test with a real Pixel 9 Pro XL has shown. **If you have 1.0.0, please install this version:** download
+`PixelDesktopBridge-1.0.1-x64-setup.exe` and open it. Settings are kept. It is not signed, so Windows may ask first: *More info*,
+*Run anyway*. From this version on, updates need two clicks.
+
+These repairs are tested automatically with Android 17 emulators, and **not yet confirmed with a real Pixel**.
+
+**Repaired**
+
+- **The desktop was interrupted again and again, about every 30 seconds.** On computers that decode the video with the graphics card,
+  PixelDesktopBridge did not notice that the picture had arrived, and closed a desktop that worked. For the same reason the buttons
+  on the page *Desktop* could not be used: fullscreen, and the phone's screen.
+- **In a small window** Android squeezed apps and windows. Now everything on the desktop gets smaller together with the window, and as
+  large as before when the window grows.
+- After an interruption, the application says what the reason was.
+
+**New**
+
+- **Updates:** PixelDesktopBridge says when there is a new version. *Update now* downloads it, checks it, installs it and opens it.
+  *Later* asks again the next time. This can be switched off in the settings.
+- **Maximizing the desktop fills the whole screen**, without the taskbar of Windows. `F11` brings the window back. This can be switched
+  off as well.
+- The setting *Trackpad and mouse* now says what it does: with *The phone's own pointer* you see Android's pointer, which turns into an
+  arrow at the edges of windows. It stays in the desktop until you press the right `Ctrl` key.
+
+**Known**
+
+- With the Windows pointer, which is the default, there is no arrow at the edges of Android's windows. They can be resized there all the
+  same.
+
 ## 1.0.0
 
 The first official release. It is tested automatically with Android 17 emulators on Windows, and **not yet with a real Pixel**. The
 [hardware test](docs/HARDWARE_TESTS.md) that is built in shows in five minutes whether everything works with yours.
 
-**To install**, download `PixelDesktopBridge-1.0.0-x64-setup.exe` and open it. It is not signed, so Windows may ask first: *More info*,
-*Run anyway*. The [user guide](docs/USER_GUIDE.md) says how to connect the phone.
+**To install**, download `PixelDesktopBridge-1.0.0-x64-setup.exe` and open it. It is not signed, so Windows may ask first: *More
+info*, *Run anyway*. The [user guide](docs/USER_GUIDE.md) says how to connect the phone.
 
 **Works, tested with Android 17 emulators**
 

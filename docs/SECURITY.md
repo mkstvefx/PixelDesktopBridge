@@ -7,8 +7,9 @@ contact, without any details.
 
 ## In short
 
-- Everything runs over the USB cable, between your phone and your computer. There is no server, no account, no telemetry and no
-  automatic update.
+- Everything runs over the USB cable, between your phone and your computer. There is no server, no account and no telemetry.
+- The only connection to the internet is the question whether there is a new version. Nothing is installed before you click *Update
+  now*, and the question can be switched off.
 - No root, no unlocked bootloader, no app on the phone. Nothing of Android's protection is switched off.
 - What it changes on the phone during a session, the phone itself takes back when the session ends, also after a crash or a
   pulled cable.
@@ -35,6 +36,7 @@ unlocked phone on a cable has the access described above. If the computer is los
 | ADB is never reachable from outside | ADB listens on `127.0.0.1` only. PixelDesktopBridge never starts it with `-a`, never uses `adb tcpip`, and switches ADB's search for wireless phones off. Phones that are connected over a network are refused. If another program, such as Android Studio, has started ADB before, that program's options apply. |
 | No unnecessary ports | Two, both on `127.0.0.1`: ADB's (5037), and one of 27183 to 27199 for a few seconds, while scrcpy opens a window. No firewall rule is needed. |
 | No commands from elsewhere | Commands for the phone are constants with numbers filled in, all in [PhoneShell.cs](../src/PixelDesktopBridge.Core/Phone/PhoneShell.cs) and [guardian.sh](../src/PixelDesktopBridge.Core/Session/guardian.sh). No text from the phone, a file or a setting becomes part of a command. Programs are started with separate arguments, never through a command prompt. |
+| Updates come from this project only | The application asks `github.com` for the checksums of the newest release, over HTTPS. The address of the installer is fixed apart from the version, whose form is checked, and a file that does not match its checksum is deleted. The request contains the name of the application and nothing about you, your computer or your phone. See [below](#updates) for what this cannot protect from. |
 | What a device says is checked | Answers are parsed strictly, have a size limit and a time limit, and only expected values have an effect. The guardian accepts six commands and five settings; it ignores everything else. |
 | As few permissions as possible | The application runs as a normal user, and so does its installer. On the phone it is Android's `shell` user, which every ADB connection is. |
 | Nothing confidential in logs | The phone's serial number and the name of your Windows profile are replaced before a line is written. Names of files and apps, what you type and what you copy are not logged. Logs stay on your computer, for ten days of use. |
@@ -45,10 +47,17 @@ unlocked phone on a cable has the access described above. If the computer is los
 ## What is on the phone during a session
 
 - scrcpy's server, a file of 100 kB that ADB copies to `/data/local/tmp` and starts. It removes itself when it ends. It is
-  [scrcpy 5.2](https://github.com/Genymobile/scrcpy), built from source with two small
-  [patches](../packaging/scrcpy) for mouse and modifier keys.
+  [scrcpy 5.2](https://github.com/Genymobile/scrcpy), built from source with three small
+  [patches](../packaging/scrcpy) for mouse, modifier keys and small windows.
 - The guardian, a script that is passed to the phone's shell and is not stored. It notes the original settings in
   `/data/local/tmp/pixeldesktopbridge.state`, and deletes the file when they are restored.
+
+## Updates
+
+An update is as trustworthy as this project's page on GitHub. The checksum comes from the same place as the installer, so it finds
+damaged and exchanged files, but not an intruder who publishes a release with the owner's account. Only a signature could do that, and
+the installer is not signed yet. Files that a browser downloads are checked by Windows SmartScreen when they are opened. An update is
+downloaded by the application itself, so this question does not appear; your virus scanner still checks the file.
 
 ## What you should know
 
@@ -65,7 +74,7 @@ unlocked phone on a cable has the access described above. If the computer is los
 
 ## How this is checked
 
-Last review: 25 December 2026, version 1.0.0. It was done with what the table names, not by an independent auditor.
+Last review: 25 December 2026, version 1.0.1. It was done with what the table names, not by an independent auditor.
 
 | | How | Result |
 |---|---|---|

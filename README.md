@@ -2,8 +2,9 @@
 A Windows application that brings Google's native Android Desktop Mode to your PC through a USB connection. Features real Android floating windows, laptop keyboard and trackpad integration, independent phone screen control, clipboard synchronization, audio forwarding, and seamless session management. Built specifically for Google Pixel devices. 
 
 > [!NOTE]
-> Every version is tested automatically with Android 17 emulators on Windows. It **has not been tested with a real Pixel yet**. If
-> something does not work with yours, please [report it](https://github.com/mkstvefx/PixelDesktopBridge/issues).
+> Every version is tested automatically with Android 17 emulators on Windows. A first test with a real Pixel 9 Pro XL has shown faults
+> in version 1.0.0. Version 1.0.1 repairs them, which is **not yet confirmed with a real Pixel**. If something does not work with
+> yours, please [report it](https://github.com/mkstvefx/PixelDesktopBridge/issues).
 
 ![Android 17's desktop in a window on Windows](docs/images/desktop.jpg)
 
@@ -11,8 +12,8 @@ A Windows application that brings Google's native Android Desktop Mode to your P
 
 ## Download
 
-**[Download PixelDesktopBridge 1.0.0 for Windows](https://github.com/mkstvefx/PixelDesktopBridge/releases/download/v1.0.0/PixelDesktopBridge-1.0.0-x64-setup.exe)**
-· [all files and release notes](https://github.com/mkstvefx/PixelDesktopBridge/releases/tag/v1.0.0)
+**[Download the newest version for Windows](https://github.com/mkstvefx/PixelDesktopBridge/releases/latest)**: on that page, under
+*Assets*, click the file that ends in `-setup.exe`.
 
 You need a Google Pixel with **Android 17**, a computer with **Windows 11 or Windows 10** (version 1809 or later, 64 bit), and a USB
 cable that carries data. Everything else is in the installer.
@@ -31,6 +32,7 @@ cable that carries data. Everything else is in the installer.
 - **Start:** connect the phone, unlock it, click **Start desktop**.
 - **Phone's screen off or on:** the button on the page *Desktop*, or `Ctrl+Shift+F9`.
 - **Stop:** close the window of the desktop, or press `Ctrl+Shift+F12`. The phone's screen comes back on.
+- **Update:** PixelDesktopBridge says when there is a new version. Click **Update now** or **Later**.
 
 The [user guide](docs/USER_GUIDE.md) has the details, [Troubleshooting](docs/TROUBLESHOOTING.md) helps if something does not work.
 To remove everything: Windows *Settings*, *Apps*, *Installed apps*, *PixelDesktopBridge*, *Uninstall*.

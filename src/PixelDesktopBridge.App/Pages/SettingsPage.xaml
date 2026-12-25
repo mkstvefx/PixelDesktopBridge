@@ -49,6 +49,7 @@
       <controls:SwitchRow Setting="{x:Bind Settings.StartsAutomatically}" />
       <controls:SwitchRow Setting="{x:Bind Settings.StartsWithPanelOff}" />
       <controls:SwitchRow Setting="{x:Bind Settings.StartsFullscreen}" />
+      <controls:SwitchRow Setting="{x:Bind Settings.MaximizesToFullscreen}" />
       <controls:SwitchRow Setting="{x:Bind Settings.LocksPhoneAtEnd}" />
 
       <TextBlock Style="{StaticResource SectionTitle}" Text="Shortcuts" />
@@ -67,6 +68,24 @@
       <TextBlock Margin="0,4,0,0" Style="{StaticResource BodyTextBlockStyle}">
         <Run Text="PixelDesktopBridge" /> <Run Text="{x:Bind Settings.Version}" />
       </TextBlock>
+      <Grid Style="{StaticResource Row}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock
+            VerticalAlignment="Center"
+            AutomationProperties.AutomationId="UpdateResult"
+            Style="{StaticResource ExplanationText}"
+            Text="{x:Bind Updates.Result, Mode=OneWay}" />
+        <Button
+            Grid.Column="1"
+            VerticalAlignment="Center"
+            AutomationProperties.AutomationId="CheckForUpdate"
+            Command="{x:Bind Updates.CheckCommand}"
+            Content="Check for a new version" />
+      </Grid>
+      <controls:SwitchRow Setting="{x:Bind Updates.LooksForUpdates}" />
       <TextBlock
           Margin="0,4,0,0"
           Style="{StaticResource ExplanationText}"

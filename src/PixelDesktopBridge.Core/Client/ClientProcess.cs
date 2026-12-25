@@ -253,6 +253,7 @@ internal sealed partial class ClientProcess : IAsyncDisposable
                 _display.TrySetResult(display.Id);
                 break;
             case ClientMessage.PictureSize:
+            case ClientMessage.FrameRate { FramesPerSecond: > 0 }: // proves it just as well, whatever the first message looks like
                 _firstPicture.TrySetResult();
                 break;
             case ClientMessage.Error error:

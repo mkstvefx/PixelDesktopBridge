@@ -21,9 +21,6 @@ public static class DesktopGeometry
     /// <summary>Density at which one of Android's units is one pixel, that is 100 %.</summary>
     private const int BaseDensity = 160;
 
-    /// <summary>Below this height in its own units Android arranges the desktop like a phone.</summary>
-    private const int SmallestDesktop = 600;
-
     /// <summary>Height of a window's title bar at 100 %.</summary>
     private const int TitleBar = 32;
 
@@ -67,11 +64,12 @@ public static class DesktopGeometry
             StartsWithPanelOff = settings.StartsWithPanelOff,
             LocksPhoneAtEnd = settings.LocksPhoneAtEnd,
             ShowsOnScreenKeyboard = settings.ShowsOnScreenKeyboard,
+            MaximizesToFullscreen = settings.MaximizesToFullscreen,
             Client = new ClientOptions
             {
                 Width = width,
                 Height = height,
-                Density = DensityFor(settings.ScalePercent, screen.Scale / magnification, Math.Min(width, height)),
+                Density = DensityFor(settings.ScalePercent, screen.Scale / magnification),
                 FollowsWindow = followsWindow,
                 FramesPerSecond = settings.FramesPerSecond,
                 MegabitsPerSecond = BitRateFor(settings, width, height),
@@ -98,16 +96,14 @@ public static class DesktopGeometry
 
     /// <param name="percent">What the person has chosen.</param>
     /// <param name="automatic">The scale at which things on the desktop are as large as in Windows.</param>
-    /// <param name="shortSide">Of the desktop, in pixels.</param>
-    private static int DensityFor(int percent, double automatic, int shortSide)
+    private static int DensityFor(int percent, double automatic)
     {
         if (percent != AppSettings.AutomaticScale)
         {
             return BaseDensity * percent / 100;
         }
 
-        double largest = Math.Max((double)shortSide / SmallestDesktop, AppSettings.Scales[0] / 100.0);
-        return (int)Math.Round(BaseDensity * Math.Clamp(automatic, AppSettings.Scales[0] / 100.0, Math.Min(largest, AppSettings.Scales[^1] / 100.0)));
+        return (int)Math.Round(BaseDensity * Math.Clamp(automatic, AppSettings.Scales[0] / 100.0, AppSettings.Scales[^1] / 100.0));
     }
 
     /// <summary>In proportion to the number of pixels per second, so that every resolution looks equally good.</summary>

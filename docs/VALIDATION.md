@@ -4,8 +4,10 @@ What is proven, by which test, and what is not. "Emulator" means Google's own sy
 37.0) and in the quarterly release that Pixels received in December 2026 (API 37.2). They contain Android's Desktop Mode, window
 manager and display service. What they lack is a phone's hardware, and whatever Google adds for Pixels alone.
 
-**A real Pixel has not been tested yet.** Every criterion below therefore stays open, however good its results are.
-[Hardware tests](HARDWARE_TESTS.md) describes what is left to do.
+A first test with a real Pixel 9 Pro XL (Android 17, API 37.2) took place on 25 December 2026, with version 1.0.0. It showed what no
+emulator could: the test computers have no graphics card, scrcpy words one message differently if there is one, and the application
+closed a working desktop because of that. **Since the repair in 1.0.1 there has been no test with a real Pixel.** Every criterion
+below therefore stays open, however good its results are. [Hardware tests](HARDWARE_TESTS.md) describes what is left to do.
 
 ## Acceptance criteria
 
@@ -85,6 +87,10 @@ Read in Android's source, then measured. The words in brackets are the scenarios
   the developer option *Enable freeform windows*, which takes a restart. This is why some phones have to be prepared. *(device,
   flags)*
 - The desktop can follow the size of its window at any time. *(flex)*
+- If the density stays the same in a small window, there is no room for Android's windows and taskbar. With the patch for scrcpy, the
+  density goes down with the size: 900 × 500 pixels have 133 dpi instead of 200, the windows keep their place, and everything is as
+  large as before when the window grows again. *(small)*
+- Clicks and drags hit their target if the phone's encoder rounds the size of the picture. *(aligned)*
 - Android makes a desktop of every size that the settings offer, up to 3840 × 2160. If the picture is scaled, the pointer still hits:
   a window that was dragged by 60 pixels on the computer moved by exactly 120 on a desktop twice as wide. The emulator's video
   encoder refuses 3840 × 2160, and scrcpy then sends the picture in 1920 × 1080. *(sizes)*
@@ -113,7 +119,7 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 
 - A keyboard that is created with UHID is a USB keyboard for Android, with every key and its own layout. *(input)*
 - scrcpy's mouse is announced to Android as a touch screen as long as a button is pressed. Text could not be selected with it, and
-  `Ctrl` and `Shift` had no effect on clicks. Two [patches](../packaging/scrcpy) change that. *(edit)*
+  `Ctrl` and `Shift` had no effect on clicks. Two of the [patches](../packaging/scrcpy) change that. *(edit)*
 
 **Sound**
 
@@ -146,7 +152,7 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 | Android's developer option *Simulate secondary displays* | It draws the second display in a window on the phone's own screen. *(overlay)* |
 | Mirroring the phone's screen | It shows the phone's screen, not the desktop, and the owner of this project ruled it out. |
 | An own app on the phone | Apps may not create displays that Android trusts with a desktop, and may not switch the screen off. |
-| An own program for transferring picture and input | scrcpy does this well, is maintained, and measures up to everything needed here. Two small patches were enough. |
+| An own program for transferring picture and input | scrcpy does this well, is maintained, and measures up to everything needed here. Three small patches were enough. |
 | scrcpy's own way to switch the screen off | It goes past Android's display service, so that neither Android nor the application knows whether the screen is off, and nothing keeps it off. |
 | Keyboard and mouse as USB accessories (AOA) | On Windows they cannot share the cable with ADB. |
 
