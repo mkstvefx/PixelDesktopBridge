@@ -8,8 +8,8 @@
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
-# Scenarios: device flags desktop input edit pair taskbar flex small aligned sizes sound keep panel power killed lock overlay
-#            foreign button pace
+# Scenarios: device flags desktop input edit pair taskbar relaunch churn seen seen_app flex small aligned sizes sound keep panel
+#            power killed lock overlay foreign button pace
 set -uo pipefail
 
 : "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"

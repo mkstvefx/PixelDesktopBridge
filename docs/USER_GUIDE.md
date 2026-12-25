@@ -76,12 +76,11 @@ To switch it off at every start, choose *Turn the phone screen off at the start*
 
 ### With the phone's power button
 
-Usually the power button puts the phone to sleep and locks it. Android then hides the taskbar of the desktop until the phone is awake and
-unlocked again. If you would like to switch only the screen off with it, choose *The phone's power button turns only its screen off* in
-the settings. While a desktop is open, each short press then switches the phone's screen off or on, and the desktop stays as it is.
+While a desktop is open, each short press switches the phone's screen off or on, and the desktop stays as it is, with its taskbar.
 Holding the button works as always.
 
-With this setting **the button does not lock the phone** until the desktop is closed, so it is off unless you choose it.
+**The button does not lock the phone** until the desktop is closed. If you want it to, switch *The phone's power button turns only its
+screen off* off in the settings. Android then hides the taskbar of the desktop until the phone is awake and unlocked again.
 
 > This is not the same as putting the phone to sleep or shutting it down. While the screen is off, the phone is awake **and
 > unlocked**. Whoever presses its power button can use it. Choose *Lock the phone when the desktop is closed* if you want it to

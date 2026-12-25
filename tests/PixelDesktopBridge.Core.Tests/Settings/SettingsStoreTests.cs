@@ -33,7 +33,7 @@ public sealed class SettingsStoreTests : IDisposable
             StartsWithPanelOff = true,
             StartsFullscreen = true,
             LocksPhoneAtEnd = true,
-            PowerButtonKeepsDesktop = true,
+            PowerButtonKeepsDesktop = false,
             Hotkeys = new HotkeySettings().With(HotkeyAction.StopDesktop, null),
             Placement = new(-1200, 40, 1100, 700),
         };
@@ -44,6 +44,16 @@ public sealed class SettingsStoreTests : IDisposable
         string text = System.IO.File.ReadAllText(File);
         Assert.Contains("\"resolution\": \"QuadHd1440\"", text, StringComparison.Ordinal);
         Assert.Contains("\"toggleFullscreen\": \"Ctrl\\u002BShift\\u002BF11\"", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_power_button_leaves_the_desktop_alone_unless_somebody_wants_it_otherwise()
+    {
+        Write("""{ "resolution": "FullHd1080" }"""); // from 1.0.1, which did not know this setting
+        Assert.True(Open().Current.PowerButtonKeepsDesktop);
+
+        Write("""{ "powerButtonKeepsDesktop": false }""");
+        Assert.False(Open().Current.PowerButtonKeepsDesktop);
     }
 
     [Fact]

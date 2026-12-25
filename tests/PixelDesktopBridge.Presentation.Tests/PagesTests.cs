@@ -43,7 +43,9 @@ public sealed class PagesTests : AppTest
     public async Task The_power_button_can_be_told_to_leave_the_desktop_alone()
     {
         await Ui;
+        App.Settings.PowerButtonKeepsDesktop.IsOn = false;
         await OpenDesktopAsync();
+        Assert.DoesNotContain("power-button reported", Phone.Log);
         Phone.IsAsleep = true;
         await UntilAsync(() => App.Desktop.IsPhoneAsleep);
 

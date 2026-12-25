@@ -81,10 +81,10 @@ public sealed record AppSettings
     public bool LocksPhoneAtEnd { get; init; }
 
     /// <summary>
-    /// The phone's power button switches only its screen off and on while a desktop is open. Off unless somebody wants it, because
-    /// the button then does not lock the phone.
+    /// The phone's power button switches only its screen off and on while a desktop is open. Without this it puts the phone to sleep,
+    /// and Android hides the taskbar. The button then does not lock the phone, which the settings and the documentation say.
     /// </summary>
-    public bool PowerButtonKeepsDesktop { get; init; }
+    public bool PowerButtonKeepsDesktop { get; init; } = true;
 
     /// <summary>Ask GitHub once a day whether there is a newer version.</summary>
     public bool LooksForUpdates { get; init; } = true;

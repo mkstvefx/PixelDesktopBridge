@@ -242,8 +242,6 @@ try {
         Wait-Text Situation 'is ready$' 60
         $settings = Get-PhoneSettings; "before: $settings"
         Start-PowerButton
-        Invoke-Element Settings; Start-Sleep 1
-        Set-Switch "The phone's power button turns only its screen off" $true
         Open-Desktop
         $desktop = Get-Desktop
         "during: $(Get-PhoneSettings)"
@@ -279,8 +277,6 @@ try {
         Push-PowerButton
         Assert-Soon 'and wakes it' { (Get-PanelPower) -eq 'On' }
         [void](Invoke-Phone 'wm dismiss-keyguard')
-        Invoke-Element Settings; Start-Sleep 1
-        Set-Switch "The phone's power button turns only its screen off" $false
     }
 
     Test-Part 'another resolution for the open desktop' {

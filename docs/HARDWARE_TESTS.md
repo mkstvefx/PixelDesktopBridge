@@ -44,7 +44,7 @@ Please note for each whether it behaved as described.
    two seconds.*
 4. Switch it off and let an alarm ring or somebody call. *You hear it, and can answer on the desktop.*
 
-**The power button, with the setting *The phone's power button turns only its screen off***
+**The power button, without changing any setting**
 
 * Press it briefly while the desktop is open. *The phone's screen goes off, the taskbar stays, and the next press switches it on.*
 * Close the desktop and press it again. *The phone goes to sleep and is locked, as always.*

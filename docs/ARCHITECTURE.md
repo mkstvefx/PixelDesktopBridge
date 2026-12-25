@@ -83,7 +83,7 @@ file remains. Core finds it as soon as the phone is connected again and repairs 
 | `system screen_off_timeout` | longest, only while the panel is off | A screen that dims before its timeout is switched on by Android. |
 | `system screen_brightness_mode` | manual, only while the panel is off | The light sensor would switch the panel on as well. |
 | `system min_refresh_rate`, `system peak_refresh_rate` | `60` or `120` | Android draws the desktop at the pace of the phone's own screen, see below. |
-| `global power_button_short_press` | `0`, only if the person has chosen it | The power button switches only the panel, see below. |
+| `global power_button_short_press` | `0`, unless the person has switched that off | The power button switches only the panel, see below. |
 | Panel of the phone | off on request | `cmd display power-off 0`, see below. |
 
 Outside of sessions there is one more change, and only after the person has agreed: the developer option *Enable freeform
@@ -106,7 +106,7 @@ or slows down because nobody touches it, so does the desktop. For the time of a 
 highest rate of the phone's screen to what the desktop needs. This works with the panel switched off as well.
 
 **The power button.** A press puts the phone to sleep and locks it, and Android's launcher hides the taskbar on all displays as long as
-that lasts. Nothing can prevent that afterwards. So if the person has chosen it, Android is told to ignore short presses, the guardian
+that lasts. Nothing can prevent that afterwards. So unless the person has switched that off, Android is told to ignore short presses, the guardian
 reads them from the button's own input device, which the shell user may do, and Core switches the panel. Nothing else is read from there.
 
 ## Decisions

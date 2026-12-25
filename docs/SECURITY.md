@@ -64,7 +64,8 @@ downloaded by the application itself, so this question does not appear; your vir
 - **While the phone's screen is off, the phone is unlocked.** Whoever presses its power button can use it. Choose *Lock the phone
   when the desktop is closed*, and do not leave it unattended.
 - **The setting *The phone's power button turns only its screen off* means that the button does not lock the phone** while a desktop is
-  open. It is off unless you choose it. The phone gets its button back when the session ends for whatever reason. If the phone restarts or
+  open. **It is on from the start**, because Android otherwise hides the taskbar. To lock the phone, close the desktop with *Lock the
+  phone when the desktop is closed*, or switch the setting off. The phone gets its button back when the session ends for whatever reason. If the phone restarts or
   USB debugging is switched off in the middle of a session, it gets it back with the next connection.
 - **If the phone is locked during a session, windows on the desktop stay visible.** That is how Android treats a second display.
   Close the desktop, or lock the computer.

@@ -37,7 +37,7 @@ jobs:
           path: scrcpy-server
 
   probe:
-    name: ${{ matrix.scenario }} ${{ matrix.copy }} (API ${{ matrix.api }})
+    name: ${{ matrix.scenario }} (API ${{ matrix.api }})
     needs: server
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -46,8 +46,7 @@ jobs:
       matrix:
         # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
         api: ["37.0", "37.2"]
-        scenario: [seen_app]
-        copy: [1, 2, 3]
+        scenario: [device, flags, desktop, input, edit, pair, taskbar, relaunch, churn, flex, small, aligned, sizes, sound, keep, panel, power, killed, lock, overlay, foreign, button, pace, seen, seen_app]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 

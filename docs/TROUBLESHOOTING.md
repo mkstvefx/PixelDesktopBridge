@@ -50,9 +50,9 @@ switched off since. Restart the phone and connect it; PixelDesktopBridge will as
 Wait 20 seconds: PixelDesktopBridge notices it and opens an empty desktop once more. If apps are open it starts the launcher again, and
 your windows stay. If that does not help, the page *Desktop* offers *Open again*.
 
-**The taskbar disappears when I switch the phone off with its power button.** The button puts the phone to sleep, and Android hides the
-taskbar then. Use *Turn phone screen off* or `Ctrl+Shift+F9`, or choose *The phone's power button turns only its screen off* in the
-settings.
+**The taskbar disappears when I switch the phone off with its power button.** Install 1.0.2
+or newer. There the button switches only the phone's screen off while a desktop is open. If the taskbar still disappears, check that
+*The phone's power button turns only its screen off* is on in the settings. With 1.0.1, use *Turn phone screen off* or `Ctrl+Shift+F9`.
 
 **An app fills the desktop and cannot be moved.** Some apps open in fullscreen. PixelDesktopBridge gives them a window after a few
 seconds, once for each app. If one is in fullscreen later, click *Put apps into windows* on the page *Desktop*.
