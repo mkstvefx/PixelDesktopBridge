@@ -315,6 +315,10 @@ try {
 }
 catch { Write-Failure $_ }
 finally {
+    '::group::apps that did not answer in time, as Android has recorded it'
+    Invoke-Phone 'logcat -d -b main,system,crash | grep -E -A 6 "ANR in |WATCHDOG|Slow operation" | cut -c1-240 | head -120'
+    Invoke-Phone 'dumpsys dropbox | grep -E "anr|watchdog|crash|wtf" | tail -40; uptime'
+    '::endgroup::'
     Show-AppLog 400
 }
 
