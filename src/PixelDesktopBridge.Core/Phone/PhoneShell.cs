@@ -49,6 +49,52 @@ public sealed class PhoneShell(AdbClient adb)
     }
 
     /// <summary>
+    /// Ends the Pixel's launcher, which draws the taskbar. Android starts it again at once, and it puts a taskbar on every desktop. The
+    /// windows of other apps stay as they are.
+    /// </summary>
+    public Task RestartLauncherAsync(string serial, CancellationToken cancellationToken = default) =>
+        adb.ShellAsync(serial, "am force-stop com.google.android.apps.nexuslauncher", cancellationToken: cancellationToken);
+
+    /// <summary>
+    /// Sets the volume of the sound that goes to a computer to its maximum, unless it has been set before. Android has a volume of
+    /// its own for every output, and starts this one so low that it can hardly be heard. The volume of the phone's speaker stays as
+    /// it is. Call this before the sound is taken over: Android ignores it for an output that is in use.
+    /// </summary>
+    /// <returns>Whether the volume was set.</returns>
+    public async Task<bool> PrepareComputerVolumeAsync(string serial, CancellationToken cancellationToken = default)
+    {
+        ShellResult result = await adb.ShellAsync(serial, "dumpsys audio | sed -n '/^- STREAM_MUSIC:/,/^ *Devices:/p'", cancellationToken: cancellationToken).ConfigureAwait(false);
+        int? maximum = null;
+        bool isKnown = false;
+        foreach (string line in PhoneText.Lines(result.Output))
+        {
+            string text = line.Trim();
+            if (text.StartsWith("Max: ", StringComparison.Ordinal) && int.TryParse(text.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out int value))
+            {
+                maximum = value;
+            }
+            else if (text.StartsWith("Current: ", StringComparison.Ordinal))
+            {
+                if (text.Contains("(remote_submix)", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                isKnown = true;
+            }
+        }
+
+        if (maximum is not > 0 || !isKnown)
+        {
+            return false;
+        }
+
+        // 3 is the volume of media, 32768 the output that hands the sound to another device.
+        await RunAsync(serial, Invariant($"cmd audio set-device-volume 3 {maximum} 32768"), cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
     /// Switches the developer option "Enable freeform windows" on or off. It takes effect with the next start of the phone. Call
     /// this only after the person has agreed; unlike everything a session changes, it stays.
     /// </summary>

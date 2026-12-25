@@ -537,6 +537,11 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
 
         SetPhase(SessionPhase.Starting);
+        if (options.Audio == AudioTarget.Computer)
+        {
+            await PrepareVolumeAsync(stop).ConfigureAwait(false);
+        }
+
         await using ClientProcess client = StartClient(options);
         client.Reported += OnClientReported;
         lock (_lock)
@@ -605,6 +610,22 @@ public sealed partial class DesktopSession : IAsyncDisposable
             await client.CloseAsync(_timings.Close).ConfigureAwait(false);
             await ending.ConfigureAwait(false);
             Update(s => s with { Desktop = null, Windows = [], FramesPerSecond = null });
+        }
+    }
+
+    /// <summary>A desktop with quiet sound is better than none, so nothing here ends the session.</summary>
+    private async Task PrepareVolumeAsync(CancellationToken stop)
+    {
+        try
+        {
+            if (await _services.Shell.PrepareComputerVolumeAsync(_serial, stop).ConfigureAwait(false))
+            {
+                LogVolumeSet();
+            }
+        }
+        catch (AdbException e)
+        {
+            LogVolumeNotSet(e.Message);
         }
     }
 
@@ -786,6 +807,8 @@ public sealed partial class DesktopSession : IAsyncDisposable
         var lost = new Dictionary<int, int>();
         long taskbarSeen = Stopwatch.GetTimestamp();
         bool hasHadTaskbar = false;
+        bool hasRestartedLauncher = false;
+        TimeSpan patience = _timings.Taskbar;
         while (true)
         {
             TimeSpan pause = _timings.Watch;
@@ -811,10 +834,21 @@ public sealed partial class DesktopSession : IAsyncDisposable
                         hasHadTaskbar = true;
                     }
 
-                    bool isMissing = Stopwatch.GetElapsedTime(taskbarSeen) > _timings.Taskbar;
-                    if (isMissing && !hasHadTaskbar && !_hasReplacedForTaskbar)
+                    bool isMissing = Stopwatch.GetElapsedTime(taskbarSeen) > patience;
+                    if (isMissing && !hasRestartedLauncher)
                     {
-                        // Android's launcher sometimes removes the taskbar again when it is busy. The next display gets one.
+                        // Android's launcher sometimes removes the taskbar and does not bring it back. It does when it starts anew,
+                        // and nobody is interrupted: the windows stay.
+                        hasRestartedLauncher = true;
+                        LogRestartingLauncher(hasHadTaskbar);
+                        await _services.Shell.RestartLauncherAsync(_serial, alive).ConfigureAwait(false);
+                        taskbarSeen = Stopwatch.GetTimestamp();
+                        patience = _timings.Taskbar * 2; // A busy phone needs a while to start the launcher.
+                        isMissing = false;
+                    }
+                    else if (isMissing && !hasHadTaskbar && !_hasReplacedForTaskbar)
+                    {
+                        // Another display is the second attempt. Nobody has worked on this one yet.
                         _hasReplacedForTaskbar = true;
                         LogNoTaskbar();
                         return;
@@ -1051,6 +1085,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
     [LoggerMessage(LogLevel.Warning, "Apps that Android did not move back: {Count}. They are still open on the phone.")]
     private partial void LogNotMoved(int count);
 
+    [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. It had one before: {HasHadOne}. Starting Android's launcher again.")]
+    private partial void LogRestartingLauncher(bool hasHadOne);
+
     [LoggerMessage(LogLevel.Warning, "Android's launcher has not drawn its taskbar. Trying once more with a new display.")]
     private partial void LogNoTaskbar();
 
@@ -1077,6 +1114,12 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Warning, "Windows cannot play sound. The desktop opens again without it, and the phone plays the sound.")]
     private partial void LogNoSound();
+
+    [LoggerMessage(LogLevel.Information, "The phone's volume for sound on the computer had never been set. It is at its maximum now.")]
+    private partial void LogVolumeSet();
+
+    [LoggerMessage(LogLevel.Warning, "The phone's volume for sound on the computer could not be set: {Reason}")]
+    private partial void LogVolumeNotSet(string reason);
 
     [LoggerMessage(LogLevel.Warning, "The phone's screen did not follow the request (on: {On}).")]
     private partial void LogPanelRefused(bool on);

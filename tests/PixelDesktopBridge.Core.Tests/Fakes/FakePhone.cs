@@ -87,6 +87,11 @@ internal sealed partial class FakePhone
     /// <summary>False for a computer without a sound output, on which scrcpy ends unless it is told not to play sound.</summary>
     public bool ComputerPlaysSound { get; set; } = true;
 
+    /// <summary>The volume of the sound that goes to the computer. Android has none until it is set or used.</summary>
+    public int? ComputerVolume { get; set; }
+
+    public bool RefusesVolume { get; set; }
+
     /// <summary>The desk is always this number above the display's.</summary>
     public static int DeskOf(int display) => display + 100;
 
@@ -149,6 +154,9 @@ internal sealed partial class FakePhone
 
     /// <summary>Whether the launcher takes the taskbar away from the desktop that is open.</summary>
     public bool HidesTaskbar { get; set; }
+
+    /// <summary>The launcher draws no taskbar until it is started again.</summary>
+    public bool IsLauncherStuck { get; set; }
 
     /// <summary>How many of the next requests to move a window Android skips.</summary>
     public int SkippedMoves { get; set; }
@@ -359,10 +367,29 @@ internal sealed partial class FakePhone
             return new ShellReply(0, "2000\ngreen\n1\n");
         }
 
+        if (command.StartsWith("dumpsys audio", StringComparison.Ordinal))
+        {
+            string computer = ComputerVolume is { } volume ? $"8000 (remote_submix): {volume}, " : "";
+            return new ShellReply(0, $"- STREAM_MUSIC:\n   Muted: false\n   Min: 0\n   Max: 25\n   streamVolume:5\n   Current: 2 (speaker): 5, {computer}40000000 (default): 5\n   Devices: speaker(2)\n");
+        }
+
         Log.Enqueue(command);
-        if (command.EndsWith("enable_freeform_support 1", StringComparison.Ordinal) || command.EndsWith("delete global enable_freeform_support", StringComparison.Ordinal))
+        if (command.StartsWith("cmd audio set-device-volume 3 ", StringComparison.Ordinal))
+        {
+            if (RefusesVolume)
+            {
+                return new ShellReply(255, "Unknown command: set-device-volume\n");
+            }
+
+            ComputerVolume = int.Parse(command.Split(' ')[4], CultureInfo.InvariantCulture);
+        }
+        else if (command.EndsWith("enable_freeform_support 1", StringComparison.Ordinal) || command.EndsWith("delete global enable_freeform_support", StringComparison.Ordinal))
         {
             HasFreeformSetting = command.EndsWith('1');
+        }
+        else if (command == "am force-stop com.google.android.apps.nexuslauncher")
+        {
+            IsLauncherStuck = false;
         }
         else if (command == "input keyevent 224")
         {
@@ -386,7 +413,7 @@ internal sealed partial class FakePhone
             // The phone's own screen has one too.
             const string Entry = "  Window #{0} Window{{95369c{0} u0 {1}}}:\n    mDisplayId={2} rootTaskId=1 mSession=Session{{1}}\n";
             string windows = string.Format(CultureInfo.InvariantCulture, Entry, 1, "Taskbar", 0) + string.Format(CultureInfo.InvariantCulture, Entry, 2, "StatusBar", _desktop ?? 0);
-            return new ShellReply(0, Clients.Count > DesktopsWithoutTaskbar && !HidesTaskbar ? windows + string.Format(CultureInfo.InvariantCulture, Entry, 3, "Taskbar", _desktop ?? 0) : windows);
+            return new ShellReply(0, Clients.Count > DesktopsWithoutTaskbar && !HidesTaskbar && !IsLauncherStuck ? windows + string.Format(CultureInfo.InvariantCulture, Entry, 3, "Taskbar", _desktop ?? 0) : windows);
         }
         else if (command.StartsWith("uiautomator dump", StringComparison.Ordinal))
         {

@@ -1,13 +1,17 @@
 # Changelog
 
-## 0.9.0, pre-release
+## 1.0.0
 
-The first version. A pre-release until it has passed the [hardware test](docs/HARDWARE_TESTS.md) with a Pixel 9 Pro XL.
+The first official release. It is tested automatically with Android 17 emulators on Windows, and **not yet with a real Pixel**. The
+[hardware test](docs/HARDWARE_TESTS.md) that is built in shows in five minutes whether everything works with yours.
+
+**To install**, download `PixelDesktopBridge-1.0.0-x64-setup.exe` and open it. It is not signed, so Windows may ask first: *More info*,
+*Run anyway*. The [user guide](docs/USER_GUIDE.md) says how to connect the phone.
 
 **Works, tested with Android 17 emulators**
 
 - Android's own Desktop Mode in a window on Windows, over the connection that a USB cable makes
-- Apps in floating windows: moving, resizing, maximising, closing, taskbar
+- Apps in floating windows: moving, resizing, maximising, closing; a taskbar that comes back by itself if Android loses it
 - Keyboard and mouse or trackpad, including right-click, scrolling, and clicks with `Ctrl` and `Shift`
 - The phone's screen off and on again, while the desktop keeps running
 - The phone restores itself when a desktop ends, for whatever reason

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
-# Drafts a GitHub release with the installer and with what the changelog says about its version. Used by the workflow "Release",
+# Publishes a GitHub release with the installer and with what the changelog says about its version. Used by the workflow "Release",
 # in the top folder of the repository.
 #
-# Usage: packaging/draft-release.sh FOLDER   (with the installer and SHA256SUMS.txt, as packaging/build.ps1 leaves it)
+# Usage: packaging/publish-release.sh FOLDER   (with the installer and SHA256SUMS.txt, as packaging/build.ps1 leaves it)
 set -euo pipefail
 
 folder=${1:?folder with the installer}
@@ -24,6 +24,4 @@ if gh release view "$tag" > /dev/null 2>&1; then
     fail "there already is a release or a draft for $tag; delete the draft, or raise the version in Directory.Build.props"
 fi
 
-options=(--draft --target "${GITHUB_SHA:?}" --title "PixelDesktopBridge $version" --notes-file notes.md)
-case $version in 0.*) options+=(--prerelease) ;; esac
-gh release create "$tag" "$folder"/* "${options[@]}"
+gh release create "$tag" "$folder"/* --latest --target "${GITHUB_SHA:?}" --title "PixelDesktopBridge $version" --notes-file notes.md

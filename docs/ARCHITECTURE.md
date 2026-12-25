@@ -162,7 +162,7 @@ packaging/build.ps1 -Server scrcpy-server
 
 The installer is then in `artifacts/release`. `-Architecture arm64` builds it for Windows on Arm.
 
-The workflow *Release* does the same, runs all tests and drafts a release with the installer. It is started by hand.
+The workflow *Release* does the same, runs all tests and publishes the installer as a release. The owner starts it by hand.
 
 Core, Presentation and their tests run on every system:
 

@@ -95,6 +95,13 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
 }
 
 # What a session may change on the phone.
+# Waits for the picture of a desktop, with its taskbar. If there is none, the log gets what Android says about it. The time includes
+# what the application does about it: after 12 seconds without a taskbar it starts Android's launcher again, which takes as long here.
+function Assert-Picture([string]$What) {
+    Assert-Soon $What { $script:hasPicture = Test-Picture; $script:hasPicture } 60
+    if (-not $script:hasPicture) { Save-Screen "no-picture-$($failures.Count)"; Write-Taskbar }
+}
+
 function Get-PhoneSettings {
     (Invoke-Phone 'for s in "global stay_on_while_plugged_in" "secure mirror_built_in_display" "secure show_ime_with_hard_keyboard" "system screen_off_timeout" "system screen_brightness_mode"; do echo $s: $(settings get $s); done') -join '; '
 }
@@ -149,12 +156,14 @@ try {
     Write-Title 'prepare the phone'
     Wait-Text Situation '^Prepare ' 120
     Save-Screen prepare
+    Wait-Settled
     Invoke-Element MainAction
     Invoke-Element 'Prepare and restart' -Name
     Wait-Text Situation 'is restarting' 30
     Wait-Text Situation 'is ready$' 400
     Assert-That 'the developer option for floating windows is on' ((Invoke-Phone 'settings get global enable_freeform_support') -eq '1')
     Save-Screen ready
+    Wait-Settled
 
     Test-Part 'the hardware test, with this script as the person' {
         Invoke-Element Diagnostics
@@ -166,6 +175,7 @@ try {
             $expected = if ("$id" -in 'A', 'D', 'I') { 'not tested' } else { 'passed' }
             Assert-That "$id is '$result', expected '$expected'" ($result -eq $expected)
         }
+        Assert-That 'the sound for the computer is not quiet' ((Invoke-Phone 'dumpsys audio | grep -m 1 -A 9 "^- STREAM_MUSIC:"') -match 'remote_submix\): 15')
         '::group::the phone''s screen from the moment before the connection was cut until after the desktop was closed'; Get-PanelLog; '::endgroup::'
         (Find-Element TestSave).SetFocus(); Save-Screen result
         Invoke-Element TestSave
@@ -192,7 +202,7 @@ try {
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F11
         Assert-Soon 'Ctrl+Shift+F11 makes the desktop fill the screen' { Test-Fullscreen }
         Assert-Soon 'and Android follows the new size' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1920x1080' }
-        Assert-Soon 'the picture fills it as well' { Test-Picture } 30
+        Assert-Picture 'the picture fills it as well'
         Start-Sleep 5; Save-Screen fullscreen
         Send-Keys Ctrl+Shift+F11
         Assert-Soon 'and back' { -not (Test-Fullscreen) }
@@ -212,7 +222,7 @@ try {
         Set-Choice Resolution '1280 × 720'
         Assert-Soon 'the desktop has 1280 x 720 pixels' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1280x720' } 60
         Assert-Soon 'the app that was open is on it' { Get-PhoneWindow settings (Get-Desktop).Id } 30
-        Assert-Soon 'with a picture' { Test-Picture } 30
+        Assert-Picture 'with a picture'
         Invoke-Element Desktop; [void](Show-Desktop); Save-Screen resolution
         $page = Get-AllText; '::group::page Desktop'; $page; '::endgroup::'
         # scrcpy ends on a computer that cannot play sound, like this one. The application has to cope with that and to say so.
@@ -224,7 +234,7 @@ try {
         Assert-Soon 'and everything is larger' { (Get-Desktop).Density -eq 240 } 30
         # Only an open desktop can change its scale. One that is still opening starts again.
         Assert-Soon 'the app is on this one as well' { Get-PhoneWindow settings (Get-Desktop).Id } 60
-        Assert-Soon 'with a picture' { Test-Picture } 30; Start-Sleep 10
+        Assert-Picture 'with a picture'; Start-Sleep 10
         $large = Get-Desktop
         Set-Choice Scale Automatic
         Assert-Soon 'the scale follows Windows again' { (Get-Desktop).Density -eq $first.Density } 30
@@ -278,7 +288,7 @@ try {
         Invoke-Element Dashboard
         $settings = Get-PhoneSettings; "before: $settings"
         Open-Desktop
-        Assert-Soon 'it shows a picture' { Test-Picture } 30
+        Assert-Picture 'it shows a picture'
         Send-Keys Ctrl+Shift+F9
         Assert-Soon 'the phone''s screen is off' { (Get-PanelPower) -eq 'Off' }
         "during: $(Get-PhoneSettings)"
@@ -292,13 +302,13 @@ try {
         $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
         Wait-Text Situation 'is ready$' 60
         Open-Desktop
-        Assert-Soon 'started again, it opens a desktop with a picture' { Test-Picture } 30
+        Assert-Picture 'started again, it opens a desktop with a picture'
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
     }
 
     Test-Part 'closing the application while the desktop is open and the phone''s screen is off' {
         Open-Desktop
-        Assert-Soon 'it shows a picture' { Test-Picture } 30
+        Assert-Picture 'it shows a picture'
         Send-Keys Ctrl+Shift+F9
         Assert-Soon 'the phone''s screen is off' { (Get-PanelPower) -eq 'Off' }
         [void]$app.CloseMainWindow()
@@ -314,6 +324,9 @@ try {
 }
 catch { Write-Failure $_ }
 finally {
+    '::group::apps that did not answer in time, as Android has recorded it'
+    Invoke-Phone 'for kind in system_server_anr system_app_anr data_app_anr system_server_watchdog; do dumpsys dropbox --print $kind | grep -E "^20..-|^Process:|^Subject:|^Load:|^ +[0-9.]+% (TOTAL|[0-9]+/)" | cut -c1-200 | tail -60; done; uptime'
+    '::endgroup::'
     Show-AppLog 400
 }
 

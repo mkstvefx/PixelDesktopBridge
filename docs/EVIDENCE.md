@@ -1,7 +1,7 @@
 # Evidence
 
-What was asked for, what exists, and what proves it. **PixelDesktopBridge is a pre-release and not ready for production:** no
-criterion has been verified with a real Pixel 9 Pro XL yet.
+What was asked for, what exists, and what proves it. **No criterion has been verified with a real Pixel 9
+Pro XL yet.** Version 1.0.0 is the first official release by the decision of the owner, not because the definition of done is reached.
 
 | Word | Meaning |
 |---|---|
@@ -11,7 +11,7 @@ criterion has been verified with a real Pixel 9 Pro XL yet.
 | **Owner** | Only the owner can test it, with the Pixel 9 Pro XL and a laptop. **Open.** |
 | **Decision** | The owner has to decide. **Open.** |
 
-The runs: [Build](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51708736819) (unit tests, installer, end to end) and [Android 17 validation](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51708736846) (scenarios). How they
+The runs: [Build](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51742467032) (unit tests, installer, end to end) and [Android 17 validation](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51737408381) (scenarios). How they
 work is described in [Validation](VALIDATION.md).
 
 ## Definition of done
@@ -84,7 +84,7 @@ work is described in [Validation](VALIDATION.md).
 | 4 | Windows application | done |
 | 5 | Advanced features | done; what is tested how is listed below |
 | 6 | Testing | automated tests, security review and what can be measured without a phone: done. Hardware, real speed, compatibility: **open** |
-| 7 | Release | installer, documents and pre-release: done. A full release needs phase 6 with the phone |
+| 7 | Release | installer and documents: done. Version 1.0.0 is released by the decision of the owner, before phase 6 is complete |
 
 ## Features
 
@@ -117,7 +117,7 @@ work is described in [Validation](VALIDATION.md).
 | Decoding with the graphics card | none in the test computers |
 | Sound on Windows | the test computers have no sound output |
 | Video in full 4K | the desktop has 3840 × 2160 pixels and clicks land where they should, but the emulator's video encoder only managed 1920 × 1080. Whether the Pixel's does more is open |
-| The taskbar disappeared once during a session | seen in one run with Android 17.2, cause unknown. The application offers to open the desktop again; that has only been tested with a simulated phone |
+| Why the taskbar is sometimes missing | seen in some runs with Android 17.0 and 17.2, and not once in 220 desktops that were opened to find the cause. The application starts Android's launcher again, which has brought the taskbar back in both [cases](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51737408379) that came up since, and in 24 of 24 trials |
 | Letters doubled or swapped while typing | seen on overloaded emulators: Android stops waiting for its on-screen keyboard after 2.5 seconds. Not expected on a phone, but not ruled out |
 | Display stays off if somebody switches *USB debugging* off meanwhile | Android ends everything that ADB has started. Pressing the power button twice brings it back |
 | Protected content stays black | Android enforces that |
@@ -132,7 +132,6 @@ work is described in [Validation](VALIDATION.md).
 3. **Private security reports.** Switched off in the settings of the repository, so [Security](SECURITY.md) has to ask for a public
    issue without details.
 4. **Signed commits.** They need a key of the owner.
-5. **Full release.** Only after the hardware tests have passed.
 
 ## Final deliverables
 

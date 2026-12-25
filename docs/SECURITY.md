@@ -12,6 +12,8 @@ contact, without any details.
 - No root, no unlocked bootloader, no app on the phone. Nothing of Android's protection is switched off.
 - What it changes on the phone during a session, the phone itself takes back when the session ends, also after a crash or a
   pulled cable.
+- Two things stay: the developer option for floating windows, if you agreed to it, and the volume for sound that goes to a computer,
+  which is set once. The volume of the phone's speaker is not touched.
 
 ## What you allow with USB debugging
 
@@ -63,7 +65,7 @@ unlocked phone on a cable has the access described above. If the computer is los
 
 ## How this is checked
 
-Last review: 25 December 2026, version 0.9.0. It was done with what the table names, not by an independent auditor.
+Last review: 25 December 2026, version 1.0.0. It was done with what the table names, not by an independent auditor.
 
 | | How | Result |
 |---|---|---|
@@ -74,7 +76,7 @@ Last review: 25 December 2026, version 0.9.0. It was done with what the table na
 | Dependencies with known vulnerabilities | NuGet's audit, for direct and indirect ones; the build fails if it finds one | none |
 | Secrets in the repository | search through the whole history for keys and tokens | none |
 | Commands for root, network debugging or a weaker Android | search through the source | none |
-| Actions of the build | pinned by hash, with read access only. The one that drafts a release may write | as intended |
+| Actions of the build | pinned by hash, with read access only. The one that publishes a release may write | as intended |
 
 ## Where the programs come from
 

@@ -26,6 +26,20 @@ public sealed class LogBookTests : IDisposable
     }
 
     [Fact]
+    public void An_entry_after_the_end_does_not_open_the_file_again()
+    {
+        var book = new LogBook(_folder, _redactor, _clock);
+        Write(book, LogLevel.Information, "last");
+        book.Dispose();
+        Directory.Delete(_folder, recursive: true);
+
+        Write(book, LogLevel.Information, "too late");
+
+        Assert.Equal(2, book.Recent.Count);
+        Assert.False(Directory.Exists(_folder));
+    }
+
+    [Fact]
     public void New_day_gets_a_new_file()
     {
         using var book = new LogBook(_folder, _redactor, _clock);

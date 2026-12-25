@@ -2,7 +2,7 @@
 
 **Status: open. PixelDesktopBridge has not run with a real Pixel yet.** Everything that can be tested without one has been tested
 with Android 17 emulators; [Validation](VALIDATION.md) has the results. What only a phone, a cable and a pair of eyes can show is
-listed here. Until the first part has passed on a Pixel 9 Pro XL, PixelDesktopBridge stays a pre-release.
+listed here.
 
 You need the phone, its cable, a laptop with Windows 10 or 11, and about half an hour. Nothing here can damage the phone or delete
 anything on it.

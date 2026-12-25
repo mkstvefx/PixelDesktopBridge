@@ -1,9 +1,9 @@
 # PixelDesktopBridge
 A Windows application that brings Google's native Android Desktop Mode to your PC through a USB connection. Features real Android floating windows, laptop keyboard and trackpad integration, independent phone screen control, clipboard synchronization, audio forwarding, and seamless session management. Built specifically for Google Pixel devices. 
 
-> [!IMPORTANT]
-> **Version 0.9.0 is a pre-release.** It is tested automatically with Android 17 emulators on Windows, but it **has not run with a
-> real Pixel yet**. What is still open is on the page [Hardware tests](docs/HARDWARE_TESTS.md).
+> [!NOTE]
+> Every version is tested automatically with Android 17 emulators on Windows. It **has not been tested with a real Pixel yet**. If
+> something does not work with yours, please [report it](https://github.com/mkstvefx/PixelDesktopBridge/issues).
 
 ![Android 17's desktop in a window on Windows](docs/images/desktop.jpg)
 
@@ -11,8 +11,8 @@ A Windows application that brings Google's native Android Desktop Mode to your P
 
 ## Download
 
-**[Download PixelDesktopBridge 0.9.0 for Windows](https://github.com/mkstvefx/PixelDesktopBridge/releases/download/v0.9.0/PixelDesktopBridge-0.9.0-x64-setup.exe)**
-· [all files and release notes](https://github.com/mkstvefx/PixelDesktopBridge/releases/tag/v0.9.0)
+**[Download PixelDesktopBridge 1.0.0 for Windows](https://github.com/mkstvefx/PixelDesktopBridge/releases/download/v1.0.0/PixelDesktopBridge-1.0.0-x64-setup.exe)**
+· [all files and release notes](https://github.com/mkstvefx/PixelDesktopBridge/releases/tag/v1.0.0)
 
 You need a Google Pixel with **Android 17**, a computer with **Windows 11 or Windows 10** (version 1809 or later, 64 bit), and a USB
 cable that carries data. Everything else is in the installer.

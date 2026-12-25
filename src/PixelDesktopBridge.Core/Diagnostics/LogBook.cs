@@ -36,6 +36,7 @@ public sealed class LogBook : ILoggerFactory
     private readonly Lock _lock = new();
     private readonly Queue<LogEntry> _recent = new();
     private StreamWriter? _writer;
+    private bool _isClosed;
     private DateOnly _day;
 
     /// <param name="folder">Null keeps the log in memory only.</param>
@@ -77,6 +78,7 @@ public sealed class LogBook : ILoggerFactory
         {
             _writer?.Dispose();
             _writer = null;
+            _isClosed = true; // A late entry is kept in memory, but does not open the file again.
         }
     }
 
@@ -100,7 +102,7 @@ public sealed class LogBook : ILoggerFactory
 
     private void WriteToFile(LogEntry entry)
     {
-        if (Folder is null)
+        if (Folder is null || _isClosed)
         {
             return;
         }
