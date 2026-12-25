@@ -1,5 +1,5 @@
 diff --git a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
-index a68c105d..40517ed0 100644
+index a68c105d..2715a61d 100644
 --- a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
 +++ b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
 @@ -65,6 +65,7 @@ public class NewDisplayCapture extends SurfaceCapture {
@@ -18,14 +18,16 @@ index a68c105d..40517ed0 100644
  
          if (flexDisplay) {
              tracker = new DisplayPropertiesTracker();
-@@ -272,8 +274,14 @@ public class NewDisplayCapture extends SurfaceCapture {
+@@ -272,8 +274,16 @@ public class NewDisplayCapture extends SurfaceCapture {
                              | VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP;
                  }
              }
 -            VirtualDisplay vd = ServiceManager.getDisplayManager()
 -                    .createNewVirtualDisplay(vdName, displaySize.getWidth(), displaySize.getHeight(), dpi, surface, flags);
 +            VirtualDisplay vd;
-+            if (contentModeSwitch && maxFps > 0) {
++            // Android skips a display that wants fewer pictures than the panel shows, and with every picture that it skips it forgets which layers
++            // have changed. So this asks only for what the panel has when the display is created.
++            if (contentModeSwitch && maxFps > 60 && ServiceManager.getDisplayManager().waitForPanelRefreshRate(maxFps)) {
 +                vd = ServiceManager.getDisplayManager()
 +                        .createNewVirtualDisplay(vdName, displaySize.getWidth(), displaySize.getHeight(), dpi, surface, flags, maxFps);
 +            } else {
@@ -50,7 +52,7 @@ index 12255fbc..54d72182 100644
          if (Build.VERSION.SDK_INT >= AndroidVersions.API_24_ANDROID_7_0) {
              format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
 diff --git a/server/src/main/java/com/genymobile/scrcpy/wrappers/DisplayManager.java b/server/src/main/java/com/genymobile/scrcpy/wrappers/DisplayManager.java
-index c62089ca..072b2317 100644
+index c62089ca..eba253fb 100644
 --- a/server/src/main/java/com/genymobile/scrcpy/wrappers/DisplayManager.java
 +++ b/server/src/main/java/com/genymobile/scrcpy/wrappers/DisplayManager.java
 @@ -11,6 +11,7 @@ import android.annotation.SuppressLint;
@@ -61,10 +63,28 @@ index c62089ca..072b2317 100644
  import android.os.Handler;
  import android.view.Display;
  import android.view.Surface;
-@@ -183,6 +184,24 @@ public final class DisplayManager {
+@@ -183,6 +184,42 @@ public final class DisplayManager {
          return dm.createVirtualDisplay(name, width, height, dpi, surface, flags);
      }
  
++    /**
++     * Modified for PixelDesktopBridge: waits a moment until the phone's own screen shows that many pictures per second.
++     */
++    public boolean waitForPanelRefreshRate(float refreshRate) throws Exception {
++        Constructor<android.hardware.display.DisplayManager> ctor = android.hardware.display.DisplayManager.class.getDeclaredConstructor(
++                Context.class);
++        ctor.setAccessible(true);
++        android.hardware.display.DisplayManager dm = ctor.newInstance(FakeContext.get());
++        for (int i = 0; i < 20; ++i) {
++            Display panel = dm.getDisplay(Display.DEFAULT_DISPLAY);
++            if (panel != null && Math.round(panel.getRefreshRate()) == Math.round(refreshRate)) {
++                return true;
++            }
++            Thread.sleep(100);
++        }
++        return false;
++    }
++
 +    /**
 +     * Modified for PixelDesktopBridge: tells Android how many pictures per second are wanted. Otherwise it tells every app that there are 60.
 +     */

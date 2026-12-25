@@ -8,7 +8,7 @@
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
-# Scenarios: device flags desktop input edit pair taskbar relaunch churn seen seen_app, skipped flex small aligned sizes sound keep panel
+# Scenarios: device flags desktop input edit pair taskbar relaunch churn seen seen_app skipped flex small aligned sizes sound keep panel
 #            power killed lock overlay foreign button pace
 set -uo pipefail
 
@@ -892,14 +892,15 @@ pace() {
     local load what fps panel status
     status='cmd display get-displays; dumpsys power; dumpsys window policy; dumpsys activity containers; dumpsys window windows'
     for fps in 60 120; do
+        # As the application does it: first the rate of the phone's screen, then the desktop.
+        sh_ settings put system peak_refresh_rate $fps; sh_ settings put system min_refresh_rate $fps
         # shellcheck disable=SC2086
         start_scrcpy "pace$fps" $DESKTOP --max-fps=$fps
         # Without drawing, because that is what takes a computer without a graphics card so long.
         launch "$VD_ID" -n com.example.foreign.recent/com.example.foreign.Pace --ez still true; sleep 4
         sh_ dumpsys display | grep -oiE '(mRequestedRefreshRate=|renderFrameRate )[0-9.]+' | sort | uniq -c
-        for panel in on "on, its rate set" "off, its rate set"; do
-            [ "$panel" = "on, its rate set" ] && { sh_ settings put system peak_refresh_rate $fps; sh_ settings put system min_refresh_rate $fps; sleep 2; }
-            [ "${panel%%,*}" = off ] && { sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 2; }
+        for panel in on off; do
+            [ "$panel" = off ] && { sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 2; }
             for load in "" "{ $status; } > /dev/null"; do
                 title "$fps, panel $panel ($(built_in)), the phone is asked every second: ${load:-nothing}"; clear_log
                 if [ -n "$load" ]; then "$ADB" shell "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do $load; sleep 1; done" > /dev/null & fi
