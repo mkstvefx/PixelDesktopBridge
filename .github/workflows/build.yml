@@ -143,7 +143,7 @@ jobs:
         run: tests/windows/older-android.ps1
 
   end-to-end:
-    name: End to end ${{ matrix.copy }} (API ${{ matrix.api }})
+    name: End to end (API ${{ matrix.api }})
     needs: installer
     # The only hosted Windows image whose virtualisation support the Android emulator can use.
     runs-on: windows-2025
@@ -151,8 +151,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ["37.2"]
-        copy: [1, 2, 3, 4, 5]
+        api: ["37.0", "37.2"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -170,5 +169,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: end-to-end-${{ matrix.api }}-${{ matrix.copy }}
+          name: end-to-end-${{ matrix.api }}
           path: evidence/
