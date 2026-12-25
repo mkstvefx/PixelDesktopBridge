@@ -418,6 +418,8 @@ record() { # name: records what the computer plays for 5 s
     python3 -I "$HERE/loudness.py" "$OUT/$1.raw" 2>&1; rm -f "$OUT/$1.raw"
 }
 
+volume() { sh_ dumpsys audio | sed -n '/^- STREAM_MUSIC:/,/^- STREAM_ALARM/p' | grep -E 'streamVolume|Current|Devices' | sed 's/^ *//' | paste -sd' ' | cut -c1-300; }
+
 sound() {
     title "sound: a tone of 1000 Hz on the phone, recorded on the computer"
     pulseaudio --start --exit-idle-time=-1 2>&1 | tail -2; sleep 2
@@ -437,6 +439,11 @@ sound() {
         echo "before the tone: $(record sound)"
         sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 14" > "$OUT/tone.log" & player=$!
         sleep 4; echo "during the tone: $(record sound)"
+        echo "volume: $(volume)"
+        # What the shortcut of the client's window does: the volume keys apply to the output that is in use now.
+        for _ in $(seq 1 15); do sh_ input keyevent 24; done; echo "volume turned up: $(volume)"
+        wait $player; sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 9" > /dev/null & player=$!
+        sleep 3; echo "during another tone: $(record sound)"
         wait $player; sort "$OUT/tone.log" | uniq -c | head -8; sleep 2
         echo "after the tone:  $(record sound)"
         stop_scrcpy
