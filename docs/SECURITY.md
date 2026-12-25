@@ -47,8 +47,8 @@ unlocked phone on a cable has the access described above. If the computer is los
 ## What is on the phone during a session
 
 - scrcpy's server, a file of 100 kB that ADB copies to `/data/local/tmp` and starts. It removes itself when it ends. It is
-  [scrcpy 5.2](https://github.com/Genymobile/scrcpy), built from source with three small
-  [patches](../packaging/scrcpy) for mouse, modifier keys and small windows.
+  [scrcpy 5.2](https://github.com/Genymobile/scrcpy), built from source with five small
+  [patches](../packaging/scrcpy) for mouse, modifier keys, small windows, pictures per second and sound.
 - The guardian, a script that is passed to the phone's shell and is not stored. It notes the original settings in
   `/data/local/tmp/pixeldesktopbridge.state`, and deletes the file when they are restored.
 

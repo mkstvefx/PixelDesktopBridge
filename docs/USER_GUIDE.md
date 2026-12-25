@@ -124,7 +124,8 @@ settings. The Windows key and `Alt+Tab` stay with Windows.
 
 - **Clipboard:** text that you copy on one side can be pasted on the other, in both directions, while a desktop is open. Android
   shows a short preview when something arrives. Pictures and files are not transferred this way. This can be switched off.
-- **Sound:** the phone's sound is played by the computer. You can choose the phone or both instead. With *On both*, apps that do
+- **Sound:** the phone's sound is played by the computer. If headphones or a speaker are connected to the phone, by Bluetooth or
+  USB, they play it instead, until you disconnect them. You can choose the phone or both instead. With *On both*, apps that do
   not allow recording are heard on the phone only. Right `Ctrl`+`↑` and
   `↓` change the volume: Android has one of its own for sound that goes to the computer, and remembers it.
 - **Files:** drop files from Windows onto the window of the desktop. They are in the folder *Download* of the phone afterwards.
@@ -147,7 +148,7 @@ wait until you click *Apply now*. Your apps stay open.
 | Decode video with the graphics card | Switch it off only if the picture shows errors. |
 | Keyboard | *USB keyboard*, or *Text only*, which uses the layout of the computer but lacks some keys. |
 | Trackpad and mouse | The pointer of Windows, which moves in and out freely, or the phone's own, which stays in the desktop until you press the right `Ctrl` key. Some games need the phone's own. |
-| Play the phone's sound | Computer, both, or phone. |
+| Play the phone's sound | Computer, both, or phone. With *On this computer*, headphones or a speaker connected to the phone come first. |
 | Open the desktop when the phone is connected | PixelDesktopBridge has to be running. |
 | Maximizing fills the whole screen | Covers the taskbar of Windows as well. |
 | The phone's power button turns only its screen off | While a desktop is open. See [above](#with-the-phones-power-button). |

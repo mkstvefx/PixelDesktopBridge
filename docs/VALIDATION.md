@@ -168,7 +168,7 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 | Android's developer option *Simulate secondary displays* | It draws the second display in a window on the phone's own screen. *(overlay)* |
 | Mirroring the phone's screen | It shows the phone's screen, not the desktop, and the owner of this project ruled it out. |
 | An own app on the phone | Apps may not create displays that Android trusts with a desktop, and may not switch the screen off. |
-| An own program for transferring picture and input | scrcpy does this well, is maintained, and measures up to everything needed here. Four small patches were enough. |
+| An own program for transferring picture and input | scrcpy does this well, is maintained, and measures up to everything needed here. Five small patches were enough. |
 | scrcpy's own way to switch the screen off | It goes past Android's display service, so that neither Android nor the application knows whether the screen is off, and nothing keeps it off. |
 | Keyboard and mouse as USB accessories (AOA) | On Windows they cannot share the cable with ADB. |
 

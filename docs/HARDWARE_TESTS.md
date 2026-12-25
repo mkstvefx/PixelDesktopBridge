@@ -73,6 +73,7 @@ Please note for each whether it behaved as described.
     something moves about 60 pictures per second, or 120 with a fast monitor.* Please note the number: nobody knows it yet.
 13. Try every resolution, and *Match the window* in fullscreen. *Text is sharp, the pointer is exactly where you see it.*
 14. Play a video in a browser. *Picture and sound come from the laptop and are in sync.*
+    Connect headphones to the phone while it plays. *The sound moves to them, and back to the laptop when they are gone.*
 15. Work for half an hour. *The phone gets warm at most, and its battery does not lose charge.*
 
 **Preparation**

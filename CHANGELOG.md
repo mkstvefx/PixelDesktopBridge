@@ -17,6 +17,11 @@ settings are kept.
   Android 17.2 when no app is open.
 - **"Restart the phone once" right after that restart.** A phone that is still busy with starting is now asked again.
 
+**New**
+
+- **Headphones or a speaker connected to the phone come first.** The sound is played there, and by the computer only when nothing is
+  connected. This follows within a second when you connect or disconnect something, and the desktop stays open.
+
 **Smoother**
 
 - **Up to 120 pictures per second**, if your monitor shows more than 75. Before, 60 was the limit.

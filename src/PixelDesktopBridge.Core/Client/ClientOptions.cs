@@ -26,6 +26,7 @@ public enum PointerMode
 /// <summary>Where the phone's sound is played.</summary>
 public enum AudioTarget
 {
+    /// <summary>On the computer, except while headphones or a speaker are connected to the phone: then on those. The part on the phone sees to that.</summary>
     Computer,
 
     /// <summary>On both. Apps may refuse to be recorded this way and are then heard on the phone only.</summary>

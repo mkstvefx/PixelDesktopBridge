@@ -1,0 +1,140 @@
+diff --git a/server/src/main/java/com/genymobile/scrcpy/audio/AudioDirectCapture.java b/server/src/main/java/com/genymobile/scrcpy/audio/AudioDirectCapture.java
+index bf870bee..b7820374 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/audio/AudioDirectCapture.java
++++ b/server/src/main/java/com/genymobile/scrcpy/audio/AudioDirectCapture.java
+@@ -10,6 +10,8 @@ import android.annotation.SuppressLint;
+ import android.annotation.TargetApi;
+ import android.content.ComponentName;
+ import android.content.Intent;
++import android.media.AudioDeviceInfo;
++import android.media.AudioManager;
+ import android.media.AudioRecord;
+ import android.media.MediaCodec;
+ import android.os.Build;
+@@ -27,11 +29,21 @@ public class AudioDirectCapture implements AudioCapture {
+ 
+     private final int audioSource;
+ 
++    // Modified for PixelDesktopBridge: for as long as this records what the phone plays, Android plays it nowhere else. Headphones and speakers that
++    // are connected to the phone come first, so the recording pauses while there are any.
++    private static final long LOOK_FOR_DEVICES_EVERY_MS = 500;
++    private static final long PAUSE_MS = 20;
++
++    private final boolean yieldsToDevices;
++    private long lookedForDevicesAt;
++    private boolean isPaused;
++
+     private AudioRecord recorder;
+     private AudioRecordReader reader;
+ 
+     public AudioDirectCapture(AudioSource audioSource) {
+         this.audioSource = audioSource.getDirectAudioSource();
++        this.yieldsToDevices = audioSource == AudioSource.OUTPUT;
+     }
+ 
+     @TargetApi(AndroidVersions.API_23_ANDROID_6_0)
+@@ -122,7 +134,12 @@ public class AudioDirectCapture implements AudioCapture {
+                 stopWorkaroundAndroid11();
+             }
+         } else {
+-            startRecording();
++            isPaused = hasDeviceOfItsOwn();
++            if (isPaused) {
++                Ln.i("Sound: played by the headphones or speaker of the phone");
++            } else {
++                startRecording();
++            }
+         }
+     }
+ 
+@@ -131,12 +148,90 @@ public class AudioDirectCapture implements AudioCapture {
+         if (recorder != null) {
+             // Will call .stop() if necessary, without throwing an IllegalStateException
+             recorder.release();
++            recorder = null;
+         }
+     }
+ 
+     @Override
+     @TargetApi(AndroidVersions.API_24_ANDROID_7_0)
+     public int read(ByteBuffer outDirectBuffer, MediaCodec.BufferInfo outBufferInfo) {
++        if (yieldsToDevices) {
++            followDevices();
++            if (isPaused) {
++                return readSilence(outDirectBuffer, outBufferInfo);
++            }
++        }
+         return reader.read(outDirectBuffer, outBufferInfo);
+     }
++
++    private void followDevices() {
++        long now = SystemClock.uptimeMillis();
++        if (now - lookedForDevicesAt < LOOK_FOR_DEVICES_EVERY_MS) {
++            return;
++        }
++        lookedForDevicesAt = now;
++
++        boolean shouldPause = hasDeviceOfItsOwn();
++        if (shouldPause == isPaused) {
++            return;
++        }
++        if (shouldPause) {
++            stop();
++            isPaused = true;
++            Ln.i("Sound: played by the headphones or speaker of the phone");
++        } else {
++            try {
++                startRecording();
++                isPaused = false;
++                Ln.i("Sound: played by the computer");
++            } catch (AudioCaptureException | RuntimeException e) {
++                stop();
++                Ln.w("Sound: could not be taken over yet, trying again", e);
++            }
++        }
++    }
++
++    /** The computer expects sound all the time. */
++    @TargetApi(AndroidVersions.API_24_ANDROID_7_0)
++    private static int readSilence(ByteBuffer outDirectBuffer, MediaCodec.BufferInfo outBufferInfo) {
++        SystemClock.sleep(PAUSE_MS);
++        int size = (int) (SAMPLE_RATE * PAUSE_MS / 1000) * CHANNELS * AudioConfig.BYTES_PER_SAMPLE;
++        size = Math.min(size, outDirectBuffer.remaining());
++        int position = outDirectBuffer.position();
++        for (int i = 0; i < size; ++i) {
++            outDirectBuffer.put(position + i, (byte) 0);
++        }
++        outBufferInfo.set(0, size, System.nanoTime() / 1000, 0);
++        return size;
++    }
++
++    private boolean hasDeviceOfItsOwn() {
++        if (!yieldsToDevices || Build.VERSION.SDK_INT < AndroidVersions.API_31_ANDROID_12) {
++            return false;
++        }
++        try {
++            AudioDeviceInfo[] devices = (AudioDeviceInfo[]) AudioManager.class.getMethod("getDevicesStatic", int.class)
++                    .invoke(null, AudioManager.GET_DEVICES_OUTPUTS);
++            for (AudioDeviceInfo device : devices) {
++                switch (device.getType()) {
++                    case AudioDeviceInfo.TYPE_WIRED_HEADSET:
++                    case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
++                    case AudioDeviceInfo.TYPE_LINE_ANALOG:
++                    case AudioDeviceInfo.TYPE_LINE_DIGITAL:
++                    case AudioDeviceInfo.TYPE_USB_DEVICE:
++                    case AudioDeviceInfo.TYPE_USB_HEADSET:
++                    case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
++                    case AudioDeviceInfo.TYPE_BLE_HEADSET:
++                    case AudioDeviceInfo.TYPE_BLE_SPEAKER:
++                    case AudioDeviceInfo.TYPE_HEARING_AID:
++                        return true;
++                    default:
++                        break;
++                }
++            }
++        } catch (ReflectiveOperationException e) {
++            Ln.w("Sound: could not find out what is connected to the phone", e);
++        }
++        return false;
++    }
+ }

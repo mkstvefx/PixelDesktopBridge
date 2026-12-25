@@ -126,7 +126,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             [(AudioTarget.Computer, "On this computer"), (AudioTarget.Both, "On both"), (AudioTarget.Phone, "On the phone")])
         {
             Title = "Play the phone's sound",
-            Explanation = "With “On both”, apps that do not allow recording are heard on the phone only.",
+            Explanation = "With “On this computer”, headphones or a speaker connected to the phone come first. With “On both”, apps that do not allow recording are heard on the phone only.",
         };
 
         StartsAutomatically = new SwitchSetting(store, s => s.StartsAutomatically, (s, v) => s with { StartsAutomatically = v })

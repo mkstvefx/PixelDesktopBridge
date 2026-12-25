@@ -85,7 +85,8 @@ right `Ctrl`+`P`. Click *Wake phone* on the page *Desktop*.
 **The sound is very quiet.** Turn the phone's volume up with right `Ctrl`+`↑` in the window of the desktop. Android has a volume
 of its own for sound that goes to the computer, and remembers it.
 
-**No sound.** Look at *Play the phone's sound* in the settings and at Windows' volume mixer, where the sound belongs to *scrcpy*.
+**No sound on the computer.** Headphones or a speaker connected to the phone, also by Bluetooth, play it instead. Disconnect them
+if you want it on the computer. Otherwise look at *Play the phone's sound* in the settings and at Windows' volume mixer, where the sound belongs to *scrcpy*.
 If Windows has no working sound output, the phone plays the sound itself, and the page *Desktop* says so. Connect headphones or
 switch the output on, then open the desktop again.
 
