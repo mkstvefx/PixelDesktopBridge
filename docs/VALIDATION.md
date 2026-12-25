@@ -27,7 +27,8 @@ The results come from the application's own hardware test, which a script goes t
 with Android 17.0 and with 17.2, as in the four before.
 With 17.2, the taskbar has disappeared in three runs: in [one](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134) for a part of a session, in
 [two others](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51726010236) from several desktops in a row. **Why is not known.** The application watches for it and starts Android's
-launcher again, see *relaunch* below.
+launcher again, see *relaunch* below. That helped both times it was needed since, in runs with 17.0: the taskbar came back, once
+only after 12 seconds, which was too late for the limit that the test had then.
 Where the test asks what a person sees, the script answers with what Android reports.
 
 ## Test matrix

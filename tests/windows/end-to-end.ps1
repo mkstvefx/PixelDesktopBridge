@@ -95,9 +95,10 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
 }
 
 # What a session may change on the phone.
-# Waits for the picture of a desktop, with its taskbar. If there is none, the log gets what Android says about it.
+# Waits for the picture of a desktop, with its taskbar. If there is none, the log gets what Android says about it. The time includes
+# what the application does about it: after 12 seconds without a taskbar it starts Android's launcher again, which takes as long here.
 function Assert-Picture([string]$What) {
-    Assert-Soon $What { $script:hasPicture = Test-Picture; $script:hasPicture } 30
+    Assert-Soon $What { $script:hasPicture = Test-Picture; $script:hasPicture } 60
     if (-not $script:hasPicture) { Save-Screen "no-picture-$($failures.Count)"; Write-Taskbar }
 }
 

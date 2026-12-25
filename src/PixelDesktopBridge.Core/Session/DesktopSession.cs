@@ -808,6 +808,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         long taskbarSeen = Stopwatch.GetTimestamp();
         bool hasHadTaskbar = false;
         bool hasRestartedLauncher = false;
+        TimeSpan patience = _timings.Taskbar;
         while (true)
         {
             TimeSpan pause = _timings.Watch;
@@ -833,7 +834,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
                         hasHadTaskbar = true;
                     }
 
-                    bool isMissing = Stopwatch.GetElapsedTime(taskbarSeen) > _timings.Taskbar;
+                    bool isMissing = Stopwatch.GetElapsedTime(taskbarSeen) > patience;
                     if (isMissing && !hasRestartedLauncher)
                     {
                         // Android's launcher sometimes removes the taskbar and does not bring it back. It does when it starts anew,
@@ -842,6 +843,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
                         LogRestartingLauncher(hasHadTaskbar);
                         await _services.Shell.RestartLauncherAsync(_serial, alive).ConfigureAwait(false);
                         taskbarSeen = Stopwatch.GetTimestamp();
+                        patience = _timings.Taskbar * 2; // A busy phone needs a while to start the launcher.
                         isMissing = false;
                     }
                     else if (isMissing && !hasHadTaskbar && !_hasReplacedForTaskbar)
