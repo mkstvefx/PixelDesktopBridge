@@ -40,13 +40,20 @@ function Save-Screen([string]$Name, [string]$Folder = 'evidence', [int]$PrintWid
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
     $bitmap.Save("$PWD\$Folder\$Name.png", [System.Drawing.Imaging.ImageFormat]::Png)
-    $small = [System.Drawing.Bitmap]::new($bitmap, $PrintWidth, [int]($bounds.Height * $PrintWidth / $bounds.Width))
+    $graphics.Dispose()
+    Write-Image $bitmap $Name $PrintWidth
+    $bitmap.Dispose()
+}
+
+# Puts a picture into the log.
+function Write-Image([System.Drawing.Bitmap]$Bitmap, [string]$Name, [int]$PrintWidth = 1200) {
+    $small = [System.Drawing.Bitmap]::new($Bitmap, $PrintWidth, [int]($Bitmap.Height * $PrintWidth / $Bitmap.Width))
     $jpeg = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
     $options = [System.Drawing.Imaging.EncoderParameters]::new(1)
     $options.Param[0] = [System.Drawing.Imaging.EncoderParameter]::new([System.Drawing.Imaging.Encoder]::Quality, [long]70)
     $memory = [System.IO.MemoryStream]::new()
     $small.Save($memory, $jpeg, $options)
-    $graphics.Dispose(); $bitmap.Dispose(); $small.Dispose()
+    $small.Dispose()
     "::group::picture $Name"
     "IMAGE-BEGIN $Name"
     [Convert]::ToBase64String($memory.ToArray()) -replace '(.{200})', "`$1`n"

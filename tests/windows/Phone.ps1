@@ -122,6 +122,37 @@ function Test-Taskbar {
     [bool]($desktop -and ((Invoke-Phone 'dumpsys window windows') -join "`n") -match "Window #\d+ Window\{[^\n]* Taskbar\}:\r?\n\s*mDisplayId=$($desktop.Id)\s")
 }
 
+# The same from another side: the desktop as the phone itself sees it, without any video, and through a second client.
+function Write-OtherViews([string]$Name) {
+    $desktop = Get-Desktop
+    "the phone's clock: $(Invoke-Phone 'date +%T; uptime'); this computer's: $(Get-Date -Format HH:mm:ss)" | Out-Host
+    $displays = Invoke-Phone 'dumpsys SurfaceFlinger --displays; dumpsys SurfaceFlinger --display-id' | Where-Object { $_ -match '^\s*(Virtual )?Display \d+' }
+    $displays | Out-Host
+    $id = $displays | Where-Object { $_ -match 'virtual|PixelDesktopBridge' } | ForEach-Object { if ($_ -match 'Display (\d+)') { $Matches[1] } } | Select-Object -First 1
+    if ($id) {
+        Invoke-Phone "screencap -p -d $id /data/local/tmp/view.png" | Out-Host
+        & $Adb pull /data/local/tmp/view.png "$env:TEMP\view.png" 2>&1 | Out-Host; [void](Invoke-Phone 'rm -f /data/local/tmp/view.png')
+        if ((Test-Path "$env:TEMP\view.png") -and (Get-Item "$env:TEMP\view.png").Length) {
+            $view = [System.Drawing.Bitmap]::new("$env:TEMP\view.png"); Write-Image $view "$Name-phone" 900 | Out-Host; $view.Dispose(); Remove-Item "$env:TEMP\view.png"
+        }
+    }
+    "the picture has a taskbar: $(Test-Picture)" | Out-Host
+    $x, $y = ConvertTo-Screen ($desktop.Width / 2) ($desktop.Height / 2); Move-Pointer $x $y; Start-Sleep 1
+    $x, $y = ConvertTo-Screen ($desktop.Width / 3) ($desktop.Height / 3); Move-Pointer $x $y; Start-Sleep 4
+    "after the pointer has moved: $(Test-Picture)" | Out-Host
+    Save-Screen "$Name-pointer" | Out-Host
+    $scrcpy = Join-Path (Split-Path $Adb) 'scrcpy.exe'
+    $env:SCRCPY_SERVER_PATH = Join-Path (Split-Path $Adb) 'pixeldesktopbridge-server'
+    $second = Start-Process $scrcpy "--display-id=$($desktop.Id)", '--no-control', '--no-audio', '--no-cleanup', '--window-title=second', '--always-on-top', '--window-x=700', '--window-y=100', '--window-width=1100' -PassThru -WindowStyle Hidden -RedirectStandardOutput second.txt -RedirectStandardError second-errors.txt
+    Start-Sleep 12; Save-Screen "$Name-second" | Out-Host
+    Stop-Process -Id $second.Id -Force -ErrorAction SilentlyContinue; Get-Content second.txt, second-errors.txt | Out-Host; Start-Sleep 2
+    "after a second client: $(Test-Picture)" | Out-Host
+    [void](Invoke-Phone "am start --display $($desktop.Id) -a android.settings.SETTINGS"); Start-Sleep 10
+    "after an app has opened: $(Test-Picture)" | Out-Host
+    Save-Screen "$Name-app" | Out-Host
+    [void](Invoke-Phone 'am force-stop com.android.settings')
+}
+
 function Write-Taskbar {
     '::group::why is there no taskbar?' | Out-Host
     Invoke-Phone "dumpsys window windows | grep -A3 -E 'Window #.*(Taskbar|Launcher)' | cut -c1-200 | head -40" | Out-Host

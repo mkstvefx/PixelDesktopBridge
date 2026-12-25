@@ -99,7 +99,7 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
 # what the application does about it: after 12 seconds without a taskbar it starts Android's launcher again, which takes as long here.
 function Assert-Picture([string]$What) {
     Assert-Soon $What { $script:hasPicture = Test-Picture; $script:hasPicture } 60
-    if (-not $script:hasPicture) { Save-Screen "no-picture-$($failures.Count)"; Write-Taskbar }
+    if (-not $script:hasPicture) { Save-Screen "no-picture-$($failures.Count)"; Write-Taskbar; try { Write-OtherViews "no-picture-$($failures.Count)" } catch { "no other view: $_" | Out-Host } }
 }
 
 function Get-PhoneSettings {
