@@ -1,7 +1,7 @@
 # Evidence
 
-What was asked for, what exists, and what proves it. **PixelDesktopBridge is a pre-release and not ready for production:** no
-criterion has been verified with a real Pixel 9 Pro XL yet.
+What was asked for, what exists, and what proves it. **No criterion has been verified with a real Pixel 9
+Pro XL yet.** Version 1.0.0 is the first official release by the decision of the owner, not because the definition of done is reached.
 
 | Word | Meaning |
 |---|---|
@@ -84,7 +84,7 @@ work is described in [Validation](VALIDATION.md).
 | 4 | Windows application | done |
 | 5 | Advanced features | done; what is tested how is listed below |
 | 6 | Testing | automated tests, security review and what can be measured without a phone: done. Hardware, real speed, compatibility: **open** |
-| 7 | Release | installer, documents and pre-release: done. A full release needs phase 6 with the phone |
+| 7 | Release | installer and documents: done. Version 1.0.0 is released by the decision of the owner, before phase 6 is complete |
 
 ## Features
 
@@ -132,7 +132,6 @@ work is described in [Validation](VALIDATION.md).
 3. **Private security reports.** Switched off in the settings of the repository, so [Security](SECURITY.md) has to ask for a public
    issue without details.
 4. **Signed commits.** They need a key of the owner.
-5. **Full release.** Only after the hardware tests have passed.
 
 ## Final deliverables
 

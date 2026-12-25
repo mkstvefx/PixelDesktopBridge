@@ -183,6 +183,32 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
         Assert.Single(Phone.Log, l => l == "guardian started");
     }
 
+    [Theory]
+    [InlineData(AudioTarget.Computer, null, 25)]
+    [InlineData(AudioTarget.Computer, 3, 3)]
+    [InlineData(AudioTarget.Both, null, null)]
+    [InlineData(AudioTarget.Phone, null, null)]
+    public async Task Sets_the_volume_for_the_computer_only_once(AudioTarget audio, int? before, int? after)
+    {
+        Phone.ComputerVolume = before;
+
+        DesktopSession session = await StartAsync(Options with { Client = Options.Client with { Audio = audio } });
+
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Assert.Equal(after, Phone.ComputerVolume);
+    }
+
+    [Fact]
+    public async Task A_phone_that_does_not_know_the_volume_opens_its_desktop_all_the_same()
+    {
+        Phone.RefusesVolume = true;
+
+        DesktopSession session = await StartAsync();
+
+        SessionState state = await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Assert.Equal(0, state.Reconnections);
+    }
+
     [Fact]
     public async Task Survives_a_crash_of_the_client()
     {

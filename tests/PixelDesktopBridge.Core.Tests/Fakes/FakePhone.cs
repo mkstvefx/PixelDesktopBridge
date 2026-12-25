@@ -87,6 +87,11 @@ internal sealed partial class FakePhone
     /// <summary>False for a computer without a sound output, on which scrcpy ends unless it is told not to play sound.</summary>
     public bool ComputerPlaysSound { get; set; } = true;
 
+    /// <summary>The volume of the sound that goes to the computer. Android has none until it is set or used.</summary>
+    public int? ComputerVolume { get; set; }
+
+    public bool RefusesVolume { get; set; }
+
     /// <summary>The desk is always this number above the display's.</summary>
     public static int DeskOf(int display) => display + 100;
 
@@ -359,8 +364,23 @@ internal sealed partial class FakePhone
             return new ShellReply(0, "2000\ngreen\n1\n");
         }
 
+        if (command.StartsWith("dumpsys audio", StringComparison.Ordinal))
+        {
+            string computer = ComputerVolume is { } volume ? $"8000 (remote_submix): {volume}, " : "";
+            return new ShellReply(0, $"- STREAM_MUSIC:\n   Muted: false\n   Min: 0\n   Max: 25\n   streamVolume:5\n   Current: 2 (speaker): 5, {computer}40000000 (default): 5\n   Devices: speaker(2)\n");
+        }
+
         Log.Enqueue(command);
-        if (command.EndsWith("enable_freeform_support 1", StringComparison.Ordinal) || command.EndsWith("delete global enable_freeform_support", StringComparison.Ordinal))
+        if (command.StartsWith("cmd audio set-device-volume 3 ", StringComparison.Ordinal))
+        {
+            if (RefusesVolume)
+            {
+                return new ShellReply(255, "Unknown command: set-device-volume\n");
+            }
+
+            ComputerVolume = int.Parse(command.Split(' ')[4], CultureInfo.InvariantCulture);
+        }
+        else if (command.EndsWith("enable_freeform_support 1", StringComparison.Ordinal) || command.EndsWith("delete global enable_freeform_support", StringComparison.Ordinal))
         {
             HasFreeformSetting = command.EndsWith('1');
         }

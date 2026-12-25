@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.9.0, pre-release
+## 1.0.0
 
-The first version. A pre-release until it has passed the [hardware test](docs/HARDWARE_TESTS.md) with a Pixel 9 Pro XL.
+The first official release. It is tested automatically with Android 17 emulators on Windows, and **not yet with a real Pixel**. The
+[hardware test](docs/HARDWARE_TESTS.md) that is built in shows in five minutes whether everything works with yours.
+
+**To install**, download `PixelDesktopBridge-1.0.0-x64-setup.exe` and open it. It is not signed, so Windows may ask first: *More info*,
+*Run anyway*. The [user guide](docs/USER_GUIDE.md) says how to connect the phone.
 
 **Works, tested with Android 17 emulators**
 

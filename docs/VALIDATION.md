@@ -114,8 +114,9 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 
 - A tone of 1000 Hz that the phone plays arrives on the computer, with both settings that ask for it. With *Phone*, nothing arrives.
   Recorded on Linux, with the same arguments that the application gives to scrcpy. *(sound)*
-- With *Computer*, it is very quiet at first. Android keeps a volume of its own for this output, which starts at 5 of 15. After the
-  volume keys have turned it up, the tone arrives at full strength, and Android keeps that for the next desktop. *(sound)*
+- With *Computer*, it would be very quiet at first: Android keeps a volume of its own for this output, which starts at 5 of 15.
+  PixelDesktopBridge therefore sets it to its maximum, unless it has been set before. The very first tone then arrives at full
+  strength, and the volume of the phone's speaker stays as it was. *(sound)*
 
 **Interruptions**
 

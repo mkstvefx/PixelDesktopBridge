@@ -166,6 +166,7 @@ try {
             $expected = if ("$id" -in 'A', 'D', 'I') { 'not tested' } else { 'passed' }
             Assert-That "$id is '$result', expected '$expected'" ($result -eq $expected)
         }
+        Assert-That 'the sound for the computer is not quiet' ((Invoke-Phone 'dumpsys audio | grep -m 1 -A 9 "^- STREAM_MUSIC:"') -match 'remote_submix\): 15')
         '::group::the phone''s screen from the moment before the connection was cut until after the desktop was closed'; Get-PanelLog; '::endgroup::'
         (Find-Element TestSave).SetFocus(); Save-Screen result
         Invoke-Element TestSave

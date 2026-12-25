@@ -23,7 +23,7 @@ public sealed partial class App : Application
         TaskScheduler.UnobservedTaskException += (_, e) => LogForgottenError(e.Exception);
     }
 
-    /// <summary>For example "0.9.0".</summary>
+    /// <summary>For example "1.0.0".</summary>
     private static string Version =>
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "unknown";
 

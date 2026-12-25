@@ -110,8 +110,8 @@ settings. The Windows key and `Alt+Tab` stay with Windows.
 - **Clipboard:** text that you copy on one side can be pasted on the other, in both directions, while a desktop is open. Android
   shows a short preview when something arrives. Pictures and files are not transferred this way. This can be switched off.
 - **Sound:** the phone's sound is played by the computer. You can choose the phone or both instead. With *On both*, apps that do
-  not allow recording are heard on the phone only. **If the sound is quiet at first**, turn the phone's volume up once with
-  right `Ctrl`+`↑`: Android has a volume of its own for sound that goes to the computer, and remembers it.
+  not allow recording are heard on the phone only. Right `Ctrl`+`↑` and
+  `↓` change the volume: Android has one of its own for sound that goes to the computer, and remembers it.
 - **Files:** drop files from Windows onto the window of the desktop. They are in the folder *Download* of the phone afterwards.
   App packages (`.apk`) are installed instead.
 

@@ -537,6 +537,11 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
 
         SetPhase(SessionPhase.Starting);
+        if (options.Audio == AudioTarget.Computer)
+        {
+            await PrepareVolumeAsync(stop).ConfigureAwait(false);
+        }
+
         await using ClientProcess client = StartClient(options);
         client.Reported += OnClientReported;
         lock (_lock)
@@ -605,6 +610,22 @@ public sealed partial class DesktopSession : IAsyncDisposable
             await client.CloseAsync(_timings.Close).ConfigureAwait(false);
             await ending.ConfigureAwait(false);
             Update(s => s with { Desktop = null, Windows = [], FramesPerSecond = null });
+        }
+    }
+
+    /// <summary>A desktop with quiet sound is better than none, so nothing here ends the session.</summary>
+    private async Task PrepareVolumeAsync(CancellationToken stop)
+    {
+        try
+        {
+            if (await _services.Shell.PrepareComputerVolumeAsync(_serial, stop).ConfigureAwait(false))
+            {
+                LogVolumeSet();
+            }
+        }
+        catch (AdbException e)
+        {
+            LogVolumeNotSet(e.Message);
         }
     }
 
@@ -1077,6 +1098,12 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Warning, "Windows cannot play sound. The desktop opens again without it, and the phone plays the sound.")]
     private partial void LogNoSound();
+
+    [LoggerMessage(LogLevel.Information, "The phone's volume for sound on the computer had never been set. It is at its maximum now.")]
+    private partial void LogVolumeSet();
+
+    [LoggerMessage(LogLevel.Warning, "The phone's volume for sound on the computer could not be set: {Reason}")]
+    private partial void LogVolumeNotSet(string reason);
 
     [LoggerMessage(LogLevel.Warning, "The phone's screen did not follow the request (on: {On}).")]
     private partial void LogPanelRefused(bool on);
