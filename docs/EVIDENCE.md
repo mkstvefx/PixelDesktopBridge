@@ -1,7 +1,12 @@
 # Evidence
 
-What was asked for, what exists, and what proves it. **No criterion has been verified with a real Pixel 9
-Pro XL yet.** Version 1.0.0 is the first official release by the decision of the owner, not because the definition of done is reached.
+What was asked for, what exists, and what proves it. **No criterion has been verified completely with a real
+Pixel 9 Pro XL yet.** The versions are released by the decision of the owner, not because the definition of done is reached.
+
+A first test with a real Pixel 9 Pro XL (Android 17, API 37.2) took place on 25 December 2026, with version 1.0.0. The phone was
+found, the desktop opened and showed apps in windows, and the graphics card decoded the video. But the desktop was interrupted about
+every 30 seconds, and could not be used. The cause was found in the log and repaired in 1.0.1. That the repair works with the Pixel is
+**open**.
 
 | Word | Meaning |
 |---|---|
@@ -11,7 +16,7 @@ Pro XL yet.** Version 1.0.0 is the first official release by the decision of the
 | **Owner** | Only the owner can test it, with the Pixel 9 Pro XL and a laptop. **Open.** |
 | **Decision** | The owner has to decide. **Open.** |
 
-The runs: [Build](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51742467032) (unit tests, installer, end to end) and [Android 17 validation](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51737408381) (scenarios). How they
+The runs: [Build](https://github.com/mkstvefx/PixelDesktopBridge/actions/workflows/build.yml?query=branch%3Amain) (unit tests, installer, update, end to end) and [Android 17 validation](https://github.com/mkstvefx/PixelDesktopBridge/actions/workflows/android17-validation.yml?query=branch%3Amain) (scenarios). How they
 work is described in [Validation](VALIDATION.md).
 
 ## Definition of done
@@ -84,7 +89,7 @@ work is described in [Validation](VALIDATION.md).
 | 4 | Windows application | done |
 | 5 | Advanced features | done; what is tested how is listed below |
 | 6 | Testing | automated tests, security review and what can be measured without a phone: done. Hardware, real speed, compatibility: **open** |
-| 7 | Release | installer and documents: done. Version 1.0.0 is released by the decision of the owner, before phase 6 is complete |
+| 7 | Release | installer and documents: done. Versions are released by the decision of the owner, before phase 6 is complete |
 
 ## Features
 
@@ -96,15 +101,17 @@ work is described in [Validation](VALIDATION.md).
 | Recovery of the session | implemented | Emulator, *End to end* |
 | Several Pixels, one chosen at a time | implemented | only with simulated phones |
 | Configurable shortcuts | implemented | default ones: *End to end*; changing them: *Tests* |
-| Fullscreen | implemented | Emulator |
+| Fullscreen, also by maximizing | implemented | Emulator, *End to end* |
+| Desktop in a small window | implemented | Emulator, *small*, *aligned*, *End to end* |
 | Video quality, format, pictures per second | implemented | arguments: *Tests*; pictures per second: *End to end* |
-| Decoding with the graphics card | implemented | **not tested**, no test computer has one |
+| Decoding with the graphics card | implemented | seen working on the owner's computer (Direct3D 11) in the first test with the Pixel. No test computer has a graphics card; *Tests* use the messages from the owner's log |
+| Updates | implemented | *Update*: the installed application replaces itself, from a computer that plays GitHub |
 | Diagnostics, log, report | implemented | *End to end*, *Installer* |
 | Settings that are kept | implemented | *Installer*, also after an update |
 | Clean end, recovery after a crash | implemented | *End to end* |
 | Files by drag and drop | implemented by scrcpy | **not tested** |
 | Unlocking from the computer | implemented | Emulator, *End to end*, *lock* |
-| Signed installer, automatic updates, Windows on Arm | **planned** | – |
+| Signed installer, Windows on Arm | **planned** | – |
 | Pictures and files in the clipboard, touch gestures, wireless | **not included** | – |
 
 ## What is unresolved
@@ -114,7 +121,8 @@ work is described in [Validation](VALIDATION.md).
 | Everything marked **Owner** | needs the Pixel 9 Pro XL, its cable and a laptop |
 | Whether the Pixel's real screen goes dark, stays dark and comes back | an emulator has no screen; Google can change it per model |
 | Speed, delay, pictures per second, heat, battery | the test computers draw phone and window without a graphics card. Measured is only what the application itself needs, see "Performance" in [Validation](VALIDATION.md) |
-| Decoding with the graphics card | none in the test computers |
+| Decoding with the graphics card | none in the test computers, so a fault there shows only on real ones, as in 1.0.0 |
+| Whether clicking, scrolling and resizing feel right | the owner found them poor in 1.0.0. With emulators every click, drag and resize hits; how it feels with the Pixel and a trackpad is open |
 | Sound on Windows | the test computers have no sound output |
 | Video in full 4K | the desktop has 3840 × 2160 pixels and clicks land where they should, but the emulator's video encoder only managed 1920 × 1080. Whether the Pixel's does more is open |
 | Why the taskbar is sometimes missing | seen in some runs with Android 17.0 and 17.2, and not once in 220 desktops that were opened to find the cause. The application starts Android's launcher again, which has brought the taskbar back in both [cases](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51737408379) that came up since, and in 24 of 24 trials |

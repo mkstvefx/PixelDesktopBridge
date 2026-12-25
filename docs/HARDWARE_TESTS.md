@@ -1,6 +1,7 @@
 # Hardware tests
 
-**Status: open. PixelDesktopBridge has not run with a real Pixel yet.** Everything that can be tested without one has been tested
+**Status: open.** Version 1.0.0 has run with a Pixel 9 Pro XL on 25 December 2026, and was interrupted about every 30 seconds. Version
+1.0.1 repairs that, and has not run with a Pixel yet. Everything that can be tested without one has been tested
 with Android 17 emulators; [Validation](VALIDATION.md) has the results. What only a phone, a cable and a pair of eyes can show is
 listed here.
 
