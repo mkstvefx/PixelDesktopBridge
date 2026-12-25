@@ -130,6 +130,10 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - While the phone is asleep or locked, Android's launcher hides the taskbar on every display. If Android is told to ignore short presses
   of the power button and the guardian reads them instead, the phone stays awake, the panel goes off and on, and the taskbar stays.
   Afterwards the button works as before. *(button)*
+- Switched off that way, the desktop keeps running: an app that draws all the time went on, also after more than a minute, the picture on
+  the computer followed, and another app could be opened. Asleep, as with 1.0.1, the picture turned black and stood still with 17.0. With
+  17.2 it went on without a taskbar.
+  [Run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51852696903) *(dark)*
 
 **Input**
 

@@ -10,7 +10,7 @@ settings are kept.
 
 - **Apps that could not be moved, resized or closed.** Some apps open in fullscreen, without a title bar. They now get a normal window
   after a few seconds. *Put apps into windows* on the page *Desktop* does it at any time.
-- **The taskbar disappeared when the phone was switched off with its power button.** Now the button switches only
+- **The desktop froze or lost its taskbar when the phone was switched off with its power button.** Now the button switches only
   the phone's screen off while a desktop is open, and the desktop stays as it is. **It then does not lock the phone** until the desktop
   is closed. If you want that, switch *The phone's power button turns only its screen off* off in the settings.
 - **An empty desktop without a taskbar** is opened once more. Before, Android's launcher was started again, which seldom helps on

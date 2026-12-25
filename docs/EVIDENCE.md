@@ -103,7 +103,7 @@ work is described in [Validation](VALIDATION.md).
 | Configurable shortcuts | implemented | default ones: *End to end*; changing them: *Tests* |
 | Fullscreen, also by maximizing | implemented | Emulator, *End to end* |
 | Windows for apps that open in fullscreen | implemented | Emulator, *foreign*, *End to end*. Which apps of the owner were affected is not known |
-| Power button that switches only the screen off | implemented, on by default | Emulator, *button*, *End to end* |
+| Power button that switches only the screen off | implemented, on by default | Emulator, *button*, *dark*, *End to end* |
 | Up to 120 pictures per second | implemented | Emulator, *pace*. **Not measured with a real phone** |
 | Desktop in a small window | implemented | Emulator, *small*, *aligned*, *End to end* |
 | Video quality, format, pictures per second | implemented | arguments: *Tests*; pictures per second: *End to end* |
