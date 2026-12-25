@@ -29,10 +29,9 @@ below therefore stays open, however good its results are. [Hardware tests](HARDW
 The results come from the application's own hardware test, which a script goes through like a person, with real clicks and keys.
 [In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51742467032), the job *End to end* passed completely
 with Android 17.0 and with 17.2, and so it did in [a second one](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51742472244) at the same time.
-With 17.2, the taskbar has disappeared in three runs: in [one](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134) for a part of a session, in
-[two others](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51726010236) from several desktops in a row. **Why is not known.** The application watches for it and starts Android's
-launcher again, see *relaunch* below. That helped both times it was needed since, in runs with 17.0: the taskbar came back, once
-only after 12 seconds, which was too late for the limit that the test had then.
+Sometimes the taskbar is missing on a new desktop. In [a trial](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51851830580) that opened 318 desktops one after the other, that happened
+three times. Each time Android's launcher, which draws the taskbar, had not created it, and the launcher had crashed several times shortly before. The
+application notices, opens an empty desktop once more or starts the launcher again, and in all three cases the taskbar was there afterwards.
 Where the test asks what a person sees, the script answers with what Android reports.
 
 ## Test matrix
@@ -148,6 +147,17 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - With *Computer*, it would be very quiet at first: Android keeps a volume of its own for this output, which starts at 5 of 15.
   PixelDesktopBridge therefore sets it to its maximum, unless it has been set before. The very first tone then arrives at full
   strength, and the volume of the phone's speaker stays as it was. *(sound)*
+- **Headphones first:** a wired headset that is connected during a session, or was before, takes the sound over within a second. The computer gets
+  silence. When it is gone, the computer plays again, without a new session. The emulator pretends to have the headset. *(sound)*
+- **During a call** of 400 Hz while a video plays 1000 Hz, the computer records the video only, whether the call is on the earpiece, the
+  loudspeaker or the headset. A call that begins in the middle of a video changes nothing for longer than a moment. Before the repair Android moved the video to
+  the call's device in every case. The call is one like those of messengers; a call through the phone network has not been tested. *(sound)*
+
+**Wallpaper**
+
+- The desktop shows its own picture and the phone keeps its own, also after either of the two is changed. What Android knows about its
+  wallpaper is the same before and after. When the program ends, nothing of it is left. Unit tests make sure that no code asks Android to
+  set a wallpaper. *(wallpaper)*
 
 **The emulator itself**
 

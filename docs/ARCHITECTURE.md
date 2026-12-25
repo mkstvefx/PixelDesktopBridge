@@ -127,8 +127,11 @@ desktop a finger cannot take hold of the edge of a window or select text, and Ct
 make the mouse a mouse. The third keeps a small window a desktop: below a height of 600 units Android's windows no longer fit, so the
 patch lowers the density together with the size, in one step. The fourth asks Android for a display with more than 60 pictures per
 second, but only once the phone's own screen shows as many: Android skips a display that asks for fewer than that screen shows, and its
-source suggests that changes could get lost on the way. No test has shown that, so this is a precaution. The fifth pauses the recording of the sound while headphones or a speaker are connected to the phone, because
-Android plays the sound nowhere else while it is recorded. If a call uses them, the recording goes on: Android keeps calls out of it. The sixth asks Android itself whether
+source suggests that changes could get lost on the way. No test has shown that, so this is a precaution. The fifth decides twice a second who plays the sound. While
+headphones or a speaker are connected to the phone it pauses the recording, because Android plays the sound nowhere else as long as it is recorded.
+During a call Android would play everything where the call is heard. So for that time an audio policy, Android's own means for this, takes
+everything except the call out. It goes to the computer, or, if there are headphones that the call does not use, is played there. Should they
+share an output with the call, or be held by it, the computer plays it: moving the call is never an option. The policy ends with the program. The sixth asks Android itself whether
 it has displays for a desktop, instead of going by its version. The Windows part needs no change and stays the official one.
 
 **The desktop's wallpaper is a layer, not a wallpaper of Android.** Android has one wallpaper for the home screen, which it also shows on

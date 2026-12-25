@@ -143,7 +143,8 @@ page says so.
   shows a short preview when something arrives. Pictures and files are not transferred this way. This can be switched off.
 - **Sound:** the phone's sound is played by the computer. If headphones or a speaker are connected to the phone, by Bluetooth or
   USB, they play it instead, until you disconnect them. **During a call**, the call stays on the phone or the headphones you have
-  chosen for it. Videos and music play on the phone's headphones if the call does not use them, and otherwise on the computer. If you
+  chosen for it. Videos and music play on the phone's headphones if the call does not use them and Android lets both play at the same time, and otherwise on
+  the computer. If you
   want everything except calls on the computer at all times, switch *Smart sound* off. You can choose the phone or both instead. With *On both*, apps that do
   not allow recording are heard on the phone only. Right `Ctrl`+`↑` and
   `↓` change the volume: Android has one of its own for sound that goes to the computer, and remembers it.

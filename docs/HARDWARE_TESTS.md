@@ -74,7 +74,9 @@ Please note for each whether it behaved as described.
 13. Try every resolution, and *Match the window* in fullscreen. *Text is sharp, the pointer is exactly where you see it.*
 14. Play a video in a browser. *Picture and sound come from the laptop and are in sync.*
     Connect headphones to the phone while it plays. *The sound moves to them, and back to the laptop when they are gone.*
-    Then call somebody while the video plays. *The call stays on the phone, the video does not.*
+    Then call somebody while the video plays, by phone and with a messenger. *The call stays on the phone, the video goes on playing on the
+    laptop.* Again with headphones that the call does not use. *The video is in the headphones.*
+    Choose a picture on the page *Wallpaper*. *Only the desktop shows it. The phone's home screen and lock screen stay as they are.*
 15. Work for half an hour. *The phone gets warm at most, and its battery does not lose charge.*
 
 **Preparation**

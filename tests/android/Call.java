@@ -35,9 +35,11 @@ public class Call {
         track.play();
         for (int i = 0; i < Integer.parseInt(args[0]); i++) {
             track.write(second, 0, second.length);
-            if (i == 3) {
+            if (i == 3 || i == 7) {
                 AudioDeviceInfo device = track.getRoutedDevice();
-                System.out.println("mode " + audio.getMode() + ", call heard on " + (device == null ? "nothing" : device.getType()));
+                AudioDeviceInfo asked = audio.getCommunicationDevice();
+                System.out.println("mode " + audio.getMode() + ", call heard on " + (device == null ? "nothing" : device.getType()) + ", chosen for calls: "
+                        + (asked == null ? "nothing" : asked.getType()));
             }
         }
         audio.clearCommunicationDevice();
