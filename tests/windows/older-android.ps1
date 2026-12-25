@@ -21,7 +21,10 @@ try {
         '::group::texts of the window'; Get-AllText; '::endgroup::'
         Save-Screen older-android-refused
         if (Find-Element MainAction) { throw 'the application offers to try again, or a restart that would not help' }
-        if (Get-Desktop) { throw 'there is a desktop' }
+        # The window has just closed, and Android takes a moment to remove the display that belonged to it.
+        $closed = Get-Date
+        [void](Wait-Phone 'removing the display' { -not (Get-Desktop) } 30)
+        "the display is gone $([Math]::Round(((Get-Date) - $closed).TotalSeconds, 1)) s after the message"
         if (Get-Process scrcpy -ErrorAction SilentlyContinue) { throw 'the window is still open, and it does not show a desktop' }
         'nothing is shown in place of the desktop'
         return
