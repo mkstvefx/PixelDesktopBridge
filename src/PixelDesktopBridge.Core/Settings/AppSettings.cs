@@ -65,7 +65,13 @@ public sealed record AppSettings
 
     public bool StartsFullscreen { get; init; }
 
+    /// <summary>A desktop window that is maximized covers the taskbar of Windows as well.</summary>
+    public bool MaximizesToFullscreen { get; init; } = true;
+
     public bool LocksPhoneAtEnd { get; init; }
+
+    /// <summary>Ask GitHub once a day whether there is a newer version.</summary>
+    public bool LooksForUpdates { get; init; } = true;
 
     /// <summary>Shortcuts that work everywhere in Windows while a desktop is open.</summary>
     public HotkeySettings Hotkeys { get; init; } = new();

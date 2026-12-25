@@ -78,7 +78,7 @@ public sealed class DesktopGeometryTests
         ClientOptions client = Arrange(new AppSettings { Resolution = DesktopResolution.Hd720 }).Client;
 
         Assert.Equal((1280, 720), (client.Placement!.Width, client.Placement.Height));
-        Assert.Equal(192, client.Density); // 120 %: 125 % would leave less than 600 units of height
+        Assert.Equal(200, client.Density); // 125 %, for which there is no room, see LimitDensity
     }
 
     [Fact]

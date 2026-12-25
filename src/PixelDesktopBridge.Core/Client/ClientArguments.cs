@@ -13,10 +13,14 @@ internal static class ClientArguments
     {
         // A desktop that follows the window determines the window's first size. scrcpy refuses to be told both.
         (int width, int height) = options is { FollowsWindow: true, Placement: { } window } ? (window.Width, window.Height) : (options.Width, options.Height);
+
+
+        // Where the desktop follows the window, the part of scrcpy on the phone limits the density whenever the size changes.
+        int density = options.FollowsWindow ? options.Density : ClientOptions.LimitDensity(options.Density, width, height);
         var arguments = new List<string>
         {
             $"--serial={serial}",
-            Invariant($"--new-display={width}x{height}/{options.Density}"),
+            Invariant($"--new-display={width}x{height}/{density}"),
             "--vd-desktop-mode",
             $"--vd-name={DisplayName}",
 

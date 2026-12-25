@@ -177,7 +177,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         if (options.Client.Density != before.Client.Density && desktop is not null
             && SameWindow(before.Client with { Density = options.Client.Density }, options.Client))
         {
-            await _services.Shell.SetDensityAsync(_serial, desktop.Id, options.Client.Density, cancellationToken).ConfigureAwait(false);
+            await _services.Shell.SetDensityAsync(_serial, desktop.Id, DensityFor(desktop), cancellationToken).ConfigureAwait(false);
         }
         else if (!SameWindow(before.Client, options.Client))
         {
@@ -331,7 +331,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 }
 
                 SetPhase(SessionPhase.Reconnecting);
-                Update(s => s with { Reconnections = s.Reconnections + 1 });
+                Update(s => s with { Reconnections = s.Reconnections + 1, LastInterruption = problem });
                 await Task.Delay(_timings.Wait, _stop.Token).ConfigureAwait(false);
             }
         }
@@ -572,7 +572,10 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 await SwitchPanelAsync(guardian, on: false, alive.Token).ConfigureAwait(false);
             }
 
+            Task filling = FillScreenAsync(alive.Token);
             await WatchAsync(display, optionsChanged, alive.Token).ConfigureAwait(false);
+            await alive.CancelAsync().ConfigureAwait(false);
+            await filling.ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested)
@@ -820,6 +823,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 DisplayWindows? windows = status.FindWindows(display);
                 _windowsToBringBack = windows?.Windows ?? [];
                 await FindLostWindowsAsync(windows, lost, alive).ConfigureAwait(false);
+                await CorrectDensityAsync(status.FindDisplay(display), alive).ConfigureAwait(false);
                 pause = await IsStillUnlockingAsync(status).ConfigureAwait(false) ? _timings.Wait : _timings.Watch;
                 if (status.IsLocked)
                 {
@@ -879,6 +883,21 @@ public sealed partial class DesktopSession : IAsyncDisposable
             alive.ThrowIfCancellationRequested();
         }
     }
+
+    /// <summary>
+    /// A density that was chosen during the session takes precedence over the one that scrcpy sets together with the size. The part on
+    /// the phone lowers it when the window gets too small for it. This raises it again when there is room.
+    /// </summary>
+    private async Task CorrectDensityAsync(PhoneDisplay? desktop, CancellationToken alive)
+    {
+        if (desktop is { Density: > 0, Width: > 0, Height: > 0 } && DensityFor(desktop) is int density && density != desktop.Density)
+        {
+            LogDensity(desktop.Width, desktop.Height, desktop.Density, density);
+            await _services.Shell.SetDensityAsync(_serial, desktop.Id, density, alive).ConfigureAwait(false);
+        }
+    }
+
+    private int DensityFor(PhoneDisplay desktop) => ClientOptions.LimitDensity(GetOptions().Client.Density, desktop.Width, desktop.Height);
 
     /// <summary>One more look before the display is replaced, for apps that were opened since the last one.</summary>
     private async Task RememberWindowsAsync(int display, CancellationToken alive)
@@ -1007,6 +1026,34 @@ public sealed partial class DesktopSession : IAsyncDisposable
         Windows = display is { } number ? status.FindWindows(number)?.Windows ?? [] : [],
     });
 
+    /// <summary>
+    /// Windows keeps its taskbar next to a maximized window. Android's desktop has one of its own, so somebody who maximizes it
+    /// gets all of the screen. Never throws.
+    /// </summary>
+    private async Task FillScreenAsync(CancellationToken alive)
+    {
+        bool wasMaximized = true;
+        while (!alive.IsCancellationRequested)
+        {
+            nint window = GetWindow();
+            if (ClientWindow.IsMaximized(window) is { } isMaximized)
+            {
+                if (isMaximized && !wasMaximized && GetOptions().MaximizesToFullscreen)
+                {
+                    // First back to its former size: that is where F11 leads to then.
+                    ClientWindow.Restore(window);
+                    await Task.Delay(_timings.Maximize, alive).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    ClientWindow.ToggleFullscreen(window);
+                    isMaximized = false;
+                }
+
+                wasMaximized = isMaximized;
+            }
+
+            await Task.Delay(_timings.Maximize, alive).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
     /// <summary>Remembers where the desktop window is, for the next one.</summary>
     private void ObserveWindow()
     {
@@ -1093,6 +1140,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. It had one before: {HasHadOne}.")]
     private partial void LogTaskbarMissing(bool hasHadOne);
+
+    [LoggerMessage(LogLevel.Information, "The desktop of {Width}x{Height} has a density of {Density}. Setting {Wanted}.")]
+    private partial void LogDensity(int width, int height, int density, int wanted);
 
     [LoggerMessage(LogLevel.Information, "Android has left a window behind the desktop. Moving it to desk {Desk}.")]
     private partial void LogLostWindow(int desk);

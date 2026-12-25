@@ -467,21 +467,26 @@ small() {
 
 aligned() {
     title "aligned: a phone whose encoder wants multiples of 16, like a Pixel's. Do clicks hit?"
-    local size l t r b x y WIDTH HEIGHT
+    local size l t r b x y WIDTH HEIGHT width height
+    at() { echo "$(($1 * WIDTH / width)) $(($2 * HEIGHT / height))"; } # from the desktop to the window, which can be a bit larger
     start_scrcpy aligned --new-display=1650x842/200 --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake --flex-display --min-size-alignment=16 --mouse=sdk --mouse-bind=++++
     for size in "" "1501 807" "1203 651" "905 503" "1707 1001"; do
         # shellcheck disable=SC2086
         [ -z "$size" ] || { xdotool windowsize "$W" $size; sleep 6; }
         eval "$(xdotool getwindowgeometry --shell "$W" | grep -E '^(WIDTH|HEIGHT)=')"
         echo "--- asked for '${size:-1650 842}': window ${WIDTH}x$HEIGHT, desktop $(sh_ wm size -d "$VD_ID" | tail -1), $(sh_ wm density -d "$VD_ID" | tail -1)"
+        IFS=x read -r width height <<< "$(sh_ wm size -d "$VD_ID" | sed -n 's/.*: //p' | tail -1)"
         launch "$VD_ID" -n com.android.settings/.Settings > /dev/null; await_window com.android.settings
         read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "window of the app: $l $t $r $b"
-        drag $(((l + r) / 2)) $((t + 14)) $(((l + r) / 2 - 40)) $((t + 34))
+        # shellcheck disable=SC2046
+        drag $(at $(((l + r) / 2)) $((t + 14))) $(at $(((l + r) / 2 - 40)) $((t + 34)))
         read -r x y r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "dragged by -40, 20: $x $y $r $b (moved $((x - l)), $((y - t)))"
-        drag $((r + 1)) $(((y + b) / 2)) $((r - 99)) $(((y + b) / 2))
+        # shellcheck disable=SC2046
+        drag $(at $((r + 2)) $(((y + b) / 2))) $(at $((r - 98)) $(((y + b) / 2)))
         read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"; echo "right edge dragged by -100: $l $t $r $b"
         shot "aligned-$WIDTH"
-        click $((r - 22)) $((t + 14)); sleep 2; echo "after a click on the X: $(windows | grep -c 'com.android.settings/') windows"
+        # shellcheck disable=SC2046
+        click $(at $((r - 20)) $((t + 14))); sleep 2; echo "after a click on the X: $(windows | grep -c 'com.android.settings/') windows"
     done
     grep -E 'ERROR|WARN|error' "$LOG" | head; stop_scrcpy
 }

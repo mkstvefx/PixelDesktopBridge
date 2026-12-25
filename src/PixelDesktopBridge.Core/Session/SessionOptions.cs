@@ -15,6 +15,9 @@ public sealed record SessionOptions
 
     /// <summary>Show Android's keyboard on the desktop although there is a real one.</summary>
     public bool ShowsOnScreenKeyboard { get; init; }
+
+    /// <summary>A desktop window that is maximized covers the taskbar of Windows as well.</summary>
+    public bool MaximizesToFullscreen { get; init; }
 }
 
 /// <summary>How long the steps of a session may take, and how often the phone is asked.</summary>
@@ -45,6 +48,9 @@ public sealed record SessionTimings
 
     /// <summary>Between two looks at the phone during a session.</summary>
     public TimeSpan Watch { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Between two looks at whether the desktop window has been maximized.</summary>
+    public TimeSpan Maximize { get; init; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>Between two looks at the phone while waiting for something to happen.</summary>
     public TimeSpan Wait { get; init; } = TimeSpan.FromSeconds(1);

@@ -122,10 +122,10 @@ public sealed class BridgeSessionTests : BridgeTest
     {
         await OpenDesktopAsync();
 
-        Settings.Update(s => s with { ScalePercent = 175, LocksPhoneAtEnd = true, ShowsOnScreenKeyboard = true });
+        Settings.Update(s => s with { ScalePercent = 150, LocksPhoneAtEnd = true, ShowsOnScreenKeyboard = true });
         await Bridge.ApplySettingsAsync(Token);
 
-        Assert.Contains(Phone.Log, c => c.StartsWith("wm density 280 -d ", StringComparison.Ordinal));
+        Assert.Contains(Phone.Log, c => c.StartsWith("wm density 240 -d ", StringComparison.Ordinal));
         Assert.Contains("set secure show_ime_with_hard_keyboard 1", Phone.Log);
         await Task.Delay(200, Token);
         Assert.Single(Phone.Clients);
