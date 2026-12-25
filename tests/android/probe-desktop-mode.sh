@@ -903,12 +903,10 @@ dark() {
     launch "$VD_ID" -n com.example.foreign.recent/com.example.foreign.Pace; sleep 6
     runs dark-on
     title "switched off as the application does it"
-    local pipe replies="$OUT/dark.txt"; pipe=$(mktemp -u); mkfifo "$pipe"
-    "$ADB" shell "$(cat "$GUARDIAN")" < "$pipe" > "$replies" 2>&1 & exec 6> "$pipe"
-    printf 'power-button reported\n' >&6; sleep 2; press_power 1; echo "panel off" >&6; sleep 3
+    HEARD=0; guardian; tell "power-button reported"; press_power 1; tell "panel off"
     runs dark-off; sleep 60; runs dark-off-for-a-minute
-    press_power 1; echo "panel on" >&6; sleep 3; runs dark-on-again
-    echo end >&6; sleep 2; exec 6>&-
+    press_power 1; tell "panel on"; runs dark-on-again
+    tell end; guardian_gone
     title "switched off as Android does it, which is what happens with 1.0.1"
     press_power; runs dark-asleep; sleep 30; runs dark-asleep-for-longer
     press_power; runs dark-awake
