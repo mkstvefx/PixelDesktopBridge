@@ -50,12 +50,19 @@ switched off since. Restart the phone and connect it; PixelDesktopBridge will as
 Wait 20 seconds: PixelDesktopBridge notices it and starts the launcher again, while your windows stay open. If that does not help, the
 page *Desktop* offers *Open again*.
 
+**The taskbar disappears when I switch the phone off with its power button.** The button puts the phone to sleep, and Android hides the
+taskbar then. Use *Turn phone screen off* or `Ctrl+Shift+F9`, or choose *The phone's power button turns only its screen off* in the
+settings.
+
+**An app fills the desktop and cannot be moved.** Some apps open in fullscreen. PixelDesktopBridge gives them a window after a few
+seconds, once for each app. If one is in fullscreen later, click *Put apps into windows* on the page *Desktop*.
+
 **“The desktop window closed because of an error”.** Choose the video format *H.264* and switch *Decode video with the graphics
 card* off. If the desktop opens then, switch it on again to see which of the two it was.
 
 ## Picture and sound
 
-**The picture stutters.** Choose a lower video quality, a smaller resolution or 30 pictures per second. Connect the phone directly
+**The picture stutters.** Choose 60 or 30 *Pictures per second*, a lower video quality or a smaller resolution. Connect the phone directly
 to the computer. If the phone is hot, let it cool down; it slows itself down on purpose.
 
 **Everything is too small or too large.** Change *Scale*. It works at once. In a small window things are smaller than chosen. Make the
@@ -106,6 +113,10 @@ within two seconds. If somebody presses the power button of the phone, it stays 
 **It stays dark after the desktop was closed.** Press the power button of the phone, once or twice. This can happen only if USB
 debugging was switched off while the desktop was open: then nothing is left on the phone that could switch the screen on. The next
 time you connect the phone, PixelDesktopBridge repairs the rest, such as the time after which the screen goes dark by itself.
+
+**The phone's power button does nothing.** With *The phone's power button turns only its screen off*, this can remain if the phone was
+restarted or USB debugging was switched off while the desktop was open. Start PixelDesktopBridge and connect the phone; the button is
+repaired within a few seconds. If the screen is dark as well, hold the button until the phone restarts.
 
 **The screen never goes dark by itself any more.** The phone was restarted in the middle of a session. Start PixelDesktopBridge and
 connect the phone; the setting is repaired within a few seconds. By hand: *Settings*, *Display*, *Screen timeout*.

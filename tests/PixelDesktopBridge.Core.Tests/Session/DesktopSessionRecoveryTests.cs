@@ -76,6 +76,25 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
         Assert.Equal(["com.example.app"], Phone.AppsOn(2));
     }
 
+    [Fact]
+    public async Task An_app_that_opens_in_fullscreen_gets_a_window_once()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+
+        Phone.OpenFullscreen(51, "com.example.app");
+        await UntilAsync(session, s => s.Windows is [{ IsFreeform: true }]);
+
+        // Now somebody chooses fullscreen for it.
+        Phone.OpenFullscreen(51, "com.example.app");
+        await UntilAsync(session, s => s.Windows is [{ IsFullscreen: true }]);
+        await Task.Delay(300, Token);
+        Assert.True(session.State.Windows is [{ IsFullscreen: true }]);
+
+        Assert.True(await session.PutAppsIntoWindowsAsync(Token));
+        await UntilAsync(session, s => s.Windows is [{ IsFreeform: true }]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

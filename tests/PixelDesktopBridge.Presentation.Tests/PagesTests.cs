@@ -40,6 +40,22 @@ public sealed class PagesTests : AppTest
     }
 
     [Fact]
+    public async Task The_power_button_can_be_told_to_leave_the_desktop_alone()
+    {
+        await Ui;
+        await OpenDesktopAsync();
+        Phone.IsAsleep = true;
+        await UntilAsync(() => App.Desktop.IsPhoneAsleep);
+
+        App.Desktop.KeepDesktopCommand.Execute(null);
+
+        await UntilAsync(() => !App.Desktop.IsPhoneAsleep && Phone.Log.Contains("power-button reported"));
+        Assert.True(App.Settings.PowerButtonKeepsDesktop.IsOn);
+        await Phone.ReportAsync("event power button");
+        await UntilAsync(() => App.Desktop.IsPhoneScreenOff);
+    }
+
+    [Fact]
     public async Task A_missing_taskbar_is_mentioned()
     {
         await Ui;

@@ -74,6 +74,15 @@ It comes on again when
 
 To switch it off at every start, choose *Turn the phone screen off at the start* in the settings.
 
+### With the phone's power button
+
+Usually the power button puts the phone to sleep and locks it. Android then hides the taskbar of the desktop until the phone is awake and
+unlocked again. If you would like to switch only the screen off with it, choose *The phone's power button turns only its screen off* in
+the settings. While a desktop is open, each short press then switches the phone's screen off or on, and the desktop stays as it is.
+Holding the button works as always.
+
+With this setting **the button does not lock the phone** until the desktop is closed, so it is off unless you choose it.
+
 > This is not the same as putting the phone to sleep or shutting it down. While the screen is off, the phone is awake **and
 > unlocked**. Whoever presses its power button can use it. Choose *Lock the phone when the desktop is closed* if you want it to
 > be locked afterwards.
@@ -134,7 +143,7 @@ wait until you click *Apply now*. Your apps stay open.
 |---|---|
 | Resolution | *Match the window* is the sharpest. 1280 × 720, 1920 × 1080, 2560 × 1440 and 3840 × 2160 are scaled to fit, with their proportions kept. |
 | Scale | Size of text and buttons on Android's desktop. *Automatic* makes them as large as in Windows. In a small window, or with a low resolution, they are smaller than chosen, so that there is room for a desktop. |
-| Pictures per second | 60 or 30. Android draws this kind of display at 60 per second at most. |
+| Pictures per second | *Automatic* chooses 120 if your monitor shows more than 75 per second, otherwise 60. If the picture stutters or the phone gets warm, choose 60 or 30. |
 | Video quality, video format | Lower quality helps if the picture stutters or the phone gets warm. H.264 is the fastest. |
 | Decode video with the graphics card | Switch it off only if the picture shows errors. |
 | Keyboard | *USB keyboard*, or *Text only*, which uses the layout of the computer but lacks some keys. |
@@ -142,6 +151,7 @@ wait until you click *Apply now*. Your apps stay open.
 | Play the phone's sound | Computer, both, or phone. |
 | Open the desktop when the phone is connected | PixelDesktopBridge has to be running. |
 | Maximizing fills the whole screen | Covers the taskbar of Windows as well. |
+| The phone's power button turns only its screen off | While a desktop is open. See [above](#with-the-phones-power-button). |
 | Lock the phone when the desktop is closed | Also when the cable is pulled. |
 | Look for new versions | Asks GitHub once a day while PixelDesktopBridge is open. |
 

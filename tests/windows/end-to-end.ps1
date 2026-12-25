@@ -103,7 +103,7 @@ function Assert-Picture([string]$What) {
 }
 
 function Get-PhoneSettings {
-    (Invoke-Phone 'for s in "global stay_on_while_plugged_in" "secure mirror_built_in_display" "secure show_ime_with_hard_keyboard" "system screen_off_timeout" "system screen_brightness_mode"; do echo $s: $(settings get $s); done') -join '; '
+    (Invoke-Phone 'for s in "global stay_on_while_plugged_in" "secure mirror_built_in_display" "secure show_ime_with_hard_keyboard" "system screen_off_timeout" "system screen_brightness_mode" "system min_refresh_rate" "system peak_refresh_rate" "global power_button_short_press"; do echo $s: $(settings get $s); done') -join '; '
 }
 
 # What the application takes from this computer.
@@ -232,6 +232,52 @@ try {
         Invoke-Element Dashboard
         Wait-Text Situation 'is ready$' 60
         Assert-Soon 'Ctrl+Shift+F12 has closed the desktop' { -not (Get-Desktop) }
+    }
+
+    Test-Part 'an app that opens without a window, and the phone''s power button' {
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        $settings = Get-PhoneSettings; "before: $settings"
+        Start-PowerButton
+        Invoke-Element Settings; Start-Sleep 1
+        Set-Switch "The phone's power button turns only its screen off" $true
+        Open-Desktop
+        $desktop = Get-Desktop
+        "during: $(Get-PhoneSettings)"
+        [void](Invoke-Phone "am force-stop com.android.settings; am start --display $($desktop.Id) --windowingMode 1 -a android.settings.SETTINGS")
+        Assert-Soon 'an app that opens in fullscreen gets a window' { (Get-PhoneWindow settings $desktop.Id | Select-Object -First 1).Mode -eq 'FREEFORM' } 60
+        Start-Sleep 4; Save-Screen window
+        $moved = Move-PhoneWindow settings 70 50
+        Assert-That "which can be moved ($($moved.From) -> $($moved.To))" $moved.HasMoved
+
+        [void](Invoke-Phone "dumpsys activity service SystemUIService WMShell desktopmode moveTaskOutOfDesk $((Get-PhoneWindow settings $desktop.Id | Select-Object -First 1).Task)")
+        Start-Sleep 5; "chosen by a person: $((Get-PhoneWindow settings $desktop.Id | Select-Object -First 1).Mode)"
+        Invoke-Element Desktop; Invoke-Element PutIntoWindows
+        Assert-Soon 'the button puts apps into windows' { (Get-PhoneWindow settings $desktop.Id | Select-Object -First 1).Mode -eq 'FREEFORM' } 30
+
+        Push-PowerButton
+        Assert-Soon 'the power button switches the phone''s screen off' { (Get-PanelPower) -eq 'Off' }
+        Start-Sleep 6; [void](Show-Desktop); Save-Screen power-button
+        Assert-That 'the desktop still has its taskbar' ((Test-Taskbar) -and (Test-Picture))
+        Assert-That 'and the phone is not asleep' ((Invoke-Phone 'dumpsys power | grep -m 1 mWakefulness=') -match 'Awake')
+        $moved = Move-PhoneWindow settings -40 30
+        Assert-That "windows can be moved in the dark ($($moved.From) -> $($moved.To))" $moved.HasMoved
+        Push-PowerButton
+        Assert-Soon 'the power button switches it on again' { (Get-PanelPower) -eq 'On' }
+        Assert-That 'the desktop is the same' ((Get-Desktop).Id -eq $desktop.Id)
+
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        Assert-Soon 'the phone has its own settings again' { (Get-PhoneSettings) -eq $settings } 15
+        Assert-That 'nobody listens to its power button any more' (-not (Invoke-Phone "pgrep -f '^dd bs=24'"))
+        Push-PowerButton
+        Assert-Soon 'which puts the phone to sleep, as usual' { (Get-PanelPower) -ne 'On' }
+        Push-PowerButton
+        Assert-Soon 'and wakes it' { (Get-PanelPower) -eq 'On' }
+        [void](Invoke-Phone 'wm dismiss-keyguard')
+        Invoke-Element Settings; Start-Sleep 1
+        Set-Switch "The phone's power button turns only its screen off" $false
     }
 
     Test-Part 'another resolution for the open desktop' {

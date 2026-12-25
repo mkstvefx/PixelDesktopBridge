@@ -255,7 +255,7 @@ power_button_that_is_reported() {
         echo end) | talk)
     expect "short presses only, and no other key" "$out" "ready|ok power-button reported|event power button|event power button|restored|"
     expect "Android has its button back" "$(value global.power_button_short_press)/$(value state)" absent/absent
-    expect "nobody listens any more" "$(pgrep -f "if=$PDB_INPUT/event3" | wc -l)" 0
+    expect "nobody listens any more" "$(pgrep -f "^dd bs=24 count=1\$" | wc -l)" 0
     out=$( (printf 'power-button reported\npower-button android\n'; await 'delete global power_button_short_press'; key 116 1 0; key 116 0 100; sleep 0.5; echo end) | talk)
     expect "switched back during the session" "$out" "ready|ok power-button reported|ok power-button android|restored|"
     exec 7>&-

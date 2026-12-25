@@ -744,17 +744,7 @@ taskbar_state() { echo "$(taskbar_there) | launcher: $(sh_ dumpsys activity serv
 # as the usual shell user. So a process that belongs to root and not to adbd waits for requests.
 prepare_button() {
     "$ADB" root > /dev/null; sleep 3; "$ADB" wait-for-device
-    sh_ "cat > /data/local/tmp/button.sh" <<'BUTTON'
-echo $$ > /sys/fs/cgroup/cgroup.procs
-device=$(getevent -lp | sed -n -e '/^add device/{s/^add device [0-9]*: //;h;}' -e '/KEY_POWER /{g;p;q;}')
-while :; do
-    if [ -f /data/local/tmp/press ]; then
-        rm /data/local/tmp/press
-        sendevent $device 1 116 1; sendevent $device 0 0 0; sleep 0.1; sendevent $device 1 116 0; sendevent $device 0 0 0
-    fi
-    sleep 0.1
-done
-BUTTON
+    "$ADB" push "$HERE/button.sh" /data/local/tmp/button.sh > /dev/null
     "$ADB" shell "setsid nohup sh /data/local/tmp/button.sh > /dev/null 2>&1 < /dev/null &"; sleep 1
     "$ADB" unroot > /dev/null; sleep 3; "$ADB" wait-for-device
 }
@@ -775,7 +765,7 @@ button() {
         now; taskbar_state; shot "button-panel-$n"
     done
     echo end >&6; sleep 2; exec 6>&-; tr '\n' '|' < "$replies"; echo
-    echo "power_button_short_press: $(sh_ settings get global power_button_short_press), still listening: $(sh_ "pgrep -f '^dd if=/dev/input' | wc -l")"
+    echo "power_button_short_press: $(sh_ settings get global power_button_short_press), still listening: $(sh_ "pgrep -f '^dd bs=24' | wc -l")"
     title "with the button as Android has it"
     sh_ settings put global stay_on_while_plugged_in 7
     press_power; now; taskbar_state; shot button-usual

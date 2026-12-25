@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.2
+
+Repairs three things that the owner found with a real Pixel 9 Pro XL. Tested with Android 17 emulators, and **not yet confirmed with a
+real Pixel**. To update from 1.0.1, click *Update now*. From 1.0.0, download `PixelDesktopBridge-1.0.2-x64-setup.exe` and open it;
+settings are kept.
+
+**Repaired**
+
+- **Apps that could not be moved, resized or closed.** Some apps open in fullscreen, without a title bar. They now get a normal window
+  after a few seconds. *Put apps into windows* on the page *Desktop* does it at any time.
+- **The taskbar disappeared when the phone was switched off with its power button.** The new setting *The phone's power button turns
+  only its screen off* keeps the desktop as it is. While a desktop is open, the button then does not lock the phone, so the setting is
+  off until you choose it.
+
+**Smoother**
+
+- **Up to 120 pictures per second**, if your monitor shows more than 75. Before, 60 was the limit.
+- Android draws the desktop at the pace of the phone's own screen. During a session that pace is now kept up, also while the screen is off.
+- PixelDesktopBridge asks the phone less often what is on the desktop.
+
 ## 1.0.1
 
 Repairs what the first test with a real Pixel 9 Pro XL has shown. **If you have 1.0.0, please install this version:** download

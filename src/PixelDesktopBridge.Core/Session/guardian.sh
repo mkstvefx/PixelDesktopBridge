@@ -184,7 +184,9 @@ watch_panel() {
 # The presses of the power button, straight from its device: 24 bytes for every change, the last eight of which are type,
 # code and value. Long presses and those that only wake the phone keep their meaning.
 listen() { # device
-    while event=$(dd if="$1" bs=24 count=1 2>/dev/null | od -An -v -tu1); do
+    # Open all the time: what happens while nobody has the device open is lost.
+    exec 3< "$1" || return
+    while event=$(dd bs=24 count=1 <&3 2>/dev/null | od -An -v -tu1); do
         # shellcheck disable=SC2086
         set -- "$1" $event
         [ $# -eq 25 ] || return
@@ -207,7 +209,7 @@ stop_listening() {
     kill -KILL $LISTENERS 2>/dev/null
     LISTENERS=
     # What they were waiting for would otherwise go on waiting until the next press.
-    pkill -KILL -f "^dd if=$INPUT/event[0-9]* bs=24 count=1\$" 2>/dev/null
+    pkill -KILL -f "^dd bs=24 count=1\$" 2>/dev/null
     return 0
 }
 

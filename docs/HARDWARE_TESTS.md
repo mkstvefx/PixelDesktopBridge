@@ -44,6 +44,16 @@ Please note for each whether it behaved as described.
    two seconds.*
 4. Switch it off and let an alarm ring or somebody call. *You hear it, and can answer on the desktop.*
 
+**The power button, with the setting *The phone's power button turns only its screen off***
+
+* Press it briefly while the desktop is open. *The phone's screen goes off, the taskbar stays, and the next press switches it on.*
+* Close the desktop and press it again. *The phone goes to sleep and is locked, as always.*
+
+**Apps of other makers**
+
+* Open three that you use, among them one that is upright on the phone and a game. *Each can be moved, resized and closed. One that
+  opens in fullscreen gets a window within a few seconds.* Please note the names of those that do not.
+
 **Ends of a session**
 
 5. End PixelDesktopBridge with the Task Manager while the phone's screen is off. *The phone's screen comes on within half a minute.*
@@ -59,7 +69,8 @@ Please note for each whether it behaved as described.
 
 **Picture and sound**
 
-12. Look at the page *Desktop*. *It names the graphics card as the decoder, and 60 pictures per second while something moves.*
+12. Look at the page *Desktop*. *It names the graphics card as the decoder, and while
+    something moves about 60 pictures per second, or 120 with a fast monitor.* Please note the number: nobody knows it yet.
 13. Try every resolution, and *Match the window* in fullscreen. *Text is sharp, the pointer is exactly where you see it.*
 14. Play a video in a browser. *Picture and sound come from the laptop and are in sync.*
 15. Work for half an hour. *The phone gets warm at most, and its battery does not lose charge.*

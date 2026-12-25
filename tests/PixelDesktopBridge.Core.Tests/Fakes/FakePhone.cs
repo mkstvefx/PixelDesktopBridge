@@ -164,6 +164,16 @@ internal sealed partial class FakePhone
         }
     }
 
+    /// <summary>Opens an app that fills the display, or lets one that is open fill it.</summary>
+    public void OpenFullscreen(int taskId, string package)
+    {
+        lock (_lock)
+        {
+            _windows.RemoveAll(w => w.TaskId == taskId);
+            _windows.Insert(0, new Window(taskId, package, _desktop ?? 0, IsLost: true, IsFullscreen: true));
+        }
+    }
+
     /// <summary>How many of the first desktops get no taskbar.</summary>
     public int DesktopsWithoutTaskbar { get; set; }
 
@@ -454,7 +464,7 @@ internal sealed partial class FakePhone
 
                 Window window = _windows.First(w => w.TaskId == task);
                 _windows.Remove(window);
-                _windows.Insert(0, window with { Display = int.Parse(move.Groups["desk"].Value, CultureInfo.InvariantCulture) - 100, IsLost = false });
+                _windows.Insert(0, window with { Display = int.Parse(move.Groups["desk"].Value, CultureInfo.InvariantCulture) - 100, IsLost = false, IsFullscreen = false });
             }
         }
 
@@ -490,7 +500,8 @@ internal sealed partial class FakePhone
 
                 foreach (Window window in _windows.Where(w => w.Display == id).OrderBy(w => w.IsLost))
                 {
-                    text.Append(CultureInfo.InvariantCulture, $"   │     │  {(window.IsLost ? "" : "│  ")}├─ Task={window.TaskId} type=standard mode={mode} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + 800},{window.Top + 600}]\n");
+                    string own = window.IsFullscreen ? "fullscreen" : mode;
+                    text.Append(CultureInfo.InvariantCulture, $"   │     │  {(window.IsLost ? "" : "│  ")}├─ Task={window.TaskId} type=standard mode={own} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + 800},{window.Top + 600}]\n");
                     text.Append(CultureInfo.InvariantCulture, $$"""   │     │  │  │  └─ ActivityRecord{1 u0 {{window.Package}}/.Main t{{window.TaskId}}} type=standard{{"\n"}}""");
                 }
             }
@@ -505,5 +516,5 @@ internal sealed partial class FakePhone
     [GeneratedRegex(@"\[\^""\]\*(?<word>[^']+)'", RegexOptions.CultureInvariant)]
     private static partial Regex WordCommand();
 
-    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20, bool IsLost = false);
+    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20, bool IsLost = false, bool IsFullscreen = false);
 }

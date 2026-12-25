@@ -59,7 +59,7 @@ It needs no root, no unlocked bootloader and no app on the phone.
 - **Some phones have to be prepared once:** one click switches a developer option on and restarts the phone.
 - **While the phone's screen is off, the phone is unlocked.** See [Security](docs/SECURITY.md).
 - **Protected content stays black**, for example films in streaming apps. Android enforces that.
-- Android draws this kind of display at 60 pictures per second at most.
+- **Up to 120 pictures per second** if your monitor can show them, otherwise 60. How smooth it is with a real Pixel has not been measured.
 
 ## Documentation
 

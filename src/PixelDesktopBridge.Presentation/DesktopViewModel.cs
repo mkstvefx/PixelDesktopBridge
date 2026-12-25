@@ -30,7 +30,7 @@ public sealed partial class DesktopViewModel : ObservableObject
     public ChoiceSetting Scale { get; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(TogglePhoneScreenCommand), nameof(ToggleFullscreenCommand), nameof(ShowDesktopCommand))]
+    [NotifyCanExecuteChangedFor(nameof(TogglePhoneScreenCommand), nameof(ToggleFullscreenCommand), nameof(ShowDesktopCommand), nameof(PutAppsIntoWindowsCommand))]
     public partial bool IsRunning { get; private set; }
 
     [ObservableProperty]
@@ -103,6 +103,16 @@ public sealed partial class DesktopViewModel : ObservableObject
 
     [RelayCommand(CanExecute = nameof(IsRunning))]
     private void ShowDesktop() => _app.Session?.ActivateWindow();
+
+    /// <summary>For apps that fill the desktop and cannot be moved.</summary>
+    [RelayCommand(CanExecute = nameof(IsRunning))]
+    private Task PutAppsIntoWindowsAsync() => _app.TryAsync(async () =>
+    {
+        if (_app.Session is { } session && !await session.PutAppsIntoWindowsAsync())
+        {
+            _app.Notice = "Android did not give every app a window.";
+        }
+    });
 
     /// <summary>Opens the desktop once more, which usually brings the taskbar back.</summary>
     [RelayCommand(CanExecute = nameof(IsTaskbarMissing))]

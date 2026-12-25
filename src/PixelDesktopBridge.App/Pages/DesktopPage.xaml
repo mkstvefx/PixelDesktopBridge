@@ -68,6 +68,22 @@
           <Button AutomationProperties.AutomationId="Fullscreen" Command="{x:Bind Desktop.ToggleFullscreenCommand}" Content="Fullscreen" />
         </StackPanel>
       </Grid>
+      <Grid Style="{StaticResource Row}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="Apps that fill the desktop" />
+          <TextBlock Style="{StaticResource ExplanationText}" Text="Gives them a window that can be moved, resized and closed." />
+        </StackPanel>
+        <Button
+            Grid.Column="1"
+            VerticalAlignment="Center"
+            AutomationProperties.AutomationId="PutIntoWindows"
+            Command="{x:Bind Desktop.PutAppsIntoWindowsCommand}"
+            Content="Put apps into windows" />
+      </Grid>
       <controls:ChoiceRow Setting="{x:Bind Desktop.Resolution}" />
       <controls:ChoiceRow Setting="{x:Bind Desktop.Scale}" />
 

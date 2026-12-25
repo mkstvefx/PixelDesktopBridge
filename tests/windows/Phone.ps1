@@ -52,6 +52,16 @@ function Find-OnPhone([string]$Text, [string]$Class) {
     }
 }
 
+# The button of the phone itself. Only root may press it, while the application has to work with the usual shell user. So a process
+# waits for requests that belongs to root and not to adbd, which is started again in between.
+function Start-PowerButton {
+    [void](& $Adb root); Start-Sleep 4; [void](& $Adb wait-for-device)
+    & $Adb push "$PSScriptRoot/../android/button.sh" /data/local/tmp/button.sh | Out-Host
+    [void](Invoke-Phone 'setsid nohup sh /data/local/tmp/button.sh > /dev/null 2>&1 < /dev/null &'); Start-Sleep 1
+    [void](& $Adb unroot); Start-Sleep 4; [void](& $Adb wait-for-device)
+}
+function Push-PowerButton { [void](Invoke-Phone 'touch /data/local/tmp/press') }
+
 function Wait-Phone([string]$What, [scriptblock]$Condition, [int]$Seconds = 40) {
     $begin = Get-Date
     do {

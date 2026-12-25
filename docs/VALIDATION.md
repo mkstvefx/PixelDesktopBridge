@@ -6,7 +6,9 @@ manager and display service. What they lack is a phone's hardware, and whatever 
 
 A first test with a real Pixel 9 Pro XL (Android 17, API 37.2) took place on 25 December 2026, with version 1.0.0. It showed what no
 emulator could: the test computers have no graphics card, scrcpy words one message differently if there is one, and the application
-closed a working desktop because of that. **Since the repair in 1.0.1 there has been no test with a real Pixel.** Every criterion
+closed a working desktop because of that. The owner then reported that apps of other makers could not be moved, that the taskbar
+disappears with the phone's power button, and that the picture is not smooth; 1.0.2 is the answer. **No result of a real Pixel with 1.0.1
+or 1.0.2 has been recorded.** Every criterion
 below therefore stays open, however good its results are. [Hardware tests](HARDWARE_TESTS.md) describes what is left to do.
 
 ## Acceptance criteria
@@ -101,7 +103,12 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - If the launcher is started again under an open desktop, its taskbar is back after 2 to 5 seconds, 24 of 24 times, and the windows stay
   where they are. The application does that if a taskbar is missing for 12 seconds, and opens another display if it does not help.
   *(relaunch)*
-- Virtual displays run at 60 Hz, whatever the phone's own screen can do. *(device)*
+- Virtual displays run at 60 Hz unless they ask for more, and then only as fast as the phone's own screen. A display that asked for 120
+  got 60 pictures per second. With the rate of the phone's screen set to 120 it got 120, with the panel on and off
+  ([measured](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51820908434) with an app that counts its chances to draw; how fast a phone really draws is another matter). *(pace)*
+- Apps from other makers, built for Android 14 and 17, can be moved, resized and closed, even if they ask for an upright or a sideways
+  screen. An app that opens in fullscreen has no title bar and can do none of that. If Android's window shell is asked to put it on the
+  desk, it gets a window like all others. The application does so once for each app. *(foreign)*
 
 **The phone's screen**
 
@@ -114,6 +121,9 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - When the computer vanishes, the guardian restores screen and settings within five seconds. *(panel)*
 - One gap remains: if somebody switches *USB debugging* off while the screen is off, Android ends the guardian as well. The screen
   then stays off until the power button has been pressed twice. The next connection repairs the settings. *(killed)*
+- While the phone is asleep or locked, Android's launcher hides the taskbar on every display. If Android is told to ignore short presses
+  of the power button and the guardian reads them instead, the phone stays awake, the panel goes off and on, and the taskbar stays.
+  Afterwards the button works as before. *(button)*
 
 **Input**
 
@@ -152,7 +162,7 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 | Android's developer option *Simulate secondary displays* | It draws the second display in a window on the phone's own screen. *(overlay)* |
 | Mirroring the phone's screen | It shows the phone's screen, not the desktop, and the owner of this project ruled it out. |
 | An own app on the phone | Apps may not create displays that Android trusts with a desktop, and may not switch the screen off. |
-| An own program for transferring picture and input | scrcpy does this well, is maintained, and measures up to everything needed here. Three small patches were enough. |
+| An own program for transferring picture and input | scrcpy does this well, is maintained, and measures up to everything needed here. Four small patches were enough. |
 | scrcpy's own way to switch the screen off | It goes past Android's display service, so that neither Android nor the application knows whether the screen is off, and nothing keeps it off. |
 | Keyboard and mouse as USB accessories (AOA) | On Windows they cannot share the cable with ADB. |
 

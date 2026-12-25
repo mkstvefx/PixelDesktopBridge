@@ -65,7 +65,7 @@ Three failures in a row, each within 20 seconds of the start, end the session wi
 
 Whatever is changed on the phone has to be undone even if the computer crashes, sleeps or loses the cable. A computer that is
 gone cannot do that, so the phone does it by itself. `guardian.sh` runs on the phone for as long as the session. It accepts a
-handful of commands and the five setting names below, writes the original value of a setting to a file before the first change, and
+handful of commands and the setting names below, writes the original value of a setting to a file before the first change, and
 restores everything when
 
 - the session ends,
@@ -82,6 +82,8 @@ file remains. Core finds it as soon as the phone is connected again and repairs 
 | `secure show_ime_with_hard_keyboard` | `0`, or `1` if wanted | No on-screen keyboard, because there is a real one. |
 | `system screen_off_timeout` | longest, only while the panel is off | A screen that dims before its timeout is switched on by Android. |
 | `system screen_brightness_mode` | manual, only while the panel is off | The light sensor would switch the panel on as well. |
+| `system min_refresh_rate`, `system peak_refresh_rate` | `60` or `120` | Android draws the desktop at the pace of the phone's own screen, see below. |
+| `global power_button_short_press` | `0`, only if the person has chosen it | The power button switches only the panel, see below. |
 | Panel of the phone | off on request | `cmd display power-off 0`, see below. |
 
 Outside of sessions there is one more change, and only after the person has agreed: the developer option *Enable freeform
@@ -99,16 +101,25 @@ Android applies its own idea of the panel together with every change of brightne
 usual causes (timeout and light sensor), checks the panel every two seconds and switches it off again if Android has lit it.
 If somebody presses the power button of the phone, that person wins: the panel stays on.
 
+**The pace of the desktop.** Android draws every display at the pace of the phone's own screen. If that one runs at 60 pictures per second,
+or slows down because nobody touches it, so does the desktop. For the time of a session the guardian therefore sets the lowest and the
+highest rate of the phone's screen to what the desktop needs. This works with the panel switched off as well.
+
+**The power button.** A press puts the phone to sleep and locks it, and Android's launcher hides the taskbar on all displays as long as
+that lasts. Nothing can prevent that afterwards. So if the person has chosen it, Android is told to ignore short presses, the guardian
+reads them from the button's own input device, which the shell user may do, and Core switches the panel. Nothing else is read from there.
+
 ## Decisions
 
 **scrcpy instead of a protocol of our own.** Capturing a display, encoding it with low delay, decoding it on the graphics card
 and passing on input is what scrcpy has done reliably for years. What it does not do is look after a phone: recognise and
 prepare it, start and restart sessions, switch the panel off against Android's will, restore everything. That is this project.
 
-**Three patches for the part on the phone.** scrcpy passes the left mouse button on as a finger, which suits phone apps. On a
+**Four patches for the part on the phone.** scrcpy passes the left mouse button on as a finger, which suits phone apps. On a
 desktop a finger cannot take hold of the edge of a window or select text, and Ctrl+click arrives without the Ctrl. The patches
 make the mouse a mouse. The third keeps a small window a desktop: below a height of 600 units Android's windows no longer fit, so the
-patch lowers the density together with the size, in one step. The Windows part needs no change and stays the official one.
+patch lowers the density together with the size, in one step. The fourth asks Android for a display with more than 60 pictures per
+second. The Windows part needs no change and stays the official one.
 
 **Updates come from GitHub's releases.** `UpdateSource` reads `SHA256SUMS.txt` of the newest release, a file that every release has
 anyway. That takes no key, no server and no limit on requests. When the person agrees, the installer is downloaded and compared with

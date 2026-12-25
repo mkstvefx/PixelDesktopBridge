@@ -289,6 +289,29 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Gives every app that fills the desktop a window that can be moved and resized. Returns false if one did not get any.</summary>
+    public async Task<bool> PutAppsIntoWindowsAsync(CancellationToken cancellationToken = default)
+    {
+        if (State.Desktop is not { } desktop)
+        {
+            return false;
+        }
+
+        PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, cancellationToken).ConfigureAwait(false);
+        if (status.FindWindows(desktop.Id) is not { DeskId: { } desk } windows)
+        {
+            return false;
+        }
+
+        bool areDone = true;
+        foreach (AppWindow window in windows.Windows.Where(w => w.IsFullscreen).Reverse())
+        {
+            areDone &= await MoveToDeskAsync(window.TaskId, desktop.Id, desk, cancellationToken).ConfigureAwait(false);
+        }
+
+        return areDone;
+    }
+
     /// <summary>Brings the desktop window to the front.</summary>
     public bool ActivateWindow() => ClientWindow.Activate(GetWindow());
 

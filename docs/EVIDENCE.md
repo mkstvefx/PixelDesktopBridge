@@ -102,6 +102,9 @@ work is described in [Validation](VALIDATION.md).
 | Several Pixels, one chosen at a time | implemented | only with simulated phones |
 | Configurable shortcuts | implemented | default ones: *End to end*; changing them: *Tests* |
 | Fullscreen, also by maximizing | implemented | Emulator, *End to end* |
+| Windows for apps that open in fullscreen | implemented | Emulator, *foreign*, *End to end*. Which apps of the owner were affected is not known |
+| Power button that switches only the screen off | implemented, off by default | Emulator, *button*, *End to end* |
+| Up to 120 pictures per second | implemented | Emulator, *pace*. **Not measured with a real phone** |
 | Desktop in a small window | implemented | Emulator, *small*, *aligned*, *End to end* |
 | Video quality, format, pictures per second | implemented | arguments: *Tests*; pictures per second: *End to end* |
 | Decoding with the graphics card | implemented | seen working on the owner's computer (Direct3D 11) in the first test with the Pixel. No test computer has a graphics card; *Tests* use the messages from the owner's log |
@@ -129,7 +132,8 @@ work is described in [Validation](VALIDATION.md).
 | Letters doubled or swapped while typing | seen on overloaded emulators: Android stops waiting for its on-screen keyboard after 2.5 seconds. Not expected on a phone, but not ruled out |
 | Display stays off if somebody switches *USB debugging* off meanwhile | Android ends everything that ADB has started. Pressing the power button twice brings it back |
 | Protected content stays black | Android enforces that |
-| 60 pictures per second at most | Android's limit for virtual displays |
+| Whether the picture is smooth with a real Pixel | the owner found that it is not, before 1.0.2. Emulators show that Android now lets the desktop run at 120 pictures per second; whether phone, cable and computer keep up is open |
+| With the setting for the power button, the button stays without effect if *USB debugging* is switched off or the phone restarts meanwhile | the next connection repairs it |
 | Windows 10 itself | no hosted test computer has it. The older Windows in the tests lies between 10 and 11 |
 
 ## Decisions of the owner
