@@ -751,7 +751,29 @@ record() { # name: records what the computer plays for 5 s
 
 volume() { sh_ dumpsys audio | sed -n '/^- STREAM_MUSIC:/,/^- STREAM_ALARM/p' | grep -E 'streamVolume|Current|Devices' | sed 's/^ *//' | paste -sd' ' | cut -c1-300; }
 
+# An emulator only has a loudspeaker. Gives this one an earpiece and a socket for headphones, until it is started again.
+add_socket() {
+    local xml=/vendor/etc/primary_audio_policy_configuration.xml
+    "$ADB" pull $xml "$OUT/audio.xml" > /dev/null
+    python3 -I - "$OUT/audio.xml" <<'PYTHON'
+import re, sys
+text = open(sys.argv[1]).read()
+port = re.search(r'<devicePort tagName="Speaker"[^>]*?(/>|>.*?</devicePort>)', text, re.S).group(0)
+route = re.search(r'<route [^>]*sink="Speaker"[^>]*/>', text, re.S).group(0)
+for name, kind in ("Earpiece", "EARPIECE"), ("Headset", "WIRED_HEADSET"):
+    text = text.replace(port, port + "\n" + port.replace("Speaker", name).replace("OUT_SPEAKER", "OUT_" + kind), 1)
+    text = text.replace(route, route + "\n" + route.replace("Speaker", name), 1)
+text = text.replace("<item>Speaker</item>", "<item>Speaker</item><item>Earpiece</item>", 1)
+open(sys.argv[1], "w").write(text)
+PYTHON
+    "$ADB" root > /dev/null; sleep 3; "$ADB" wait-for-device; "$ADB" push "$OUT/audio.xml" /data/local/tmp/audio.xml > /dev/null
+    sh_ "chmod 644 /data/local/tmp/audio.xml; chcon u:object_r:vendor_configs_file:s0 /data/local/tmp/audio.xml; nsenter -t 1 -m -- mount --bind /data/local/tmp/audio.xml $xml"
+    sh_ "for s in \$(getprop | sed -n 's/^\\[init.svc.\\(.*audio.*\\)\\]: \\[running\\]/\\1/p'); do echo restarted \$s; setprop ctl.restart \$s; done"
+    "$ADB" unroot > /dev/null; sleep 5; "$ADB" wait-for-device
+    sh_ dumpsys media.audio_policy | grep -oE 'AUDIO_DEVICE_OUT_[A-Z_]+' | sort -u | paste -sd' '
+}
 sound() {
+    add_socket
     title "sound: a tone of 1000 Hz on the phone, recorded on the computer"
     pulseaudio --start --exit-idle-time=-1 2>&1 | tail -2; sleep 2
     pactl load-module module-null-sink sink_name=probe > /dev/null && pactl set-default-sink probe
@@ -789,8 +811,7 @@ sound() {
     echo "at first: $(sh_ "$devices" | tail -1)"
     # shellcheck disable=SC2086
     SOUND=--audio-source=output start_scrcpy sound $DESKTOP
-    # An emulator has no sockets, so Android refuses wired ones.
-    for kind in "Bluetooth 0x80" "Bluetooth headphones 0x100" "hearing aid 0x8000000"; do
+    for kind in "wired headset 0x4"; do
         number=${kind##* }; echo "${kind% *}:"
         sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 32" > /dev/null & player=$!
         sleep 3; echo "  before:            $(record sound)"
@@ -800,11 +821,11 @@ sound() {
         echo "  after:             $(record sound)"; wait $player
     done
     grep 'Sound:' "$LOG"; stop_scrcpy
-    sh_ "$devices 0x80 true" > /dev/null
+    sh_ "$devices 0x4 true" > /dev/null
     # shellcheck disable=SC2086
     SOUND=--audio-source=output start_scrcpy sound $DESKTOP
     sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 18" > /dev/null & player=$!
-    sleep 3; echo "connected before the desktop: $(record sound)"; sh_ "$devices 0x80 false" > /dev/null; sleep 1; echo "then no longer: $(record sound)"
+    sleep 3; echo "connected before the desktop: $(record sound)"; sh_ "$devices 0x4 false" > /dev/null; sleep 1; echo "then no longer: $(record sound)"
     wait $player; grep 'Sound:' "$LOG"; stop_scrcpy
 
     title "a call of 400 Hz while a video plays 1000 Hz"
@@ -812,9 +833,9 @@ sound() {
     for mode in "--audio-source=output" "--audio-source=output --audio-codec-options=pixeldesktopbridge-keep-sound=1"; do
         # shellcheck disable=SC2086
         SOUND=$mode start_scrcpy sound $DESKTOP
-        for connected in "" 0x80; do
+        for connected in "" 0x4; do
             [ -z "$connected" ] || echo "$(sh_ "$devices $connected true" | tail -1)"
-            for call in 0 2; do # 2 is the phone's speaker
+            for call in 0 1 2; do # 1 is the earpiece, 2 the loudspeaker, 0 whatever Android chooses
                 sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Call 16 $call" > "$OUT/call.log" & local caller=$!; sleep 3
                 sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 11" > /dev/null & player=$!; sleep 3
                 echo "$mode, connected: ${connected:-nothing}, the call is moved to ${call/#0/nothing}: the computer plays: $(record sound)"
