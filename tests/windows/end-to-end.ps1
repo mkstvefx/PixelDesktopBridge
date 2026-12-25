@@ -98,7 +98,7 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
 # Waits for the picture of a desktop, with its taskbar. If there is none, the log gets what Android says about it.
 function Assert-Picture([string]$What) {
     Assert-Soon $What { $script:hasPicture = Test-Picture; $script:hasPicture } 30
-    if (-not $script:hasPicture) { Save-Screen "no-picture-$($failures.Count)"; Write-Taskbar }
+    if (-not $script:hasPicture) { Save-Screen "no-picture-$($failures.Count)"; Write-Taskbar; Invoke-Phone 'am force-stop com.google.android.apps.nexuslauncher'; foreach ($i in 1..40) { if (Test-Picture) { break }; Start-Sleep 1 }; "TRIAL after another start of the launcher: picture $(Test-Picture) after $i s"; Save-Screen "healed-$($failures.Count)" }
 }
 
 function Get-PhoneSettings {
