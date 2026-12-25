@@ -706,8 +706,8 @@ wallpaper() {
     local platform tools dir id facts='dumpsys wallpaper | grep -E "mId=|mAllowBackup|mWallpaperComponent|mCropHint|name=" | sort | md5sum'
     platform=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name 'android-3*' | sort -V | tail -1)
     tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1); dir=$(mktemp -d)
-    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/PhonePicture.java" 2>&1 | grep -i error
-    "$tools/d8" --lib "$platform/android.jar" --output "$dir/picture.jar" "$dir/PhonePicture.class" || return
+    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/PhonePicture.java" "$HERE/Shell.java" 2>&1 | grep -i error
+    "$tools/d8" --lib "$platform/android.jar" --output "$dir/picture.jar" "$dir"/*.class || return
     "$ADB" push "$dir/picture.jar" /data/local/tmp/picture.jar > /dev/null
     local picture="CLASSPATH=/data/local/tmp/picture.jar app_process / PhonePicture"
 
@@ -758,8 +758,8 @@ sound() {
     local platform tools dir mode player
     platform=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name 'android-3*' | sort -V | tail -1)
     tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1); dir=$(mktemp -d)
-    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/Tone.java" "$HERE/Devices.java" "$HERE/Call.java" 2>&1 | grep -i error
-    "$tools/d8" --lib "$platform/android.jar" --output "$dir/tone.jar" "$dir/Tone.class" "$dir/Devices.class" "$dir/Call.class" || return
+    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/Tone.java" "$HERE/Devices.java" "$HERE/Call.java" "$HERE/Shell.java" 2>&1 | grep -i error
+    "$tools/d8" --lib "$platform/android.jar" --output "$dir/tone.jar" "$dir"/*.class || return
     "$ADB" push "$dir/tone.jar" /data/local/tmp/tone.jar > /dev/null
     echo "volume at first: $(volume)"
     sh_ dumpsys audio | sed -n '/^- STREAM_MUSIC:/,/^- STREAM_ALARM/p'
@@ -789,7 +789,8 @@ sound() {
     echo "at first: $(sh_ "$devices" | tail -1)"
     # shellcheck disable=SC2086
     SOUND=--audio-source=output start_scrcpy sound $DESKTOP
-    for kind in "wired headset 0x4" "wired headphones 0x8" "Bluetooth 0x80" "USB headset 0x4000000"; do
+    # An emulator has no sockets, so Android refuses wired ones.
+    for kind in "Bluetooth 0x80" "Bluetooth headphones 0x100" "hearing aid 0x8000000"; do
         number=${kind##* }; echo "${kind% *}:"
         sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 32" > /dev/null & player=$!
         sleep 3; echo "  before:            $(record sound)"
@@ -799,11 +800,11 @@ sound() {
         echo "  after:             $(record sound)"; wait $player
     done
     grep 'Sound:' "$LOG"; stop_scrcpy
-    sh_ "$devices 0x4 true" > /dev/null
+    sh_ "$devices 0x80 true" > /dev/null
     # shellcheck disable=SC2086
     SOUND=--audio-source=output start_scrcpy sound $DESKTOP
     sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 18" > /dev/null & player=$!
-    sleep 3; echo "connected before the desktop: $(record sound)"; sh_ "$devices 0x4 false" > /dev/null; sleep 1; echo "then no longer: $(record sound)"
+    sleep 3; echo "connected before the desktop: $(record sound)"; sh_ "$devices 0x80 false" > /dev/null; sleep 1; echo "then no longer: $(record sound)"
     wait $player; grep 'Sound:' "$LOG"; stop_scrcpy
 
     title "a call of 400 Hz while a video plays 1000 Hz"
@@ -811,7 +812,7 @@ sound() {
     for mode in "--audio-source=output" "--audio-source=output --audio-codec-options=pixeldesktopbridge-keep-sound=1"; do
         # shellcheck disable=SC2086
         SOUND=$mode start_scrcpy sound $DESKTOP
-        for connected in "" 0x4 0x80; do
+        for connected in "" 0x80; do
             [ -z "$connected" ] || echo "$(sh_ "$devices $connected true" | tail -1)"
             for call in 0 2; do # 2 is the phone's speaker
                 sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Call 16 $call" > "$OUT/call.log" & local caller=$!; sleep 3

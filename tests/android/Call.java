@@ -1,4 +1,3 @@
-import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
@@ -10,12 +9,12 @@ import android.media.AudioTrack;
  * Arguments: for how many seconds, and the kind of device that the person has chosen for the call, 0 for none.
  */
 public class Call {
-    public static void main(String[] args) throws Exception {
-        android.os.Looper.prepareMainLooper();
-        Class<?> thread = Class.forName("android.app.ActivityThread");
-        Context system = (Context) thread.getMethod("getSystemContext").invoke(thread.getMethod("systemMain").invoke(null));
-        Context shell = system.createPackageContext("com.android.shell", 0);
-        AudioManager audio = AudioManager.class.getConstructor(Context.class).newInstance(shell);
+    public static void main(String[] args) {
+        Shell.run(() -> call(args));
+    }
+
+    private static void call(String[] args) throws Exception {
+        AudioManager audio = Shell.manager(AudioManager.class);
 
         short[] second = new short[48000];
         for (int i = 0; i < second.length; i++) {
@@ -42,6 +41,5 @@ public class Call {
         }
         audio.clearCommunicationDevice();
         audio.setMode(AudioManager.MODE_NORMAL);
-        System.exit(0);
     }
 }

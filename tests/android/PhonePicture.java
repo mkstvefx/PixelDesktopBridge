@@ -1,5 +1,4 @@
 import android.app.WallpaperManager;
-import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import java.io.FileOutputStream;
@@ -9,7 +8,11 @@ import java.io.FileOutputStream;
  * Only the tests do the latter. The application never calls WallpaperManager.
  */
 public class PhonePicture {
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Shell.run(() -> picture(args));
+    }
+
+    private static void picture(String[] args) throws Exception {
         boolean saves = args[0].equals("save");
         int first = saves ? 2 : 1;
         Bitmap bitmap = Bitmap.createBitmap(3000, 2000, Bitmap.Config.ARGB_8888);
@@ -19,12 +22,7 @@ public class PhonePicture {
                 bitmap.compress(args[1].endsWith("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 90, file);
             }
         } else {
-            android.os.Looper.prepareMainLooper();
-            Class<?> thread = Class.forName("android.app.ActivityThread");
-            Context system = (Context) thread.getMethod("getSystemContext").invoke(thread.getMethod("systemMain").invoke(null));
-            Context shell = system.createPackageContext("com.android.shell", 0);
-            WallpaperManager.getInstance(shell).setBitmap(bitmap);
+            Shell.manager(WallpaperManager.class).setBitmap(bitmap);
         }
-        System.exit(0);
     }
 }

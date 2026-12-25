@@ -20,6 +20,7 @@ on:
       - tests/android/Devices.java
       - tests/android/Call.java
       - tests/android/PhonePicture.java
+      - tests/android/Shell.java
       - tests/android/loudness.py
       - tests/android/foreign/**
       - packaging/scrcpy/**
