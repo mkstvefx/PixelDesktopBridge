@@ -398,6 +398,7 @@ try {
         Assert-Soon 'the desktop is gone' { -not (Get-Desktop) } 30
         Assert-Soon 'the phone has its own settings again' { (Get-PhoneSettings) -eq $settings } 45
         "after:  $(Get-PhoneSettings)"
+        "left on the phone: $((Invoke-Phone 'ls -la /data/local/tmp') -match 'pixeldesktopbridge|scrcpy')"
         Assert-Soon 'nothing of the session is left on the phone' { -not (Invoke-Phone 'ls /data/local/tmp' | Where-Object { $_ -match 'pixeldesktopbridge|scrcpy' }) } 30
         $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
         Wait-Text Situation 'is ready$' 60
@@ -418,6 +419,7 @@ try {
         "exit code $($app.ExitCode)"
         Assert-Soon 'the phone''s screen is on' { $power = Get-PanelPower; Write-Host "power mode: $power"; $power -eq 'On' } 10
         Assert-That 'the desktop is gone' (-not (Get-Desktop))
+        "left on the phone: $((Invoke-Phone 'ls -la /data/local/tmp') -match 'pixeldesktopbridge|scrcpy')"
         Assert-That 'nothing of the session is left on the phone' (-not (Invoke-Phone 'ls /data/local/tmp' | Where-Object { $_ -match 'pixeldesktopbridge|scrcpy' }))
         Assert-That 'no scrcpy is left on this computer' (-not (Get-Process scrcpy -ErrorAction SilentlyContinue))
     }
