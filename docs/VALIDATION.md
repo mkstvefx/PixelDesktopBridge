@@ -23,8 +23,8 @@ manager and display service. What they lack is a phone's hardware, and whatever 
 | J | Installed and started without complicated steps | passed: installer, *Prepare phone*, *Start desktop* | **open** |
 
 The results come from the application's own hardware test, which a script goes through like a person, with real clicks and keys.
-[In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51704295414), the job *End to end* passed completely
-with Android 17.0 and with 17.2, as in the three before.
+[In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51708736819), the job *End to end* passed completely
+with Android 17.0 and with 17.2, as in the four before.
 The pictures of [one of them](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134) show something that no check looked for: with 17.2, the taskbar disappeared for a part of the
 session. **Why is not known**, and it has not happened again. Since then the application watches for it and offers to open the
 desktop again; that has only been tested with a simulated phone.
@@ -88,8 +88,8 @@ Read in Android's source, then measured. The words in brackets are the scenarios
   a window that was dragged by 60 pixels on the computer moved by exactly 120 on a desktop twice as wide. The emulator's video
   encoder refuses 3840 × 2160, and scrcpy then sends the picture in 1920 × 1080. *(sizes)*
 - The taskbar belongs to Android's launcher, which sometimes takes it away again while it is busy: for a moment it is told that the
-  new display has no navigation bar. In the first release of Android 17 that happened in 4 of 19 attempts right after a start of the
-  launcher or the phone, and another display had a taskbar each time. The application does just that, once. *(taskbar)*
+  new display has no navigation bar. In the first release of Android 17 that happened in 8 of 39 attempts right after a start of the
+  launcher or the phone, and another display had a taskbar each time. With 17.2 it happened in none of 39. The application does just that, once. *(taskbar)*
 - Virtual displays run at 60 Hz, whatever the phone's own screen can do. *(device)*
 
 **The phone's screen**
@@ -148,8 +148,8 @@ Nothing in this list has been tested.
 ## Performance
 
 How fast the desktop is cannot be measured without a phone: a rented computer without a graphics card draws both the phone and the
-window, a few pictures per second. What PixelDesktopBridge itself needs on Windows can. From the job *End to end*, with Android 17.2
-and 17.0:
+window, a few pictures per second. What PixelDesktopBridge itself needs on Windows can. From the job *End to end* of
+[this run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51704295414), with Android 17.2 and 17.0:
 
 | | 17.2 | 17.0 |
 |---|---|---|

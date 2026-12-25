@@ -11,7 +11,7 @@ criterion has been verified with a real Pixel 9 Pro XL yet.
 | **Owner** | Only the owner can test it, with the Pixel 9 Pro XL and a laptop. **Open.** |
 | **Decision** | The owner has to decide. **Open.** |
 
-The runs: [Build](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51704295414) (unit tests, installer, end to end) and [Android 17 validation](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51708736846) (scenarios). How they
+The runs: [Build](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51708736819) (unit tests, installer, end to end) and [Android 17 validation](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51708736846) (scenarios). How they
 work is described in [Validation](VALIDATION.md).
 
 ## Definition of done
