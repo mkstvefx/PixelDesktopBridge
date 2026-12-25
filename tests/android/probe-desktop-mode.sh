@@ -750,6 +750,35 @@ wallpaper() {
     echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"; stop_scrcpy
 }
 
+# What is needed to bring a desktop back as it was, also after a restart of the phone?
+workspace() {
+    title "workspace"
+    local store=/data/user_de/0/com.android.shell/files/pdb-test a b c
+    title "a place on the phone that no app can read"
+    sh_ "mkdir -p $store && chmod 700 $store && echo hello > $store/x && sync && ls -ldZ $store; cat $store/x; id"
+    sh_ "run-as com.android.shell ls 2>&1 | head -2; ls -ldZ /data/user_de/0/com.android.shell /data/user_de/0/com.android.shell/files /data/local/tmp"
+    start_scrcpy workspace $DESKTOP; apps "$VD_ID" | tail -1; sleep 2; windows
+    a=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "task" && /settings/ { print $4; exit }'); b=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "task" && /deskclock/ { print $4; exit }')
+    title "another activity of an app, another size, minimized and maximized with Android's own shortcuts"
+    launch "$VD_ID" -a android.settings.WIFI_SETTINGS; sleep 3; sh_ am task resize "$a" 100 100 1100 800; sleep 2; windows
+    sh_ "input -d $VD_ID keycombination 117 69"; sleep 3; echo "after Meta and minus:"; windows
+    sh_ "input -d $VD_ID keycombination 117 70"; sleep 3; echo "after Meta and equals:"; windows; shot workspace-before
+    title "the desktop is gone"; stop_scrcpy; sleep 2; windows
+    title "it is back"; start_scrcpy workspace2 $DESKTOP; helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
+    echo "place $VD_ID $b com.google.android.deskclock 700 200 1500 900" >&8; sleep 5; said workspace '^(ok|error)'
+    echo "place $VD_ID $a com.android.settings 100 100 1100 800" >&8; sleep 5; said workspace '^(ok|error)'; windows; shot workspace-back
+    sh_ "input -d $VD_ID keycombination 117 69"; sleep 3; echo "after Meta and minus:"; windows
+    echo "place $VD_ID $a com.android.settings 300 150 1300 850" >&8; sleep 5; said workspace '^(ok|error)'; echo "a minimized one is placed again:"; windows
+    echo "place $VD_ID 99999 com.example.missing 1 1 900 900" >&8; sleep 5; said workspace '^(ok|error)'
+    echo "place $VD_ID 99999 com.google.android.deskclock 200 200 1000 900" >&8; sleep 5; said workspace '^(ok|error)'; windows
+    exec 8>&-; wait "$HELPER"; stop_scrcpy; sleep 2; sh_ dumpsys activity recents | grep -E 'Recent #|persistentId' | cut -c1-160 | head -12
+    title "after a restart of the phone"; sleep 12; restart_phone; sh_ "cat $store/x; rm -r $store"; windows; sh_ dumpsys activity recents | grep -E 'Recent #' | cut -c1-160 | head -8
+    start_scrcpy workspace3 $DESKTOP; helper workspace3 Workspace; exec 8> "$OUT/workspace3.in"; said workspace3 '^(ready|error)'
+    echo "place $VD_ID $b com.google.android.deskclock 700 200 1500 900" >&8; sleep 5; said workspace3 '^(ok|error)'
+    echo "place $VD_ID $a com.android.settings 100 100 1100 800" >&8; sleep 5; said workspace3 '^(ok|error)'; windows; shot workspace-restarted; taskbar_there
+    "$ADB" logcat -d | grep -E 'FATAL|AndroidRuntime' | cut -c1-200 | tail -8; exec 8>&-; wait "$HELPER"; stop_scrcpy
+}
+
 record() { # name: records what the computer plays for 5 s
     timeout 5 parec --device=probe.monitor --format=s16le --rate=48000 --channels=1 > "$OUT/$1.raw"
     python3 -I "$HERE/loudness.py" "$OUT/$1.raw" 2>&1; rm -f "$OUT/$1.raw"
@@ -1131,7 +1160,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|workspace|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
