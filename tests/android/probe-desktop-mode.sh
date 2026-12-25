@@ -675,6 +675,22 @@ older() {
     restart_phone; sh_ getprop | grep -iE 'desktop|freeform' | head
     try_ways "with every developer option for a desktop" options
 }
+# Android 16's updates know desktops, but not for the displays that programs create. Is Android's own simulated display an alternative?
+simulated() {
+    title "simulated"
+    sh_ settings put global override_desktop_experience_features 1; sh_ settings put global enable_freeform_support 1; restart_phone; clear_log
+    sh_ "settings put global overlay_display_devices '$SIZE/$DPI'"; sleep 6
+    VD_ID=$(sh_ dumpsys activity containers | sed -n 's/.*Display \([1-9][0-9]*\) name=.*/\1/p' | head -1); echo "display $VD_ID"
+    sh_ cmd display get-displays | cut -c1-900; desk_log 12
+    [ -n "$VD_ID" ] || return
+    local id=$VD_ID; start_scrcpy simulated --display-id="$id" --mouse=sdk --keyboard=uhid; VD_ID=$id
+    sleep 3; shot simulated-empty; taskbar_there; sh_ wm get-display-windowing-mode -d "$VD_ID"
+    apps "$VD_ID" | tail -3; sleep 2; windows; desk_log 8; shot simulated-apps; phone_shot simulated-phone
+    sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 4; echo "panel: $(built_in)"
+    launch "$VD_ID" -a android.settings.WIFI_SETTINGS; sleep 4; shot simulated-panel-off; sh_ cmd display power-reset 0
+    stop_scrcpy; windows; sh_ settings delete global overlay_display_devices; sleep 4; windows
+    "$ADB" logcat -d | grep -E 'FATAL|AndroidRuntime' -A6 | cut -c1-200 | tail -30
+}
 # Which headphones and speakers an emulator can pretend to have.
 outputs() {
     title "outputs"
@@ -1129,7 +1145,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|outputs|wallpaper|older|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|outputs|wallpaper|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
