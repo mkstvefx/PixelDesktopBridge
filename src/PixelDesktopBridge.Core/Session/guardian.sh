@@ -13,12 +13,15 @@
 #   ping                     -> ok ping; expected every two seconds, see below
 #   panel off | panel on     -> ok panel off
 #   set NAMESPACE KEY VALUE  -> ok set KEY
+#   power-button reported    -> ok power-button reported; Android ignores short presses, the computer is told instead
+#   power-button android     -> ok power-button android; as it was
 #   lock-at-end yes | no     -> ok lock-at-end yes
 #   end                      -> restores, replies "restored" and exits
 #
 # Lines beginning with "event" are not replies:
 #
 #   event panel relit        Android had switched the panel on by itself; it is off again
+#   event power button       was pressed, see power-button
 #   event panel on           somebody woke the phone with its power button; the panel is left alone from now on
 #
 # The computer sets the pace: every line makes the guardian look after the panel, and when no line has arrived
@@ -30,6 +33,8 @@ SILENCE=${PDB_SILENCE:-20}
 PANEL=on
 LOCK=no
 DARK_SINCE=0
+INPUT=${PDB_INPUT:-/dev/input}
+LISTENERS=
 
 # adbd sends SIGHUP and closes the pipes when the computer disappears. Survive both to do the clean-up.
 trap '' HUP PIPE INT TERM
@@ -39,10 +44,13 @@ say() { echo "$1" 2>/dev/null; }
 allowed() {
     case "$1:$2" in
         global:stay_on_while_plugged_in) return 0 ;;
+        global:power_button_short_press) return 0 ;;
         secure:mirror_built_in_display) return 0 ;;
         secure:show_ime_with_hard_keyboard) return 0 ;;
         system:screen_off_timeout) return 0 ;;
         system:screen_brightness_mode) return 0 ;;
+        system:min_refresh_rate) return 0 ;;
+        system:peak_refresh_rate) return 0 ;;
     esac
     return 1
 }
@@ -173,7 +181,58 @@ watch_panel() {
     esac
 }
 
+# The presses of the power button, straight from its device: 24 bytes for every change, the last eight of which are type,
+# code and value. Long presses and those that only wake the phone keep their meaning.
+listen() { # device
+    while event=$(dd if="$1" bs=24 count=1 2>/dev/null | od -An -v -tu1); do
+        # shellcheck disable=SC2086
+        set -- "$1" $event
+        [ $# -eq 25 ] || return
+        # type 1 (a key), code 116 (power)
+        [ "${18}.${19}.${20}.${21}" = 1.0.116.0 ] || continue
+        # Seconds and microseconds, of which the lower bytes are enough to tell a second from a longer time.
+        time=$(((($2 + $3 * 256) % 1000) * 1000 + (${10} + ${11} * 256 + ${12} * 65536) / 1000))
+        if [ "${22}" = 1 ]; then
+            pressed=$time
+        elif [ -n "$pressed" ]; then
+            held=$(((time - pressed + 1000000) % 1000000)); pressed=
+            [ "$held" -lt 500 ] && say "event power button"
+        fi
+    done
+}
+
+stop_listening() {
+    [ -n "$LISTENERS" ] || return 0
+    # shellcheck disable=SC2086
+    kill -KILL $LISTENERS 2>/dev/null
+    LISTENERS=
+    # What they were waiting for would otherwise go on waiting until the next press.
+    pkill -KILL -f "^dd if=$INPUT/event[0-9]* bs=24 count=1\$" 2>/dev/null
+    return 0
+}
+
+power_button() {
+    stop_listening
+    undo global power_button_short_press
+    case "$1" in
+        android) return 0 ;;
+        reported) ;;
+        *) return 1 ;;
+    esac
+    for device in $(getevent -lp 2>/dev/null | sed -n -e '/^add device/{s/^add device [0-9]*: //;h;}' -e '/KEY_POWER /{g;p;}' | sort -u); do
+        case "$device" in "$INPUT"/event*) ;; *) continue ;; esac
+        [ -r "$device" ] || continue
+        listen "$device" &
+        LISTENERS="$LISTENERS $!"
+    done
+    # Without anybody who listens the button would be dead, so Android keeps it then.
+    [ -n "$LISTENERS" ] && change global power_button_short_press 0 && return 0
+    stop_listening
+    return 1
+}
+
 restore() {
+    stop_listening
     # Asleep first, so that a panel which was off does not light up in between.
     if [ "$LOCK" = yes ]; then input keyevent 223 >/dev/null 2>&1; fi
     if [ "$PANEL" = off ]; then
@@ -204,6 +263,7 @@ obey() { # words of one line
         ping)        say "ok ping" ;;
         panel)       if panel "$2"; then say "ok panel $2"; else say "error panel"; fi ;;
         set)         if change "$2" "$3" "$4"; then say "ok set $3"; else say "error set $3"; fi ;;
+        power-button) if power_button "$2"; then say "ok power-button $2"; else say "error power-button"; fi ;;
         lock-at-end) case "$2" in yes|no) LOCK=$2; say "ok lock-at-end $2" ;; *) say "error lock-at-end" ;; esac ;;
         end)         return 1 ;;
         *)           say "error unknown" ;;

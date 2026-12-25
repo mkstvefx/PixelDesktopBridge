@@ -731,7 +731,7 @@ foreign() {
     launch "$VD_ID" --windowingMode 1 -n com.example.foreign.recent/com.example.foreign.Plain; sleep 4
     line_of com.example.foreign.recent; shot foreign-fullscreen
     local task desk
-    task=$(line_of com.example.foreign.recent | awk '{ print $4 }'); desk=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "desk" { print $5; exit }')
+    task=$(line_of com.example.foreign.recent | awk '{ print $4 }'); desk=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "desk" { print $4; exit }')
     echo "task $task to desk $desk: $(sh_ dumpsys activity service SystemUIService WMShell desktopmode moveTaskToDesk "$task" "$desk" | tail -3)"; sleep 4
     handle com.example.foreign.recent Plain
     stop_scrcpy
@@ -740,34 +740,47 @@ foreign() {
 taskbar_there() { sh_ "dumpsys window windows | grep -E '^ *(Window #|mDisplayId=)'" | awk -v d="mDisplayId=$VD_ID" '/Window #/ { t = /Taskbar/ } $1 == d && t { f = 1 } END { print f ? "taskbar window" : "no taskbar window" }'; }
 taskbar_state() { echo "$(taskbar_there) | launcher: $(sh_ dumpsys activity service TouchInteractionService 2> /dev/null | grep -iE 'FLAG_TASKBAR_HIDDEN|FLAG_STASHED_DEVICE_LOCKED|^ *mState=|appliedState' | sort -u | head -4 | paste -sd' ' | cut -c1-300)"; }
 
-# The phone's button itself, not a key that Android is told about.
-press_power() { sh_ "for value in 1 0; do sendevent $BUTTON 1 116 \$value; sendevent $BUTTON 0 0 0; done"; }
+# The phone's button itself, not a key that Android is told about. Only root may press it, while everything else here has to run
+# as the usual shell user. So a process that belongs to root and not to adbd waits for requests.
+prepare_button() {
+    "$ADB" root > /dev/null; sleep 3; "$ADB" wait-for-device
+    sh_ "cat > /data/local/tmp/button.sh" <<'BUTTON'
+echo $$ > /sys/fs/cgroup/cgroup.procs
+device=$(getevent -lp | sed -n -e '/^add device/{s/^add device [0-9]*: //;h;}' -e '/KEY_POWER /{g;p;q;}')
+while :; do
+    if [ -f /data/local/tmp/press ]; then
+        rm /data/local/tmp/press
+        sendevent $device 1 116 1; sendevent $device 0 0 0; sleep 0.1; sendevent $device 1 116 0; sendevent $device 0 0 0
+    fi
+    sleep 0.1
+done
+BUTTON
+    "$ADB" shell "setsid nohup sh /data/local/tmp/button.sh > /dev/null 2>&1 < /dev/null &"; sleep 1
+    "$ADB" unroot > /dev/null; sleep 3; "$ADB" wait-for-device
+}
+press_power() { sh_ touch /data/local/tmp/press; sleep "${1:-4}"; }
 
 button() {
     title "button: the phone's power button while the desktop is open"
-    sh_ id; sh_ ls -l /dev/input; sh_ getevent -lp | grep -E 'add device|name:|KEY_POWER'
-    BUTTON=$(sh_ getevent -lp | awk '/^add device/ { d = $4 } /KEY_POWER/ { print d; exit }'); echo "button: $BUTTON"
-    sh_ locksettings set-pin 1234; sh_ settings put global stay_on_while_plugged_in 7
+    prepare_button; sh_ id -un; sh_ locksettings set-pin 1234
     # shellcheck disable=SC2086
     start_scrcpy button $DESKTOP
-    apps "$VD_ID" > /dev/null; now; taskbar_state; shot button-before
-    title "how it is reported, line by line as it happens?"
-    "$ADB" shell "getevent -lqt | grep --line-buffered KEY_POWER" > "$OUT/button.txt" 2>&1 & local listener=$!
-    sleep 2; sh_ settings put global power_button_short_press 0; sleep 1
-    for n in 1 2 3; do press_power; sleep 1.5; echo "press $n: $(wc -l < "$OUT/button.txt") lines"; done; cat "$OUT/button.txt"
-    kill $listener 2> /dev/null; now; taskbar_state
-    "$ADB" shell "while dd if=$BUTTON bs=24 count=1 2> /dev/null | od -An -tx1; do echo; done" > "$OUT/button.txt" 2>&1 & listener=$!
-    sleep 1; press_power; sleep 1; echo "read from the device: $(tr -s '\n' < "$OUT/button.txt" | paste -sd';')"; kill $listener 2> /dev/null
-    title "the button does nothing by itself, the panel is switched off instead"
-    sh_ cmd display power-off 0; sleep 4; now; taskbar_state; shot button-panel-off
-    title "with the button as Android has it, while the panel is dark"
-    sh_ settings delete global power_button_short_press; sleep 1; press_power; sleep 4; now; taskbar_state; shot button-asleep
-    press_power; sleep 4; now; taskbar_state; phone_shot button-woken
-    sh_ cmd display power-reset 0; sleep 2; now
-    title "with the button as Android has it, while the panel is lit"
-    sh_ wm dismiss-keyguard; sleep 1; sh_ input text 1234; sh_ input keyevent 66; sleep 5; now; taskbar_state
-    press_power; sleep 5; now; taskbar_state; shot button-usual
-    sh_ input keyevent 224; stop_scrcpy; sh_ locksettings clear --old 1234
+    apps "$VD_ID" > /dev/null
+    title "with the guardian"
+    local pipe replies="$OUT/button.txt" n; pipe=$(mktemp -u); mkfifo "$pipe"
+    "$ADB" shell "$(cat "$GUARDIAN")" < "$pipe" > "$replies" 2>&1 & exec 6> "$pipe"
+    printf 'set global stay_on_while_plugged_in 7\npower-button reported\n' >&6; sleep 2; now; taskbar_state; shot button-before
+    for n in off on off on; do
+        press_power 1; echo "press: $(grep -c 'event power button' "$replies") reported"; echo "panel $n" >&6; sleep 3
+        now; taskbar_state; shot "button-panel-$n"
+    done
+    echo end >&6; sleep 2; exec 6>&-; tr '\n' '|' < "$replies"; echo
+    echo "power_button_short_press: $(sh_ settings get global power_button_short_press), still listening: $(sh_ "pgrep -f '^dd if=/dev/input' | wc -l")"
+    title "with the button as Android has it"
+    sh_ settings put global stay_on_while_plugged_in 7
+    press_power; now; taskbar_state; shot button-usual
+    press_power; now; taskbar_state; phone_shot button-woken
+    stop_scrcpy; sh_ input keyevent 224; sh_ locksettings clear --old 1234
 }
 
 pace() {
@@ -781,15 +794,16 @@ pace() {
         # Without drawing, because that is what takes a computer without a graphics card so long.
         launch "$VD_ID" -n com.example.foreign.recent/com.example.foreign.Pace --ez still true; sleep 4
         sh_ dumpsys display | grep -oiE '(mRequestedRefreshRate=|renderFrameRate )[0-9.]+' | sort | uniq -c
-        for panel in on off; do
-            [ $panel = off ] && { sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 2; }
-            for load in "" "$status > /dev/null"; do
+        for panel in on "on, its rate set" "off, its rate set"; do
+            [ "$panel" = "on, its rate set" ] && { sh_ settings put system peak_refresh_rate $fps; sh_ settings put system min_refresh_rate $fps; sleep 2; }
+            [ "${panel%%,*}" = off ] && { sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 2; }
+            for load in "" "{ $status; } > /dev/null"; do
                 title "$fps, panel $panel ($(built_in)), the phone is asked every second: ${load:-nothing}"; clear_log
                 if [ -n "$load" ]; then "$ADB" shell "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do $load; sleep 1; done" > /dev/null & fi
                 sleep 17; "$ADB" logcat -d -s Pace:I | sed -n 's/.*Pace *: /    /p'; wait_quiet
             done
         done
-        sh_ cmd display power-reset 0; sleep 2; stop_scrcpy
+        sh_ cmd display power-reset 0; sh_ settings delete system peak_refresh_rate; sh_ settings delete system min_refresh_rate; sleep 2; stop_scrcpy
     done
     for what in "dumpsys activity containers" "dumpsys window windows" "dumpsys window policy" "dumpsys power" "cmd display get-displays"; do
         echo "$what: $(sh_ "s=\$(date +%s%N); for i in 1 2 3 4 5; do $what > /dev/null; done; e=\$(date +%s%N); echo \$(((e - s) / 5000000)) ms") $(sh_ "$what | wc -c") bytes"

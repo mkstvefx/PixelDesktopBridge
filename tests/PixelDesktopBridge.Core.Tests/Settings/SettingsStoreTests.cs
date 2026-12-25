@@ -19,7 +19,7 @@ public sealed class SettingsStoreTests : IDisposable
         {
             Resolution = DesktopResolution.QuadHd1440,
             ScalePercent = 150,
-            FramesPerSecond = 30,
+            FrameRate = 30,
             Quality = VideoQuality.Best,
             Codec = VideoCodec.Av1,
             UseHardwareDecoding = false,
@@ -33,6 +33,7 @@ public sealed class SettingsStoreTests : IDisposable
             StartsWithPanelOff = true,
             StartsFullscreen = true,
             LocksPhoneAtEnd = true,
+            PowerButtonKeepsDesktop = true,
             Hotkeys = new HotkeySettings().With(HotkeyAction.StopDesktop, null),
             Placement = new(-1200, 40, 1100, 700),
         };
@@ -61,9 +62,22 @@ public sealed class SettingsStoreTests : IDisposable
     [Fact]
     public void Impossible_values_become_defaults()
     {
-        Write("""{ "resolution": 77, "scalePercent": 5, "framesPerSecond": 9000, "hotkeys": null, "placement": { "x": 0, "y": 0, "width": -3, "height": 5 } }""");
+        Write("""{ "resolution": 77, "scalePercent": 5, "frameRate": 9000, "hotkeys": null, "placement": { "x": 0, "y": 0, "width": -3, "height": 5 } }""");
 
         Assert.Equal(new AppSettings(), Open().Current);
+    }
+
+    [Theory]
+    [InlineData(60, AppSettings.AutomaticFrameRate)] // had been the default, so nobody has chosen it
+    [InlineData(30, 30)]
+    public void Frame_rate_of_version_1_0_1_is_taken_over(int before, int after)
+    {
+        Write($$"""{ "framesPerSecond": {{before}} }""");
+
+        SettingsStore store = Open();
+        Assert.Equal(new AppSettings { FrameRate = after }, store.Current);
+        store.Update(s => s with { FrameRate = 120 });
+        Assert.Equal(120, Open().Current.FrameRate);
     }
 
     [Theory]

@@ -57,9 +57,10 @@ public sealed class GuardianTests : IAsyncLifetime
 
         await _phone.ReportAsync("event panel relit");
         await _phone.ReportAsync("event panel on");
+        await _phone.ReportAsync("event power button");
         await guardian.SetPanelAsync(on: true, Token); // its answer comes after the events
 
-        Assert.Equal([GuardianEvent.PanelRelit, GuardianEvent.PanelOn], events);
+        Assert.Equal([GuardianEvent.PanelRelit, GuardianEvent.PanelOn, GuardianEvent.PowerButton], events);
     }
 
     [Fact]

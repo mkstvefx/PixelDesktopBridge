@@ -30,6 +30,7 @@ internal sealed class FakeEngine : IAsyncDisposable
         Wait = TimeSpan.FromMilliseconds(20),
         Move = TimeSpan.FromMilliseconds(200),
         Taskbar = TimeSpan.FromMilliseconds(200),
+        TaskbarAgain = TimeSpan.FromMilliseconds(50),
     };
 
     public FakePhone Phone { get; }

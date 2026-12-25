@@ -54,6 +54,11 @@ echo "input $* panel=$(cat "$DB/panel")" >> "$DB/log"
 [ "$*" = "keyevent 224" ] && rm -f "$DB/asleep" && echo ON > "$DB/panel"
 exit 0
 STUB
+cat > "$WORK/bin/getevent" <<'STUB'
+#!/bin/sh
+printf 'add device 1: %s/event7\n  name:     "touchscreen"\n' "$PDB_INPUT"
+printf 'add device 2: %s/event3\n  name:     "gpio_keys"\n  events:\n    KEY (0001): KEY_VOLUMEDOWN        KEY_POWER             KEY_VOLUMEUP          \n' "$PDB_INPUT"
+STUB
 chmod +x "$WORK/bin/"*
 
 begin() { # test name, seconds of silence
@@ -238,6 +243,31 @@ number_of_a_guardian_that_is_long_gone() {
     expect "goes on after a while" "$out$((SECONDS - since < 8))" "ready|restored|1"
 }
 
+key() { # code, value, milliseconds: what the kernel writes for a change of a key and the end of the report
+    python3 -c 'import struct, sys; c, v, t = map(int, sys.argv[1:]); s = 1798000999, 0; sys.stdout.buffer.write(b"".join(struct.pack("<qqHHi", s[0] + t // 1000, t % 1000 * 1000, *e) for e in ((1, c, v), (0, 0, 0))))' "$@" >&7
+}
+
+power_button_that_is_reported() {
+    begin "power button that is reported"
+    export PDB_INPUT="$DB/input"; mkdir "$PDB_INPUT"; mkfifo "$PDB_INPUT/event3"; exec 7<> "$PDB_INPUT/event3"
+    out=$( (echo 'power-button reported'; await 'put global power_button_short_press 0'
+        key 116 1 900; key 116 0 1020; sleep 0.5; key 114 1 3000; key 114 0 3100; key 116 1 4000; key 116 0 4700; sleep 0.5; key 116 1 9000; key 116 0 9499; sleep 0.5
+        echo end) | talk)
+    expect "short presses only, and no other key" "$out" "ready|ok power-button reported|event power button|event power button|restored|"
+    expect "Android has its button back" "$(value global.power_button_short_press)/$(value state)" absent/absent
+    expect "nobody listens any more" "$(pgrep -f "if=$PDB_INPUT/event3" | wc -l)" 0
+    out=$( (printf 'power-button reported\npower-button android\n'; await 'delete global power_button_short_press'; key 116 1 0; key 116 0 100; sleep 0.5; echo end) | talk)
+    expect "switched back during the session" "$out" "ready|ok power-button reported|ok power-button android|restored|"
+    exec 7>&-
+}
+
+power_button_that_cannot_be_read() {
+    begin "power button that cannot be read"
+    export PDB_INPUT="$DB/input"
+    out=$(printf 'power-button reported\npower-button x\nend\n' | guardian | tr '\n' '|')
+    expect "Android keeps it" "$out$(value global.power_button_short_press)" "ready|error power-button|error power-button|restored|absent"
+}
+
 hostile_input() {
     begin "hostile input"
     out=$(printf '%s\n' 'set global adb_enabled 0' 'set global enable_freeform_support 1' 'set secure mirror_built_in_display $(id)' 'set secure mirror_built_in_display 1;id' \
@@ -266,7 +296,7 @@ CASES="orderly_end end_that_the_panel_ignores_at_first end_while_the_phone_sleep
     power_button_on_a_phone_that_keeps_no_such_record lock_at_the_end \
     line_that_arrives_in_pieces \
     cable_pulled computer_frozen hangup_signal_with_closed_pipes crash_recovery \
-    connection_that_is_back_at_once number_of_a_guardian_that_is_long_gone hostile_input \
+    connection_that_is_back_at_once power_button_that_is_reported power_button_that_cannot_be_read number_of_a_guardian_that_is_long_gone hostile_input \
     tampered_state_file repeated_change_keeps_the_first_original"
 for case in $CASES; do "$case" > "$WORK/$case.result" 2>&1 & done
 wait

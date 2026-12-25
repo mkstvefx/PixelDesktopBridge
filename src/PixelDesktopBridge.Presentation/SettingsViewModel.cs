@@ -45,12 +45,12 @@ public sealed partial class SettingsViewModel : ObservableObject
         };
         FrameRate = new ChoiceSetting<int>(
             store,
-            s => s.FramesPerSecond,
-            (s, v) => s with { FramesPerSecond = v },
-            [.. AppSettings.FrameRates.Select(f => (f, $"{f} per second"))])
+            s => s.FrameRate,
+            (s, v) => s with { FrameRate = v },
+            [(AppSettings.AutomaticFrameRate, "Automatic"), .. AppSettings.FrameRates.Select(f => (f, $"{f} per second"))])
         {
             Title = "Pictures per second",
-            Explanation = "Android draws this kind of display at 60 pictures per second at most.",
+            Explanation = "Automatic means 120 if your monitor shows more than 75, and 60 otherwise. More pictures move more smoothly, but make the phone warmer.",
         };
         Quality = new ChoiceSetting<VideoQuality>(
             store,
@@ -147,6 +147,11 @@ public sealed partial class SettingsViewModel : ObservableObject
             Title = "Maximizing fills the whole screen",
             Explanation = "Covers the taskbar of Windows as well. F11 brings the window back.",
         };
+        PowerButtonKeepsDesktop = new SwitchSetting(store, s => s.PowerButtonKeepsDesktop, (s, v) => s with { PowerButtonKeepsDesktop = v })
+        {
+            Title = "The phone's power button turns only its screen off",
+            Explanation = "The desktop and its taskbar stay while the phone's screen is dark. The button then does not lock the phone until the desktop is closed.",
+        };
         LocksPhoneAtEnd = new SwitchSetting(store, s => s.LocksPhoneAtEnd, (s, v) => s with { LocksPhoneAtEnd = v })
         {
             Title = "Lock the phone when the desktop is closed",
@@ -161,7 +166,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             new HotkeySetting(store, HotkeyAction.StopDesktop) { Title = "Stop desktop" },
         ];
         _all = [Resolution, Scale, FrameRate, Quality, Codec, Keyboard, ClientKey, PointerMovement, Audio];
-        _switches = [HardwareDecoding, OnScreenKeyboard, Clipboard, StartsAutomatically, StartsWithPanelOff, StartsFullscreen, MaximizesToFullscreen, LocksPhoneAtEnd];
+        _switches = [HardwareDecoding, OnScreenKeyboard, Clipboard, StartsAutomatically, StartsWithPanelOff, StartsFullscreen, MaximizesToFullscreen, PowerButtonKeepsDesktop, LocksPhoneAtEnd];
     }
 
     private readonly IReadOnlyList<ChoiceSetting> _all;
@@ -198,6 +203,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     public SwitchSetting StartsFullscreen { get; }
 
     public SwitchSetting MaximizesToFullscreen { get; }
+
+    public SwitchSetting PowerButtonKeepsDesktop { get; }
 
     public SwitchSetting LocksPhoneAtEnd { get; }
 

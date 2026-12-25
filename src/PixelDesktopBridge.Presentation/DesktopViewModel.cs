@@ -10,10 +10,12 @@ namespace PixelDesktopBridge.Presentation;
 public sealed partial class DesktopViewModel : ObservableObject
 {
     private readonly AppViewModel _app;
+    private readonly SwitchSetting _powerButton;
 
     internal DesktopViewModel(AppViewModel app, SettingsViewModel settings)
     {
         _app = app;
+        _powerButton = settings.PowerButtonKeepsDesktop;
         Resolution = settings.Resolution;
         Scale = settings.Scale;
 
@@ -109,6 +111,15 @@ public sealed partial class DesktopViewModel : ObservableObject
     /// <summary>Shows the phone's lock screen in a window of its own.</summary>
     [RelayCommand(CanExecute = nameof(IsPhoneLocked))]
     private Task UnlockAsync() => _app.TryAsync(() => _app.Session?.ShowPhoneScreenAsync() ?? Task.CompletedTask);
+
+    /// <summary>From now on the phone's power button switches only its screen off.</summary>
+    [RelayCommand]
+    private void KeepDesktop()
+    {
+        _powerButton.IsOn = true;
+        OnChosen();
+        WakeCommand.Execute(null);
+    }
 
     [RelayCommand(CanExecute = nameof(IsPhoneAsleep))]
     private Task WakeAsync() => _app.TryAsync(() => _app.Session?.WakePhoneAsync() ?? Task.CompletedTask);

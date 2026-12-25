@@ -89,6 +89,37 @@ public sealed class DesktopSessionControlTests : SessionTest
     }
 
     [Fact]
+    public async Task The_power_button_switches_only_the_panel()
+    {
+        DesktopSession session = await StartAsync(Options with { PowerButtonKeepsDesktop = true });
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, IsPanelOff: false });
+        Assert.Contains("power-button reported", Phone.Log);
+
+        await Phone.ReportAsync("event power button");
+        await UntilAsync(session, s => s.IsPanelOff);
+        await Phone.ReportAsync("event power button");
+        await UntilAsync(session, s => !s.IsPanelOff);
+
+        Assert.Equal(SessionPhase.Running, session.State.Phase);
+        Assert.Single(Phone.Clients);
+    }
+
+    [Fact]
+    public async Task The_power_button_can_be_given_back_during_the_session()
+    {
+        SessionOptions options = Options;
+        DesktopSession session = await StartAsync(options);
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Assert.DoesNotContain(Phone.Log, l => l.StartsWith("power-button", StringComparison.Ordinal)); // Android's as long as nobody asks
+
+        await session.ApplyAsync(options with { PowerButtonKeepsDesktop = true }, Token);
+        await session.ApplyAsync(options, Token);
+
+        Assert.Equal(["power-button reported", "power-button android"], Phone.Log.Where(l => l.StartsWith("power-button", StringComparison.Ordinal)));
+        Assert.Single(Phone.Clients);
+    }
+
+    [Fact]
     public async Task A_new_resolution_reopens_the_window_with_the_same_apps()
     {
         SessionOptions options = Options;

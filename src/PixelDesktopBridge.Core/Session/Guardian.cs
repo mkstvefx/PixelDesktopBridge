@@ -12,6 +12,9 @@ public enum GuardianEvent
 
     /// <summary>Somebody at the phone has switched the panel on. It stays on.</summary>
     PanelOn,
+
+    /// <summary>The phone's power button was pressed, and Android has left it to us, see <see cref="Guardian.SetPowerButtonAsync"/>.</summary>
+    PowerButton,
 }
 
 /// <summary>
@@ -91,6 +94,16 @@ public sealed partial class Guardian : IAsyncDisposable
     /// <summary>Changes one of the phone's settings until the session ends. Returns false if Android refused.</summary>
     public async Task<bool> SetAsync(string settingsNamespace, string key, string value, CancellationToken cancellationToken = default) =>
         await SendAsync($"set {settingsNamespace} {key} {value}", cancellationToken).ConfigureAwait(false) == $"ok set {key}";
+
+    /// <summary>
+    /// With true, Android ignores short presses of the phone's power button and they are reported here instead. Returns false if
+    /// the phone does not allow that. The button then keeps its usual meaning.
+    /// </summary>
+    public async Task<bool> SetPowerButtonAsync(bool isReported, CancellationToken cancellationToken = default)
+    {
+        string command = isReported ? "power-button reported" : "power-button android";
+        return await SendAsync(command, cancellationToken).ConfigureAwait(false) == "ok " + command;
+    }
 
     /// <summary>Whether the phone goes to sleep, and thereby locks itself, when the session ends for whatever reason.</summary>
     public async Task SetLockAtEndAsync(bool enabled, CancellationToken cancellationToken = default) =>
@@ -239,6 +252,10 @@ public sealed partial class Guardian : IAsyncDisposable
                 LogPanelOn();
                 Reported?.Invoke(GuardianEvent.PanelOn);
                 return;
+            case "event power button":
+                LogPowerButton();
+                Reported?.Invoke(GuardianEvent.PowerButton);
+                return;
             default:
                 break;
         }
@@ -277,6 +294,9 @@ public sealed partial class Guardian : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Information, "The phone's screen was switched on at the phone.")]
     private partial void LogPanelOn();
+
+    [LoggerMessage(LogLevel.Information, "The phone's power button was pressed.")]
+    private partial void LogPowerButton();
 
     [LoggerMessage(LogLevel.Warning, "Unexpected answer from the phone: {Line}")]
     private partial void LogUnexpected(string line);
