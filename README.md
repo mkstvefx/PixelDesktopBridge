@@ -12,8 +12,8 @@ A Windows application that brings Google's native Android Desktop Mode to your P
 
 ## Download
 
-**[Download PixelDesktopBridge 1.0.1 for Windows](https://github.com/mkstvefx/PixelDesktopBridge/releases/download/v1.0.1/PixelDesktopBridge-1.0.1-x64-setup.exe)**
-· [all files and release notes](https://github.com/mkstvefx/PixelDesktopBridge/releases/tag/v1.0.1)
+**[Download the newest version for Windows](https://github.com/mkstvefx/PixelDesktopBridge/releases/latest)**: on that page, under
+*Assets*, click the file that ends in `-setup.exe`.
 
 You need a Google Pixel with **Android 17**, a computer with **Windows 11 or Windows 10** (version 1809 or later, 64 bit), and a USB
 cable that carries data. Everything else is in the installer.
