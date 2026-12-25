@@ -42,6 +42,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
     private TaskCompletionSource _optionsChanged = NewSignal();
     private WindowPlacement? _placement;
     private bool _isFullscreen;
+
+    /// <summary>What the density was corrected for the last time.</summary>
+    private (int Display, int Width, int Height, int Density) _corrected;
     private bool _wantsPanelOff;
     private Guardian? _guardian;
     private ClientProcess? _client;
@@ -886,12 +889,15 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     /// <summary>
     /// A density that was chosen during the session takes precedence over the one that scrcpy sets together with the size. The part on
-    /// the phone lowers it when the window gets too small for it. This raises it again when there is room.
+    /// the phone lowers it when the window gets too small for it. This raises it again when there is room. A phone that insists on
+    /// another density is asked once: every change makes Android draw everything anew.
     /// </summary>
     private async Task CorrectDensityAsync(PhoneDisplay? desktop, CancellationToken alive)
     {
-        if (desktop is { Density: > 0, Width: > 0, Height: > 0 } && DensityFor(desktop) is int density && density != desktop.Density)
+        if (desktop is { Density: > 0, Width: > 0, Height: > 0 } && DensityFor(desktop) is int density && density != desktop.Density
+            && _corrected != (desktop.Id, desktop.Width, desktop.Height, density))
         {
+            _corrected = (desktop.Id, desktop.Width, desktop.Height, density);
             LogDensity(desktop.Width, desktop.Height, desktop.Density, density);
             await _services.Shell.SetDensityAsync(_serial, desktop.Id, density, alive).ConfigureAwait(false);
         }

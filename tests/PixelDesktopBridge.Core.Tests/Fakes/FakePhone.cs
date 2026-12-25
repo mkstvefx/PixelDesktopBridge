@@ -24,6 +24,9 @@ internal sealed partial class FakePhone
     private string _desktopSize = "";
     private int _density;
 
+    /// <summary>Android ignores requests for another density.</summary>
+    public bool InsistsOnDensity { get; set; }
+
     /// <summary>What the part of scrcpy on the phone does when the window gets another size.</summary>
     public void Resize(int width, int height, int density)
     {
@@ -408,7 +411,7 @@ internal sealed partial class FakePhone
         }
         else if (command.StartsWith("wm density ", StringComparison.Ordinal))
         {
-            _density = int.Parse(command.Split(' ')[2], CultureInfo.InvariantCulture);
+            _density = InsistsOnDensity ? _density : int.Parse(command.Split(' ')[2], CultureInfo.InvariantCulture);
         }
         else if (command == "wm dismiss-keyguard")
         {

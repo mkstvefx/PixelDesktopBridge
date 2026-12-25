@@ -139,4 +139,19 @@ public sealed class DesktopSessionControlTests : SessionTest
         await UntilAsync(session, s => s.Desktop is { Width: 1920, Density: 240 });
         Assert.Contains("wm density 240 -d 2", Phone.Log);
     }
+
+    [Fact]
+    public async Task A_phone_that_insists_on_a_density_is_asked_once()
+    {
+        Phone.InsistsOnDensity = true;
+        DesktopSession session = await StartAsync(Options with { Client = Options.Client with { FollowsWindow = true, Density = 200 } });
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, Desktop.Density: 200 });
+
+        Phone.Resize(1920, 1080, 150);
+        await UntilAsync(() => Phone.Log.Contains("wm density 200 -d 2"));
+        await Task.Delay(300, Token);
+
+        Assert.Single(Phone.Log, l => l.StartsWith("wm density", StringComparison.Ordinal));
+        Assert.Equal(SessionPhase.Running, session.State.Phase);
+    }
 }
