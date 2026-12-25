@@ -861,13 +861,17 @@ sound() {
             [ -z "$connected" ] || echo "$(sh_ "$devices $connected true" | tail -1)"
             for call in 0 1 2; do # 1 is the earpiece, 2 the loudspeaker, 0 whatever Android chooses
                 sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Call 16 $call" > "$OUT/call.log" & local caller=$!; sleep 3
-                sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 11" > /dev/null & player=$!; sleep 3
+                sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 11" > "$OUT/tone.log" & player=$!; sleep 3
                 echo "$mode, connected: ${connected:-nothing}, the call is moved to ${call/#0/nothing}: the computer plays: $(record sound)"
-                echo "  media goes to: $(volume)"; wait $caller $player; sed 's/^/  /' "$OUT/call.log" | tail -4
+                wait $caller $player; echo "  the video is heard on: $(grep heard "$OUT/tone.log" | uniq -c | xargs)"; sed 's/^/  /' "$OUT/call.log" | tail -4
                 [ -n "${asked:-}" ] || { asked=yes; "$ADB" logcat -d | grep -E 'AudioTrack|AudioFlinger|AudioPolicy|AudioAttributes' | grep -E ' [EW] ' | cut -c1-220 | tail -8; }
             done
             [ -z "$connected" ] || sh_ "$devices $connected false" > /dev/null
         done
+        # A call that begins while the video is playing.
+        sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 25" > "$OUT/tone.log" & player=$!; sleep 3; echo "before the call: $(record sound)"
+        sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Call 8 1" > "$OUT/call.log" & caller=$!; sleep 3; echo "during it: $(record sound)"
+        wait $caller; echo "after it: $(record sound)"; wait $player; echo "the video was heard on: $(grep heard "$OUT/tone.log" | uniq -c | xargs)"
         grep 'Sound:' "$LOG"; stop_scrcpy
     done
     sh_ rm /data/local/tmp/tone.jar

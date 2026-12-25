@@ -46,7 +46,7 @@ index 2843ddab..4134b321 100644
                      audioCapture = new AudioPlaybackCapture(options.getAudioDup());
                  }
 diff --git a/server/src/main/java/com/genymobile/scrcpy/audio/AudioDirectCapture.java b/server/src/main/java/com/genymobile/scrcpy/audio/AudioDirectCapture.java
-index bf870bee..fdf83a4f 100644
+index bf870bee..f1baddf3 100644
 --- a/server/src/main/java/com/genymobile/scrcpy/audio/AudioDirectCapture.java
 +++ b/server/src/main/java/com/genymobile/scrcpy/audio/AudioDirectCapture.java
 @@ -10,12 +10,17 @@ import android.annotation.SuppressLint;
@@ -67,19 +67,37 @@ index bf870bee..fdf83a4f 100644
  
  public class AudioDirectCapture implements AudioCapture {
  
-@@ -27,11 +32,22 @@ public class AudioDirectCapture implements AudioCapture {
+@@ -27,11 +32,41 @@ public class AudioDirectCapture implements AudioCapture {
  
      private final int audioSource;
  
 +    // Modified for PixelDesktopBridge: for as long as this records what the phone plays, Android plays it nowhere else. Headphones and speakers that
-+    // are connected to the phone come first, so the recording pauses while there are any. If a call uses them, it goes on: then the call is heard
-+    // there and everything else on the computer. Android never lets this recording have the call itself.
++    // are connected to the phone come first, so the recording pauses while there are any. During a call Android would play everything where the call
++    // is heard. Instead, the call stays there, and the rest goes to the headphones if the call does not use them, or else to the computer.
 +    private static final long LOOK_FOR_DEVICES_EVERY_MS = 500;
 +    private static final long PAUSE_MS = 20;
++    private static final String AUDIO_SERVICE = "android.media.IAudioService";
 +
++    private enum Player {
++        COMPUTER("the computer"),
++        PHONE("the headphones or speaker of the phone"),
++        COMPUTER_DURING_CALL("the computer, apart from the call"),
++        HEADPHONES_DURING_CALL("the headphones or speaker of the phone, apart from the call");
++
++        private final String description;
++
++        Player(String description) {
++            this.description = description;
++        }
++    }
++
++    private final boolean followsCalls;
 +    private final boolean yieldsToDevices;
 +    private long lookedForDevicesAt;
-+    private boolean isPaused;
++    private Player player = Player.COMPUTER;
++    private AudioDeviceInfo headphones; // or a speaker that is connected to the phone
++    private AudioPlaybackCapture besidesCall;
++    private boolean refusesHeadphones;
 +
      private AudioRecord recorder;
      private AudioRecordReader reader;
@@ -87,38 +105,46 @@ index bf870bee..fdf83a4f 100644
 -    public AudioDirectCapture(AudioSource audioSource) {
 +    public AudioDirectCapture(AudioSource audioSource, boolean yieldsToDevices) {
          this.audioSource = audioSource.getDirectAudioSource();
-+        this.yieldsToDevices = yieldsToDevices && audioSource == AudioSource.OUTPUT;
++        this.followsCalls = audioSource == AudioSource.OUTPUT && Build.VERSION.SDK_INT >= AndroidVersions.API_33_ANDROID_13;
++        this.yieldsToDevices = yieldsToDevices && followsCalls;
      }
  
      @TargetApi(AndroidVersions.API_23_ANDROID_6_0)
-@@ -122,7 +138,12 @@ public class AudioDirectCapture implements AudioCapture {
+@@ -122,7 +157,12 @@ public class AudioDirectCapture implements AudioCapture {
                  stopWorkaroundAndroid11();
              }
          } else {
 -            startRecording();
-+            isPaused = shouldPause();
-+            if (isPaused) {
-+                Ln.i("Sound: played by the headphones or speaker of the phone");
-+            } else {
++            Player first = followsCalls ? choosePlayer() : Player.COMPUTER;
++            if (first == Player.COMPUTER) {
 +                startRecording();
++            } else {
++                switchTo(first);
 +            }
          }
      }
  
-@@ -131,12 +152,117 @@ public class AudioDirectCapture implements AudioCapture {
+@@ -131,12 +171,145 @@ public class AudioDirectCapture implements AudioCapture {
          if (recorder != null) {
              // Will call .stop() if necessary, without throwing an IllegalStateException
              recorder.release();
 +            recorder = null;
++        }
++        if (besidesCall != null) {
++            besidesCall.stop();
++            besidesCall = null;
          }
      }
  
      @Override
      @TargetApi(AndroidVersions.API_24_ANDROID_7_0)
      public int read(ByteBuffer outDirectBuffer, MediaCodec.BufferInfo outBufferInfo) {
-+        if (yieldsToDevices) {
++        if (followsCalls) {
 +            followDevices();
-+            if (isPaused) {
++            if (player == Player.COMPUTER_DURING_CALL && besidesCall != null) {
++                return besidesCall.read(outDirectBuffer, outBufferInfo);
++            }
++            if (recorder == null) {
 +                return readSilence(outDirectBuffer, outBufferInfo);
 +            }
 +        }
@@ -132,23 +158,37 @@ index bf870bee..fdf83a4f 100644
 +        }
 +        lookedForDevicesAt = now;
 +
-+        boolean pause = shouldPause();
-+        if (pause == isPaused) {
-+            return;
++        Player next = choosePlayer();
++        boolean isSilent = player == Player.COMPUTER && recorder == null; // It could not be started the last time.
++        if (next != player || isSilent) {
++            switchTo(next);
 +        }
-+        if (pause) {
-+            stop();
-+            isPaused = true;
-+            Ln.i("Sound: played by the headphones or speaker of the phone");
-+        } else {
-+            try {
-+                startRecording();
-+                isPaused = false;
-+                Ln.i("Sound: played by the computer");
-+            } catch (AudioCaptureException | RuntimeException e) {
-+                stop();
-+                Ln.w("Sound: could not be taken over yet, trying again", e);
++    }
++
++    private void switchTo(Player next) {
++        stop();
++        player = next;
++        try {
++            switch (next) {
++                case COMPUTER:
++                    startRecording();
++                    break;
++                case COMPUTER_DURING_CALL:
++                    besidesCall = new AudioPlaybackCapture((AudioDeviceInfo) null);
++                    besidesCall.start();
++                    break;
++                case HEADPHONES_DURING_CALL:
++                    besidesCall = new AudioPlaybackCapture(headphones);
++                    besidesCall.start();
++                    break;
++                default:
++                    break;
 +            }
++            Ln.i("Sound: played by " + next.description);
++        } catch (AudioCaptureException | RuntimeException e) {
++            stop();
++            refusesHeadphones |= next == Player.HEADPHONES_DURING_CALL; // Then the computer is next.
++            Ln.w("Sound: could not be played by " + next.description, e);
 +        }
 +    }
 +
@@ -166,22 +206,37 @@ index bf870bee..fdf83a4f 100644
 +        return size;
 +    }
 +
-+    private boolean shouldPause() {
-+        if (!yieldsToDevices || Build.VERSION.SDK_INT < AndroidVersions.API_31_ANDROID_12) {
-+            return false;
-+        }
++    private Player choosePlayer() {
 +        try {
-+            AudioDeviceInfo[] devices = (AudioDeviceInfo[]) AudioManager.class.getMethod("getDevicesStatic", int.class)
-+                    .invoke(null, AudioManager.GET_DEVICES_OUTPUTS);
-+            for (AudioDeviceInfo device : devices) {
-+                if (isHeadphonesOrSpeaker(device.getType())) {
-+                    return !isUsedByCall();
-+                }
++            headphones = yieldsToDevices ? findHeadphonesOrSpeaker() : null;
++            Object service = getService();
++            int mode = (int) Class.forName(AUDIO_SERVICE).getMethod("getMode").invoke(service);
++            if (mode != AudioManager.MODE_IN_CALL && mode != AudioManager.MODE_IN_COMMUNICATION) {
++                refusesHeadphones = false;
++                return headphones != null ? Player.PHONE : Player.COMPUTER;
 +            }
++            return headphones != null && !refusesHeadphones && !isCallHeardThere(service) ? Player.HEADPHONES_DURING_CALL : Player.COMPUTER_DURING_CALL;
 +        } catch (ReflectiveOperationException e) {
 +            Ln.w("Sound: could not find out what is connected to the phone", e);
++            return player;
 +        }
-+        return false;
++    }
++
++    private static AudioDeviceInfo findHeadphonesOrSpeaker() throws ReflectiveOperationException {
++        AudioDeviceInfo[] devices = (AudioDeviceInfo[]) AudioManager.class.getMethod("getDevicesStatic", int.class)
++                .invoke(null, AudioManager.GET_DEVICES_OUTPUTS);
++        for (AudioDeviceInfo device : devices) {
++            if (isHeadphonesOrSpeaker(device.getType())) {
++                return device;
++            }
++        }
++        return null;
++    }
++
++    private static Object getService() throws ReflectiveOperationException {
++        Method getService = AudioManager.class.getDeclaredMethod("getService");
++        getService.setAccessible(true);
++        return getService.invoke(null);
 +    }
 +
 +    private static boolean isHeadphonesOrSpeaker(int type) {
@@ -202,18 +257,10 @@ index bf870bee..fdf83a4f 100644
 +        }
 +    }
 +
-+    /** Whether there is a call, by phone or by an app, that is not heard on the phone itself. */
-+    private static boolean isUsedByCall() throws ReflectiveOperationException {
-+        Method getService = AudioManager.class.getDeclaredMethod("getService");
-+        getService.setAccessible(true);
-+        Object service = getService.invoke(null);
-+        Class<?> serviceClass = Class.forName("android.media.IAudioService");
-+        int mode = (int) serviceClass.getMethod("getMode").invoke(service);
-+        if (mode != AudioManager.MODE_IN_CALL && mode != AudioManager.MODE_IN_COMMUNICATION) {
-+            return false;
-+        }
++    /** Whether the call is not heard on the phone itself. */
++    private static boolean isCallHeardThere(Object service) throws ReflectiveOperationException {
 +        AudioAttributes call = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build();
-+        List<?> devices = (List<?>) serviceClass.getMethod("getDevicesForAttributes", AudioAttributes.class).invoke(service, call);
++        List<?> devices = (List<?>) Class.forName(AUDIO_SERVICE).getMethod("getDevicesForAttributes", AudioAttributes.class).invoke(service, call);
 +        for (Object device : devices) {
 +            int type = (int) device.getClass().getMethod("getType").invoke(device);
 +            if (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || isHeadphonesOrSpeaker(type)) {
@@ -223,3 +270,97 @@ index bf870bee..fdf83a4f 100644
 +        return false;
 +    }
  }
+diff --git a/server/src/main/java/com/genymobile/scrcpy/audio/AudioPlaybackCapture.java b/server/src/main/java/com/genymobile/scrcpy/audio/AudioPlaybackCapture.java
+index 687d347e..d65d8444 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/audio/AudioPlaybackCapture.java
++++ b/server/src/main/java/com/genymobile/scrcpy/audio/AudioPlaybackCapture.java
+@@ -8,6 +8,7 @@ import android.annotation.SuppressLint;
+ import android.annotation.TargetApi;
+ import android.content.Context;
+ import android.media.AudioAttributes;
++import android.media.AudioDeviceInfo;
+ import android.media.AudioFormat;
+ import android.media.AudioManager;
+ import android.media.AudioRecord;
+@@ -23,6 +24,11 @@ public final class AudioPlaybackCapture implements AudioCapture {
+ 
+     private final boolean keepPlayingOnDevice;
+ 
++    // Modified for PixelDesktopBridge: a call can be left out, so that Android goes on playing it where it is. Everything else can be handed to
++    // something that is connected to the phone instead of being recorded.
++    private final boolean leavesCallAlone;
++    private final AudioDeviceInfo player;
++
+     private Class<?> audioPolicyClass; // android.media.audiopolicy.AudioPolicy.class
+     private Object audioPolicy; // instance of hidden class android.media.audiopolicy.AudioPolicy
+ 
+@@ -31,6 +37,15 @@ public final class AudioPlaybackCapture implements AudioCapture {
+ 
+     public AudioPlaybackCapture(boolean keepPlayingOnDevice) {
+         this.keepPlayingOnDevice = keepPlayingOnDevice;
++        this.leavesCallAlone = false;
++        this.player = null;
++    }
++
++    /** For the time of a call. Without a player this is a recording, with one there is nothing to read. */
++    AudioPlaybackCapture(AudioDeviceInfo player) {
++        this.keepPlayingOnDevice = false;
++        this.leavesCallAlone = true;
++        this.player = player;
+     }
+ 
+     @TargetApi(AndroidVersions.API_26_ANDROID_8_0)
+@@ -63,7 +78,12 @@ public final class AudioPlaybackCapture implements AudioCapture {
+             usages.add(AudioAttributes.USAGE_UNKNOWN);
+             usages.add(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING);
+ 
+-            if (Build.VERSION.SDK_INT >= AndroidVersions.API_34_ANDROID_14) {
++            if (leavesCallAlone) {
++                // What belongs to a call or has to be heard at once is left to Android.
++                usages.remove((Integer) AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING);
++                usages.remove((Integer) AudioAttributes.USAGE_NOTIFICATION_RINGTONE);
++                usages.remove((Integer) AudioAttributes.USAGE_ALARM);
++            } else if (Build.VERSION.SDK_INT >= AndroidVersions.API_34_ANDROID_14) {
+                 // Capturing USAGE_VOICE_COMMUNICATION requires the CAPTURE_VOICE_COMMUNICATION_OUTPUT permission, which is granted to the shell only
+                 // since Android 14
+                 usages.add(AudioAttributes.USAGE_VOICE_COMMUNICATION);
+@@ -96,13 +116,17 @@ public final class AudioPlaybackCapture implements AudioCapture {
+             Method setFormat = audioMixBuilder.getClass().getMethod("setFormat", AudioFormat.class);
+             setFormat.invoke(audioMixBuilder, AudioConfig.createAudioFormat());
+ 
+-            String routeFlagName = keepPlayingOnDevice ? "ROUTE_FLAG_LOOP_BACK_RENDER" : "ROUTE_FLAG_LOOP_BACK";
++            String routeFlagName = player != null ? "ROUTE_FLAG_RENDER" : keepPlayingOnDevice ? "ROUTE_FLAG_LOOP_BACK_RENDER" : "ROUTE_FLAG_LOOP_BACK";
+             int routeFlags = audioMixClass.getField(routeFlagName).getInt(null);
+ 
+             // audioMixBuilder.setRouteFlags(routeFlag);
+             Method setRouteFlags = audioMixBuilder.getClass().getMethod("setRouteFlags", int.class);
+             setRouteFlags.invoke(audioMixBuilder, routeFlags);
+ 
++            if (player != null) {
++                audioMixBuilderClass.getMethod("setDevice", AudioDeviceInfo.class).invoke(audioMixBuilder, player);
++            }
++
+             // AudioMix audioMix = audioMixBuilder.build();
+             Object audioMix = audioMixBuilderClass.getMethod("build").invoke(audioMixBuilder);
+ 
+@@ -131,6 +155,10 @@ public final class AudioPlaybackCapture implements AudioCapture {
+             // Keep the AudioPolicy instance to unregister on stop()
+             this.audioPolicy = audioPolicy;
+ 
++            if (player != null) {
++                return null;
++            }
++
+             // audioPolicy.createAudioRecordSink(audioPolicy);
+             Method createAudioRecordSinkClass = audioPolicyClass.getMethod("createAudioRecordSink", audioMixClass);
+             return (AudioRecord) createAudioRecordSinkClass.invoke(audioPolicy, audioMix);
+@@ -151,6 +179,9 @@ public final class AudioPlaybackCapture implements AudioCapture {
+     @Override
+     public void start() throws AudioCaptureException {
+         recorder = createAudioRecord();
++        if (recorder == null) {
++            return;
++        }
+         recorder.startRecording();
+         reader = new AudioRecordReader(recorder);
+     }
