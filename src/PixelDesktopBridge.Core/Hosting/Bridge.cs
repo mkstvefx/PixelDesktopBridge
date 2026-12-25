@@ -28,6 +28,7 @@ public sealed partial class Bridge : IAsyncDisposable
     // Guarded by _lock.
     private readonly HashSet<string> _beingRead = new(StringComparer.Ordinal);
     private readonly HashSet<string> _justConnected = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Refusal> _refusals = new(StringComparer.Ordinal);
     private IReadOnlyList<ConnectedPhone> _phones = [];
     private BridgeState _state = new();
     private DeviceSnapshot? _snapshot;
@@ -125,15 +126,15 @@ public sealed partial class Bridge : IAsyncDisposable
     }
 
     /// <summary>
-    /// Switches floating windows on if necessary and restarts the phone. Call this only after the person has agreed. Everything
-    /// else follows from <see cref="State"/>.
+    /// Switches on what the phone needs for a desktop and restarts it. Call this only after the person has agreed. Everything else
+    /// follows from <see cref="State"/>.
     /// </summary>
     public async Task PrepareAsync(CancellationToken cancellationToken = default)
     {
         ConnectedPhone phone;
         lock (_lock)
         {
-            if (_state is not { Stage: BridgeStage.NeedsPreparation or BridgeStage.NeedsRestart, Phone: { Details: not null } selected })
+            if (_state is not { Stage: BridgeStage.NeedsPreparation or BridgeStage.NeedsDesktopOption or BridgeStage.NeedsRestart, Phone: { Details: not null } selected })
             {
                 return;
             }
@@ -146,6 +147,11 @@ public sealed partial class Bridge : IAsyncDisposable
         {
             LogPreparing();
             await _services.Shell.SetFreeformSettingAsync(serial, enabled: true, cancellationToken).ConfigureAwait(false);
+        }
+        else if (phone.Details.Preparation == PhonePreparation.NeedsDesktopOption)
+        {
+            LogPreparingDesktop();
+            await _services.Shell.SetDesktopOptionAsync(serial, enabled: true, cancellationToken).ConfigureAwait(false);
         }
 
         var restart = new Restart(serial, phone.Details.BootCount);
@@ -166,6 +172,11 @@ public sealed partial class Bridge : IAsyncDisposable
         if (State.Phone is { } phone)
         {
             await _services.Shell.SetFreeformSettingAsync(phone.Device.Serial, enabled: false, cancellationToken).ConfigureAwait(false);
+            if (phone.Details is { DesktopOptionEnabled: true })
+            {
+                await _services.Shell.SetDesktopOptionAsync(phone.Device.Serial, enabled: false, cancellationToken).ConfigureAwait(false);
+            }
+
             LogUnprepared();
             Refresh();
         }
@@ -328,7 +339,7 @@ public sealed partial class Bridge : IAsyncDisposable
                 try
                 {
                     PhoneDetails details = await _services.Shell.GetDetailsAsync(serial, _stop.Token).ConfigureAwait(false);
-                    if (details is { MayBeUnfinished: true, ApiLevel: >= Compatibility.MinimumApiLevel } && ++attempt < WindowShellAttempts)
+                    if (details.MayBeUnfinished && ++attempt < WindowShellAttempts)
                     {
                         // Not there yet. The phone would seem to lack floating windows and to need another restart.
                         details = details with { IsStarted = false };
@@ -410,6 +421,7 @@ public sealed partial class Bridge : IAsyncDisposable
     {
         lock (_lock)
         {
+            details = Remember(serial, details);
             _phones = [.. _phones.Select(p => p.Device.Serial == serial ? p with { Details = details } : p)];
             if (details.IsStarted && _restart?.Serial == serial && _restart.BootCount != details.BootCount)
             {
@@ -429,6 +441,18 @@ public sealed partial class Bridge : IAsyncDisposable
 
         Publish();
         return details.IsStarted;
+    }
+
+    /// <summary>Adds what the last session has shown, as long as the phone has not been restarted since. Call this with the lock.</summary>
+    private PhoneDetails Remember(string serial, PhoneDetails details)
+    {
+        if (!_refusals.TryGetValue(serial, out Refusal? refusal) || (details.IsStarted && refusal.BootCount != details.BootCount))
+        {
+            _refusals.Remove(serial);
+            refusal = new Refusal(details.BootCount, DesktopRefusal.None);
+        }
+
+        return details with { Refusal = refusal.Kind };
     }
 
     private async Task GiveUpAsync(Restart restart)
@@ -468,6 +492,16 @@ public sealed partial class Bridge : IAsyncDisposable
         {
             _session = null;
             _lastSession = (serial, session.State);
+            if (session.State.Error is { Kind: SessionFailure.NoDesktop or SessionFailure.NoDesktopDisplays } error && _phones.FirstOrDefault(p => p.Device.Serial == serial)?.Details is { } refused)
+            {
+                _refusals[serial] = new Refusal(
+                    refused.BootCount,
+                    error.Kind == SessionFailure.NoDesktopDisplays ? DesktopRefusal.NoDisplays
+                    : refused.DesktopOptionEnabled ? DesktopRefusal.WithOption
+                    : DesktopRefusal.WithoutOption);
+                _phones = [.. _phones.Select(p => p.Device.Serial == serial ? p with { Details = Remember(serial, refused) } : p)];
+            }
+
             _phones = [.. _phones.Where(p => p.IsConnected || p.Device.Serial == _restart?.Serial)];
         }
 
@@ -546,6 +580,7 @@ public sealed partial class Bridge : IAsyncDisposable
             : details.Preparation switch
             {
                 PhonePreparation.NeedsSetting => BridgeStage.NeedsPreparation,
+                PhonePreparation.NeedsDesktopOption => BridgeStage.NeedsDesktopOption,
                 PhonePreparation.NeedsRestart => BridgeStage.NeedsRestart,
                 _ => BridgeStage.Ready,
             };
@@ -560,7 +595,10 @@ public sealed partial class Bridge : IAsyncDisposable
     [LoggerMessage(LogLevel.Information, "Switching floating windows on.")]
     private partial void LogPreparing();
 
-    [LoggerMessage(LogLevel.Information, "Floating windows are switched off with the next restart of the phone.")]
+    [LoggerMessage(LogLevel.Information, "Switching on the developer option for Android's Desktop Mode.")]
+    private partial void LogPreparingDesktop();
+
+    [LoggerMessage(LogLevel.Information, "What was prepared is switched off with the next restart of the phone.")]
     private partial void LogUnprepared();
 
     [LoggerMessage(LogLevel.Information, "Restarting the phone.")]
@@ -573,6 +611,9 @@ public sealed partial class Bridge : IAsyncDisposable
     private partial void LogStartsByItself();
 
     private sealed record Restart(string Serial, int BootCount);
+
+    /// <summary>Android has not opened a desktop. Forgotten when the phone is restarted, because that can change it.</summary>
+    private sealed record Refusal(int BootCount, DesktopRefusal Kind);
 
     private sealed record RunningSession(DesktopSession Session, string Serial, AppSettings Settings, SessionOptions Options, Task Ending);
 }

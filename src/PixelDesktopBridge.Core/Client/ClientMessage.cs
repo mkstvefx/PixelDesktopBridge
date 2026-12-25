@@ -9,6 +9,9 @@ internal abstract partial record ClientMessage
     /// <summary>Android has created the display.</summary>
     public sealed record DisplayCreated(int Id) : ClientMessage;
 
+    /// <summary>This Android has no displays for a desktop that a program can create. The display it has created is an ordinary one.</summary>
+    public sealed record NoDesktopDisplays : ClientMessage;
+
     /// <summary>The first picture has arrived, or the picture has a new size.</summary>
     public sealed record PictureSize(int Width, int Height) : ClientMessage;
 
@@ -45,7 +48,9 @@ internal abstract partial record ClientMessage
 
         if (match.Groups["server"].Success)
         {
-            return DisplayText().Match(text) is { Success: true } display ? new DisplayCreated(Number(display.Groups["id"])) : null;
+            return DisplayText().Match(text) is { Success: true } display ? new DisplayCreated(Number(display.Groups["id"]))
+                : text.StartsWith("This Android does not know virtual displays for its desktop", StringComparison.Ordinal) ? new NoDesktopDisplays()
+                : null;
         }
 
         if (SizeText().Match(text) is { Success: true } size)

@@ -61,6 +61,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     /// <summary>Whether the desktop was opened once more because the taskbar was missing.</summary>
     private bool _hasReplacedForTaskbar;
+    private volatile bool _lacksDesktopDisplays;
 
     /// <summary>How often Android is asked to put the same window onto the desktop.</summary>
     private const int Moves = 3;
@@ -831,6 +832,14 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 return desk;
             }
 
+            if (_lacksDesktopDisplays)
+            {
+                throw new SessionException(
+                    SessionFailure.NoDesktopDisplays,
+                    "This Android opens its desktop only on a monitor that is connected to the phone. Android 17 can open it on this computer.",
+                    []);
+            }
+
             if (status.IsLocked)
             {
                 // Locked again in between. Android goes on once the phone is unlocked.
@@ -1183,6 +1192,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
         {
             case ClientMessage.FrameRate rate:
                 Update(s => s with { FramesPerSecond = rate.FramesPerSecond });
+                break;
+            case ClientMessage.NoDesktopDisplays:
+                _lacksDesktopDisplays = true;
                 break;
             case ClientMessage.Renderer renderer:
                 Update(s => s with { Renderer = renderer.Name });

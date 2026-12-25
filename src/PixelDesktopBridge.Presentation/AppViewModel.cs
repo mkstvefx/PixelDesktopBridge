@@ -180,7 +180,14 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        Question question = details.Preparation == PhonePreparation.NeedsSetting
+        Question question = details.Preparation == PhonePreparation.NeedsDesktopOption
+            ? new(
+                $"Switch on Desktop Mode on {phone.Name}?",
+                "PixelDesktopBridge switches on “Enable desktop experience features” in Android's developer options and restarts the phone. "
+                + "Save your work on the phone first. You can switch it off again under Diagnostics.",
+                "Prepare and restart",
+                "Not now")
+            : details.Preparation == PhonePreparation.NeedsSetting
             ? new(
                 $"Prepare {phone.Name}?",
                 "PixelDesktopBridge switches on “Enable freeform windows” in Android's developer options and restarts the phone. "

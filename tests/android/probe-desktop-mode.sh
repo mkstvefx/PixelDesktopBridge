@@ -691,24 +691,6 @@ simulated() {
     stop_scrcpy; windows; sh_ settings delete global overlay_display_devices; sleep 4; windows
     "$ADB" logcat -d | grep -E 'FATAL|AndroidRuntime' -A6 | cut -c1-200 | tail -30
 }
-# Which headphones and speakers an emulator can pretend to have.
-outputs() {
-    title "outputs"
-    local platform tools dir kind
-    platform=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name 'android-3*' | sort -V | tail -1)
-    tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1); dir=$(mktemp -d)
-    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/Devices.java" 2>&1 | grep -i error
-    "$tools/d8" --lib "$platform/android.jar" --output "$dir/tone.jar" "$dir/Devices.class" || return
-    "$ADB" push "$dir/tone.jar" /data/local/tmp/tone.jar > /dev/null
-    sh_ dumpsys media.audio_policy | grep -nE 'HW Module|Handle:|- name:|[Dd]evices|AUDIO_DEVICE_OUT|tag name' | cut -c1-200 | head -120
-    sh_ 'find /vendor/etc /system/etc /vendor/apex /apex -name "*audio_policy*" 2> /dev/null'; sh_ "cat /vendor/etc/audio_policy_configuration.xml 2> /dev/null" | head -150
-    sh_ cmd audio help | head -80
-    for kind in 0x4 0x8 0x80 0x100 0x400 0x1000 0x4000 0x4000000 0x8000000 0x20000000 0x20000001 0x200000; do
-        clear_log; echo "== $kind"; sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Devices $kind true" | tail -2
-        "$ADB" logcat -d | grep -E 'APM_|AudioPolicy|AudioDeviceInv|AudioService|AS\.|audio.*(error|fail)' | cut -c1-220 | tail -5
-        sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Devices $kind false" > /dev/null
-    done
-}
 
 # Runs one of our own helpers the way the application does: its jar is in place, commands come through a pipe.
 helper() { # name, class, arguments...
@@ -1149,7 +1131,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|outputs|wallpaper|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

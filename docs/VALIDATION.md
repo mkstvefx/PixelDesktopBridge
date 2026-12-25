@@ -207,8 +207,9 @@ The picture needs 20 Mbit/s for 1920 × 1080 with the normal quality, and never 
 
 - **Older Windows:** installing, updating, every page and uninstalling pass on Windows Server 2022, build 20348, which stands between
   Windows 10 and 11. Windows 10 itself has not been tested. *(Installer on an older Windows)*
-- **Older Android:** with Android 16 the application says that it needs Android 17, offers no button to start, and changes nothing on
-  the phone. *(Older Android)*
+- **Older Android:** with the first Android 16 the application says that there is no Desktop Mode, offers no button to start, and changes
+  nothing on the phone. With its second quarterly update (API 36.1) it says after the start that this Android has the desktop only for
+  monitors, and shows nothing in its place. *(Older Android)*
 
 ## Repeat it
 

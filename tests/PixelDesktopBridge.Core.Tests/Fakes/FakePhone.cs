@@ -81,6 +81,14 @@ internal sealed partial class FakePhone
 
     public int ApiLevel { get; set; } = 37;
 
+    /// <summary>What the phone's Android says about Desktop Mode: true, false or nothing.</summary>
+    public string DesktopMode { get; set; } = "true";
+
+    public bool KnowsDesks { get; set; } = true;
+
+    /// <summary>The developer option for the desktop. Android looks at it only while starting.</summary>
+    public bool HasDesktopOption { get; set; }
+
     /// <summary>Whether floating windows are part of this phone's Android.</summary>
     public bool HasFreeformFeature { get; set; } = true;
 
@@ -102,6 +110,9 @@ internal sealed partial class FakePhone
 
     /// <summary>What a new scrcpy does instead of showing a desktop.</summary>
     public Func<FakeClient, Task>? ClientScript { get; set; }
+
+    /// <summary>False for an Android that opens its desktop only on real monitors.</summary>
+    public bool KnowsDesktopDisplays { get; set; } = true;
 
     /// <summary>False for a computer without a sound output, on which scrcpy ends unless it is told not to play sound.</summary>
     public bool ComputerPlaysSound { get; set; } = true;
@@ -259,6 +270,11 @@ internal sealed partial class FakePhone
         }
 
         Log.Enqueue($"display {display} {size}");
+        if (!KnowsDesktopDisplays)
+        {
+            await client.PrintAsync("[server] WARN: This Android does not know virtual displays for its desktop");
+        }
+
         await client.PrintAsync($"[server] INFO: New display: {size} (id={display})");
         await client.PrintAsync("INFO: Renderer: direct3d11");
         await client.PrintAsync("INFO: Interop: d3d11va");
@@ -451,9 +467,15 @@ internal sealed partial class FakePhone
                 ro.product.manufacturer=Google
                 ro.product.model=Pixel 9 Pro XL
                 ro.product.device={DeviceCode}
-                ro.build.version.release=17
+                ro.build.version.release={(ApiLevel >= 37 ? 17 : ApiLevel - 20)}
                 ro.build.version.sdk={ApiLevel}
                 sys.boot_completed={(IsStarted ? 1 : 0)}
+                desktop={DesktopMode}
+                secondary=true
+                option={(HasDesktopOption ? "1" : "null")}
+                desks={(KnowsDesks ? 12 : 0)}
+                panel=1
+                keyboards=1
                 freeform_feature={(HasFreeformFeature ? "true" : "false")}
                 freeform_setting={(HasFreeformSetting ? "1" : "null")}
                 {(HasWindowShell ? "window_shell=1" : "")}
@@ -493,6 +515,10 @@ internal sealed partial class FakePhone
         else if (command.EndsWith("enable_freeform_support 1", StringComparison.Ordinal) || command.EndsWith("delete global enable_freeform_support", StringComparison.Ordinal))
         {
             HasFreeformSetting = command.EndsWith('1');
+        }
+        else if (command.EndsWith("override_desktop_experience_features 1", StringComparison.Ordinal) || command.EndsWith("delete global override_desktop_experience_features", StringComparison.Ordinal))
+        {
+            HasDesktopOption = command.EndsWith('1');
         }
         else if (command == "am force-stop com.google.android.apps.nexuslauncher")
         {

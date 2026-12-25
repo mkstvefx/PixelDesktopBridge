@@ -27,7 +27,12 @@ public enum BridgeStage
     /// <summary>Floating windows have to be switched on once, which takes a restart of the phone.</summary>
     NeedsPreparation,
 
-    /// <summary>Floating windows are switched on, but the phone has not been restarted since.</summary>
+    /// <summary>
+    /// The phone keeps its Desktop Mode back until a developer option is switched on. This application can do that, with a restart of the phone.
+    /// </summary>
+    NeedsDesktopOption,
+
+    /// <summary>Everything is switched on, but the phone has not been restarted since.</summary>
     NeedsRestart,
 
     /// <summary>The phone restarts because this application has asked it to.</summary>

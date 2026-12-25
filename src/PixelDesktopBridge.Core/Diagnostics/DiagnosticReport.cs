@@ -105,6 +105,9 @@ public static class DiagnosticReport
             line($"Android: {details.AndroidRelease}, API {details.FullApiLevel}, build {details.BuildId}, security patch {details.SecurityPatch}");
             line($"Desktop Mode: {details.SupportsDesktopMode?.ToString() ?? "unknown"}, floating windows: feature {details.HasFreeformFeature}, "
                 + $"setting {details.FreeformSettingEnabled}, in use {details.WindowShellSupportsFreeform}");
+            line($"Way to the desktop: {details.Adapter?.Name ?? "none"}, compatibility: {Compatibility.Name(Compatibility.Judge(details))}, knows desks: {details.KnowsDesks}, "
+                + $"developer option {details.DesktopOptionEnabled}, refused: {details.Refusal}, second displays: {details.HasSecondaryDisplays?.ToString() ?? "unknown"}, "
+                + $"switches its screen: {details.CanSwitchPanel}, keyboards: {details.AcceptsKeyboards}");
             foreach (CompatibilityCheck check in Compatibility.Evaluate(device, details))
             {
                 line($"Check: {check.Outcome,-7} {check.Title}: {check.Explanation}");

@@ -39,6 +39,9 @@ public enum SessionFailure
 
     /// <summary>Android did not make the display a desktop.</summary>
     NoDesktop,
+
+    /// <summary>This Android opens its desktop only on monitors that are connected to the phone.</summary>
+    NoDesktopDisplays,
 }
 
 /// <param name="Kind">For decisions in code.</param>

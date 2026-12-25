@@ -15,8 +15,9 @@ Something does not work? See [Troubleshooting](TROUBLESHOOTING.md).
 
 ## What you need
 
-- A Google Pixel with **Android 17** or later. PixelDesktopBridge is made for the Pixel 9 Pro XL. Other models may work but are
-  not tested. The bootloader stays locked, and root is neither needed nor used.
+- A Google Pixel whose Android has Desktop Mode: a Pixel 8 or later with **Android 17**, as far as is known. PixelDesktopBridge finds out by
+  asking the phone, and says so if Desktop Mode is not there. Only the Pixel 9 Pro XL has been tried so far; see
+  [Compatibility](COMPATIBILITY.md). The bootloader stays locked, and root is neither needed nor used.
 - A computer with **Windows 11**, or Windows 10 version 1809 or later, 64 bit.
 - A **USB cable that carries data**. Many cables that come with chargers only carry power. The cable of the phone is fine.
   USB 2 is fast enough.

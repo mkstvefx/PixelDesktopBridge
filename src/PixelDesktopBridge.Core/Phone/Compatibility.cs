@@ -19,12 +19,6 @@ public sealed record CompatibilityCheck(string Id, string Title, CheckOutcome Ou
 /// <summary>Compares a phone with what a session needs. States only what is known, and says so where something is not.</summary>
 public static class Compatibility
 {
-    /// <summary>The first Android version whose Desktop Mode accepts the kind of display that is used here.</summary>
-    public const int MinimumApiLevel = 37;
-
-    /// <summary>The phone this application is made for.</summary>
-    public const string PrimaryDevice = "komodo";
-
     /// <summary>The check that a failed one of can be put right by preparing the phone.</summary>
     public const string WindowsCheck = "windows";
 
@@ -37,9 +31,22 @@ public static class Compatibility
         CheckAndroid(details),
         CheckModel(details),
         CheckDesktopMode(details),
-        CheckWindows(details),
+        .. details.Adapter is null ? (CompatibilityCheck[])[] : [CheckWindows(details), CheckPanel(details), CheckKeyboard(details)],
         CheckPower(device, details),
     ];
+
+    /// <summary>How far this phone is known to work.</summary>
+    public static CompatibilityLevel Judge(PhoneDetails details) =>
+        details.Adapter is null ? CompatibilityLevel.Unsupported : KnownPhones.Find(details)?.Level ?? CompatibilityLevel.NotTested;
+
+    /// <summary>The same in words.</summary>
+    public static string Name(CompatibilityLevel level) => level switch
+    {
+        CompatibilityLevel.Verified => "Verified compatible",
+        CompatibilityLevel.Partial => "Partially compatible",
+        CompatibilityLevel.NotTested => "Not yet tested",
+        _ => "Unsupported",
+    };
 
     private static CompatibilityCheck CheckConnection(AdbDevice device)
     {
@@ -56,13 +63,12 @@ public static class Compatibility
         };
     }
 
-    private static CompatibilityCheck CheckAndroid(PhoneDetails details)
-    {
-        string version = $"Android {details.AndroidRelease} (API {details.FullApiLevel})";
-        return details.ApiLevel >= MinimumApiLevel
-            ? new("android", "Android version", CheckOutcome.Passed, $"{version}.")
-            : new("android", "Android version", CheckOutcome.Failed, $"{version}. Desktop Mode over USB needs Android 17 or later.");
-    }
+    /// <summary>The version alone never decides: Google has brought Desktop Mode to some phones in the middle of a version.</summary>
+    private static CompatibilityCheck CheckAndroid(PhoneDetails details) => new(
+        "android",
+        "Android version",
+        CheckOutcome.Passed,
+        $"Android {details.AndroidRelease} (API {details.FullApiLevel}){(details.BuildId.Length > 0 ? $", build {details.BuildId}" : "")}.");
 
     private static CompatibilityCheck CheckModel(PhoneDetails details)
     {
@@ -73,25 +79,45 @@ public static class Compatibility
             return new(Id, Title, CheckOutcome.Warning, "Android emulator, used for testing.");
         }
 
-        if (details.IsPixel && details.DeviceCode == PrimaryDevice)
+        string name = details.IsPixel ? details.Model : $"{details.Manufacturer} {details.Model}, which is not a Pixel";
+        string code = details.DeviceCode.Length > 0 ? $" ({details.DeviceCode})" : "";
+        CompatibilityLevel level = Judge(details);
+        string result = level switch
         {
-            return new(Id, Title, CheckOutcome.Passed, $"{details.Model}, the phone PixelDesktopBridge is made for.");
-        }
-
-        return details.IsPixel
-            ? new(Id, Title, CheckOutcome.Warning, $"{details.Model} has not been tested. It may work.")
-            : new(Id, Title, CheckOutcome.Warning, $"{details.Manufacturer} {details.Model} is not a Pixel and has not been tested.");
+            CompatibilityLevel.Unsupported => "See Desktop Mode below.",
+            CompatibilityLevel.NotTested => "Nobody has reported a result for it yet. The checks below say what it reports about itself.",
+            _ => KnownPhones.Find(details)!.Result,
+        };
+        return new(Id, Title, level == CompatibilityLevel.Verified ? CheckOutcome.Passed : CheckOutcome.Warning, $"{name}{code}. {Name(level)}. {result}");
     }
 
     private static CompatibilityCheck CheckDesktopMode(PhoneDetails details)
     {
         const string Id = "desktop";
         const string Title = "Desktop Mode";
-        return details.SupportsDesktopMode switch
+        if (details.Adapter is null)
         {
-            true => new(Id, Title, CheckOutcome.Passed, "Built into this phone."),
-            false => new(Id, Title, CheckOutcome.Failed, "This phone's Android was built without Desktop Mode."),
-            null => new(Id, Title, CheckOutcome.Warning, "The phone does not say whether it has Desktop Mode. Starting it will show."),
+            string reason = details.SupportsDesktopMode == false || !details.KnowsDesks
+                ? $"Google has built no Desktop Mode into Android {details.AndroidRelease} for this phone. As far as is known, Pixels have it from the Pixel 8 on, with a late update "
+                    + "of Android 16 or with Android 17. If the phone offers a system update, install it."
+                : "This phone cannot open apps on a second display, which Desktop Mode needs.";
+            return new(Id, Title, CheckOutcome.Failed, reason);
+        }
+
+        return details switch
+        {
+            { Refusal: DesktopRefusal.NoDisplays } => new(
+                Id,
+                Title,
+                CheckOutcome.Failed,
+                $"Android {details.AndroidRelease} has it on this phone, but only for a monitor that is connected to the phone. Android 17 can open it on this computer. "
+                    + "Install the system update on the phone."),
+            { Refusal: DesktopRefusal.WithOption } => new(Id, Title, CheckOutcome.Warning, "The phone has it, but did not open a desktop the last time."),
+            { Preparation: PhonePreparation.NeedsDesktopOption } =>
+                new(Id, Title, CheckOutcome.Warning, "The phone has it as a preview, which a developer option has to switch on."),
+            { SupportsDesktopMode: null } => new(Id, Title, CheckOutcome.Warning, "The phone does not say whether it has Desktop Mode. Starting it will show."),
+            { Adapter.HasDeveloperOption: true } => new(Id, Title, CheckOutcome.Passed, "Built into this phone. Starting it will show whether a developer option is needed."),
+            _ => new(Id, Title, CheckOutcome.Passed, "Built into this phone."),
         };
     }
 
@@ -99,12 +125,30 @@ public static class Compatibility
     {
         const string Id = WindowsCheck;
         const string Title = "Floating windows";
-        return details.Preparation switch
+        return details switch
         {
-            PhonePreparation.Ready => new(Id, Title, CheckOutcome.Passed, "Available, with title bars."),
-            PhonePreparation.NeedsRestart => new(Id, Title, CheckOutcome.Failed, "Switched on, but the phone has to be restarted once."),
+            { WindowShellSupportsFreeform: true } => new(Id, Title, CheckOutcome.Passed, "Available, with title bars."),
+            { Preparation: PhonePreparation.NeedsRestart } => new(Id, Title, CheckOutcome.Failed, "Switched on, but the phone has to be restarted once."),
             _ => new(Id, Title, CheckOutcome.Failed, "Not switched on yet. The phone has to be prepared once."),
         };
+    }
+
+    private static CompatibilityCheck CheckPanel(PhoneDetails details)
+    {
+        const string Id = "panel";
+        const string Title = "Phone screen";
+        return details.CanSwitchPanel
+            ? new(Id, Title, CheckOutcome.Passed, "Can be switched off while the desktop is open.")
+            : new(Id, Title, CheckOutcome.Warning, "This Android has no command that switches only the screen off. It stays on.");
+    }
+
+    private static CompatibilityCheck CheckKeyboard(PhoneDetails details)
+    {
+        const string Id = "keyboard";
+        const string Title = "Keyboard and mouse";
+        return details.AcceptsKeyboards
+            ? new(Id, Title, CheckOutcome.Passed, "The computer's keyboard can appear as a keyboard of the phone.")
+            : new(Id, Title, CheckOutcome.Warning, "The phone does not say that it accepts the computer's keyboard. Typing may not work.");
     }
 
     private static CompatibilityCheck CheckPower(AdbDevice device, PhoneDetails details)

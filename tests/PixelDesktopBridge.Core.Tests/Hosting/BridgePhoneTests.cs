@@ -1,5 +1,6 @@
 using PixelDesktopBridge.Core.Hosting;
 using PixelDesktopBridge.Core.Phone;
+using PixelDesktopBridge.Core.Session;
 using Xunit;
 
 namespace PixelDesktopBridge.Core.Tests.Hosting;
@@ -170,18 +171,103 @@ public sealed class BridgePhoneTests : BridgeTest
     }
 
     [Theory]
-    [InlineData(36, "Android version")]
-    public async Task An_older_Android_is_refused_with_the_reason(int apiLevel, string check)
+    [InlineData(37, "false", true)] // like a Pixel 7 with Android 17
+    [InlineData(36, "false", false)]
+    [InlineData(35, "false", false)]
+    [InlineData(34, "", false)] // does not even have the entry
+    public async Task An_Android_without_Desktop_Mode_is_refused_with_the_reason(int apiLevel, string desktopMode, bool knowsDesks)
     {
-        Phone.ApiLevel = apiLevel;
+        (Phone.ApiLevel, Phone.DesktopMode, Phone.KnowsDesks) = (apiLevel, desktopMode, knowsDesks);
         await Phone.PlugInAsync();
         Bridge.Start();
 
         BridgeState state = await UntilAsync(BridgeStage.Unsupported);
 
-        Assert.Equal(check, state.Phone!.Checks.First(c => c.Outcome == CheckOutcome.Failed).Title);
+        Assert.Equal("Desktop Mode", state.Phone!.Checks.First(c => c.Outcome == CheckOutcome.Failed).Title);
         Bridge.StartDesktop();
         Assert.Null(Bridge.Session);
+    }
+
+    [Theory]
+    [InlineData(36)]
+    [InlineData(38)]
+    public async Task What_the_phone_can_do_decides_and_not_its_version(int apiLevel)
+    {
+        (Phone.ApiLevel, Phone.DeviceCode) = (apiLevel, "a phone that nobody knows yet");
+        await Phone.PlugInAsync();
+        Bridge.Start();
+        await UntilAsync(BridgeStage.Ready);
+
+        Bridge.StartDesktop();
+
+        await UntilAsync(() => Bridge.State.Session is { Phase: SessionPhase.Running });
+        Assert.Equal(CompatibilityLevel.NotTested, Compatibility.Judge(Bridge.State.Phone!.Details!));
+    }
+
+    [Fact]
+    public async Task A_desktop_that_is_only_a_preview_is_switched_on_after_Android_has_refused_it()
+    {
+        (Phone.ApiLevel, Phone.MakesDesktops) = (36, false);
+        await RefuseAsync();
+        await UntilAsync(BridgeStage.NeedsDesktopOption);
+        Assert.DoesNotContain(Phone.Log, c => c.StartsWith("settings", StringComparison.Ordinal)); // nothing before the person has agreed
+
+        await Bridge.PrepareAsync(Token);
+
+        Assert.True(Phone.HasDesktopOption);
+        Assert.Equal("svc power reboot", Phone.Log.Last());
+        Assert.Equal(BridgeStage.Restarting, Bridge.State.Stage);
+        await Phone.UnplugAsync();
+        await UntilAsync(() => Bridge.State.Phone is { IsConnected: false });
+        Phone.Restart();
+        Phone.MakesDesktops = Phone.IsStarted = true;
+        await Phone.PlugInAsync();
+        await UntilAsync(BridgeStage.Ready);
+        Bridge.StartDesktop();
+        await UntilAsync(() => Bridge.State.Session is { Phase: SessionPhase.Running });
+        await Bridge.StopDesktopAsync();
+
+        await UntilAsync(BridgeStage.Ready);
+        await Bridge.UndoPreparationAsync(Token);
+        Assert.False(Phone.HasDesktopOption);
+    }
+
+    [Fact]
+    public async Task An_Android_that_opens_desktops_only_on_monitors_is_told_apart()
+    {
+        (Phone.ApiLevel, Phone.MakesDesktops) = (36, false);
+        Phone.KnowsDesktopDisplays = false;
+
+        await RefuseAsync();
+
+        BridgeState state = await UntilAsync(BridgeStage.Unsupported); // and not a restart that would not help
+        Assert.Contains("Android 17", state.Phone!.Checks.Single(c => c.Id == "desktop").Explanation, StringComparison.Ordinal);
+        Phone.BootCount++; // as after a system update
+        (Phone.ApiLevel, Phone.MakesDesktops, Phone.KnowsDesktopDisplays) = (37, true, true);
+        Bridge.Refresh();
+        await UntilAsync(BridgeStage.Ready);
+    }
+
+    [Theory]
+    [InlineData(37, false)]
+    [InlineData(36, true)]
+    public async Task A_refusal_that_no_option_can_help_with_is_only_explained(int apiLevel, bool hasOption)
+    {
+        (Phone.ApiLevel, Phone.HasDesktopOption, Phone.MakesDesktops) = (apiLevel, hasOption, false);
+
+        await RefuseAsync();
+
+        await UntilAsync(BridgeStage.Ready);
+        Assert.Equal(SessionFailure.NoDesktop, Bridge.State.Session!.Error!.Kind);
+    }
+
+    private async Task RefuseAsync()
+    {
+        await Phone.PlugInAsync();
+        Bridge.Start();
+        await UntilAsync(BridgeStage.Ready);
+        Bridge.StartDesktop();
+        await UntilAsync(() => Bridge.Session is null && Bridge.State.Session is { Phase: SessionPhase.Ended });
     }
 
     [Fact]

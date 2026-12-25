@@ -2,7 +2,7 @@
 
 ## The idea
 
-PixelDesktopBridge contains no desktop of its own. It asks Android 17 for one:
+PixelDesktopBridge contains no desktop of its own. It asks Android for one:
 
 1. A small program on the phone creates an additional display. It may do so because ADB, the debugging interface that the
    owner of the phone has switched on and allowed, runs with the permissions Google gives to developers.
@@ -26,7 +26,7 @@ flowchart LR
     Client -- "127.0.0.1" --> Server
   end
   Server == "USB cable" ==> Daemon
-  subgraph Phone["Pixel with Android 17"]
+  subgraph Phone["Pixel with Desktop Mode"]
     Daemon["adbd"] --> Guardian["guardian.sh<br/>changes and restores the phone"]
     Daemon --> Helper["scrcpy server, modified<br/>display, video encoder, input"]
     Helper --> Android["Android's window manager<br/>desktop, taskbar, app windows"]
@@ -116,6 +116,12 @@ reads them from the button's own input device, which the shell user may do, and 
 and passing on input is what scrcpy has done reliably for years. What it does not do is look after a phone: recognise and
 prepare it, start and restart sessions, switch the panel off against Android's will, restore everything. That is this project.
 
+**The phone says what it can do.** `PhoneDetails` asks Android itself: its entry for Desktop Mode, whether its window manager knows desks, second
+displays, floating windows, the command for the screen, virtual keyboards. `DesktopAdapter` picks the way for this generation of
+Android from the answers, or none. Neither model names nor a minimum version are built in, so a later Pixel or Android needs no new version of
+the application as long as it answers like today's. The list `KnownPhones` only adds what people have reported. Whatever was expected, a
+session is open only when Android lists a desk on the display. [Compatibility](COMPATIBILITY.md) has the results.
+
 **Six patches for the part on the phone.** scrcpy passes the left mouse button on as a finger, which suits phone apps. On a
 desktop a finger cannot take hold of the edge of a window or select text, and Ctrl+click arrives without the Ctrl. The patches
 make the mouse a mouse. The third keeps a small window a desktop: below a height of 600 units Android's windows no longer fit, so the
@@ -160,7 +166,7 @@ followed by a look at what Android's window, display and power managers report.
 ```
 src/PixelDesktopBridge.Core           engine
   Adb/                                ADB protocol, list of phones
-  Phone/                              what the phone reports, compatibility checks
+  Phone/                              what the phone reports, compatibility checks, one adapter for each generation of Android
   Session/                            session, guardian
   Client/                             scrcpy: command line, messages, window
   Hosting/                            Bridge: everything the application can do, without windows

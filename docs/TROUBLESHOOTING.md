@@ -32,8 +32,8 @@ once more.
 
 ## The desktop does not open
 
-**“Desktop Mode is not possible”.** The text says why. Android 17 is needed, and Google has to have built Desktop Mode into the
-phone's software.
+**“Desktop Mode is not possible”.** The text says why. Google has to have built Desktop Mode into the phone's Android, and before
+Android 17 it may work only with a monitor. If the phone offers a system update, install it. [Compatibility](COMPATIBILITY.md) has the details.
 
 **“Android did not turn the display into a desktop”.** Android has created the display, but no desktop on it.
 

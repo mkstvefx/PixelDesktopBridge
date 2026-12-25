@@ -25,6 +25,10 @@ settings are kept.
 - **Smart sound.** Headphones or a speaker connected to the phone come first, and the computer plays the sound only when nothing is
   connected. During a call, the call stays where the phone has it, and videos and music play on the computer, or on the phone's
   headphones if the call does not use them. The desktop stays open when this changes. *Smart sound* in the settings switches it off.
+- **For every Pixel with Google's Desktop Mode.** Neither the model nor the number of the Android version decides any more, but what the
+  phone says about itself: Desktop Mode, second displays, floating windows, screen, keyboard. *Diagnostics* shows each answer and
+  the reason if something is missing. A phone without Desktop Mode never gets a copy of its screen instead. What has been tried is on
+  the new page [Compatibility](docs/COMPATIBILITY.md). Only the Pixel 9 Pro XL has been so far.
 
 **Smoother**
 
