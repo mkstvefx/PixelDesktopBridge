@@ -93,6 +93,15 @@ function Test-Picture {
     @($bright).Count -ge 5
 }
 
+# If the taskbar is missing: what Android and its launcher, which draws it, say about that.
+function Write-Taskbar {
+    '::group::why is there no taskbar?' | Out-Host
+    Invoke-Phone "dumpsys window windows | grep -A3 -E 'Window #.*(Taskbar|Launcher)' | cut -c1-200 | head -40" | Out-Host
+    Invoke-Phone "logcat -d | grep -iE 'taskbar|TouchInteractionService|SystemDecorations|FATAL|ANR in' | cut -c1-260 | tail -100" | Out-Host
+    Invoke-Phone "dumpsys activity service TouchInteractionService | grep -iE 'taskbar|unlocked|display' | cut -c1-200 | head -60" | Out-Host
+    '::endgroup::' | Out-Host
+}
+
 # On a computer this slow, Android sometimes says that an app isn't responding, in front of everything else. Clicks "Wait", as a
 # person would.
 function Close-NotResponding {

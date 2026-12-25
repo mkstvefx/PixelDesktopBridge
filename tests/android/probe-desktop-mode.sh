@@ -8,7 +8,7 @@
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
-# Scenarios: device flags desktop input edit flex keep panel power killed lock overlay
+# Scenarios: device flags desktop input edit pair taskbar flex keep panel power killed lock overlay
 set -uo pipefail
 
 : "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"
@@ -321,6 +321,53 @@ pair() {
     stop_scrcpy
 }
 
+taskbars() { # seconds: waits for the taskbar of the desktop and says how long it took
+    local since=$SECONDS
+    while [ $((SECONDS - since)) -lt "$1" ]; do
+        if [ "$(sh_ dumpsys window windows | awk '/Window #/{w=$0} /mDisplayId=/{print w, $1}' | grep -c "Taskbar.*mDisplayId=$VD_ID\$")" != 0 ]; then
+            echo "taskbar on display $VD_ID after $((SECONDS - since)) s"; return 0
+        fi
+        sleep 1
+    done
+    echo "NO TASKBAR on display $VD_ID within $1 s"; return 1
+}
+
+taskbar_round() { # name: a display that is gone after a moment, then another one, as on a computer that cannot play sound
+    # shellcheck disable=SC2086
+    "$SCRCPY" --no-audio --render-driver=software $DESKTOP > /dev/null 2>&1 &
+    local first=$!; sleep "$2"; kill -TERM $first; wait $first 2>/dev/null
+    # shellcheck disable=SC2086
+    start_scrcpy "$1" $DESKTOP
+    if taskbars 40; then stop_scrcpy; return; fi
+    shot "$1-missing"
+    timeout 60 "$ADB" logcat -d 2>/dev/null | grep -iE 'taskbar|TouchInteractionService|SystemDecorations|FATAL|ANR in' | cut -c1-260 | tail -60
+    sh_ dumpsys activity service TouchInteractionService | grep -iE 'taskbar|unlocked|display' | cut -c1-200 | head -60
+    echo "remedy 1, another display:"; stop_scrcpy
+    # shellcheck disable=SC2086
+    start_scrcpy "$1-again" $DESKTOP
+    if ! taskbars 40; then
+        echo "remedy 2, another start of the launcher:"; sh_ am force-stop com.google.android.apps.nexuslauncher
+        taskbars 60 || shot "$1-still-missing"
+    fi
+    stop_scrcpy
+}
+
+taskbar() {
+    title "taskbar: is it there on every desktop?"
+    local round
+    for round in 1 2 3 4 5 6; do
+        title "launcher just started, first display gone after $round s"
+        clear_log; sh_ am force-stop com.google.android.apps.nexuslauncher; taskbar_round "taskbar-launcher-$round" "$round"
+    done
+    for round in 1 2 3 4; do
+        title "phone just started, busy, first display gone after $((round * 2)) s"
+        "$ADB" reboot; sleep 5; "$ADB" wait-for-device
+        until [ "$(sh_ getprop sys.boot_completed)" = 1 ] && [ "$(shell_ui help | grep -c moveTaskToDesk)" != 0 ]; do sleep 1; done
+        for _ in 1 2 3 4; do "$ADB" shell "timeout 60 sh -c 'while :; do :; done'" & done > /dev/null 2>&1
+        taskbar_round "taskbar-phone-$round" $((round * 2))
+    done
+}
+
 flex() {
     title "flex: the desktop follows the size of the client window"
     start_scrcpy flex --new-display=1600x900/$DPI --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake --flex-display
@@ -465,7 +512,7 @@ overlay() {
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|flex|keep|panel|killed|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|flex|keep|panel|killed|lock|overlay) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

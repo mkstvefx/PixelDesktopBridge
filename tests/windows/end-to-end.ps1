@@ -58,6 +58,7 @@ function Complete-HardwareTest([int]$Minutes = 12) {
                 # Both have to be so: Android has a taskbar, and there is a bright bar at the bottom of the window.
                 foreach ($i in 1..60) { $isSeen = Test-Picture; if ($isSeen) { break }; Start-Sleep 1 }
                 Save-Screen desktop | Out-Host
+                if (-not $isSeen) { Write-Taskbar }
                 $isSeen -and [bool]((Invoke-Phone 'dumpsys window windows') -match "Window #\d+ Window\{.*Taskbar")
             }
             'Move a window' { Start-Sleep 8; $moved = Move-PhoneWindow documentsui 170 90 3; if (-not $moved.HasMoved) { $moved = Move-PhoneWindow settings 60 40 }; Write-Host "$($moved.App) $($moved.From) -> $($moved.To)"; Save-Screen moved | Out-Host; $moved.HasMoved }
@@ -112,11 +113,13 @@ function Write-ToPhone([string]$Word) {
     $field = Wait-Phone 'opening a form' { Close-NotResponding; Find-OnPhone -Class 'android.widget.EditText' } 180
     $x, $y = ConvertTo-Screen $field.X $field.Y
     Send-Click $x $y; Start-Sleep 5
-    # What arrives at the phone's kernel tells a letter that was sent twice from one that Android has repeated.
+    # If letters are doubled or swapped, this tells where: what has arrived at the phone's kernel, and how often Android did not wait
+    # any longer for its on-screen keyboard. It does so after 2.5 seconds, and then the letters overtake each other.
     $log = '/data/local/tmp/keys.log'
     [void](Invoke-Phone "nohup setsid timeout 20 getevent -lt > $log 2>/dev/null < /dev/null &"); Start-Sleep 1
     Send-Text $Word; Start-Sleep 2
-    '::group::keys that the phone has received' | Out-Host; Invoke-Phone "grep EV_KEY $log | head -40; rm $log" | Out-Host; '::endgroup::' | Out-Host
+    '::group::keys that the phone has received' | Out-Host; Invoke-Phone "grep EV_KEY $log | head -40; rm $log" | Out-Host
+    "given up waiting for the on-screen keyboard: $(Invoke-Phone "logcat -d | grep -c 'Timeout waiting for IME'") times" | Out-Host; '::endgroup::' | Out-Host
 }
 
 Write-Title 'install and start'
@@ -180,7 +183,7 @@ try {
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12
         Invoke-Element Dashboard
         Wait-Text Situation 'is ready$' 60
-        Assert-That 'Ctrl+Shift+F12 has closed the desktop' (-not (Get-Desktop))
+        Assert-Soon 'Ctrl+Shift+F12 has closed the desktop' { -not (Get-Desktop) }
     }
 
     Test-Part 'another resolution for the open desktop' {
