@@ -96,6 +96,38 @@ public sealed class AdbClient
         }
     }
 
+    /// <summary>Writes a file on the phone that only the shell can read.</summary>
+    /// <param name="serial">Serial number of the target device.</param>
+    /// <param name="content">What is written.</param>
+    /// <param name="path">Where to. Build it from constants only.</param>
+    /// <param name="cancellationToken">Gives up. What has arrived by then stays.</param>
+    public async Task SendFileAsync(string serial, ReadOnlyMemory<byte> content, string path, CancellationToken cancellationToken = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(DefaultTimeout);
+        try
+        {
+            using AdbConnection connection = await OpenShellConnectionAsync(serial, $"umask 077; cat > {path} && wc -c < {path}", deadline.Token).ConfigureAwait(false);
+            const int Packet = 32 * 1024;
+            for (int sent = 0; sent < content.Length; sent += Packet)
+            {
+                await connection.WriteShellPacketAsync(
+                    ShellPacketId.Stdin, content.Slice(sent, Math.Min(Packet, content.Length - sent)), deadline.Token).ConfigureAwait(false);
+            }
+
+            await connection.WriteShellPacketAsync(ShellPacketId.CloseStdin, ReadOnlyMemory<byte>.Empty, deadline.Token).ConfigureAwait(false);
+            ShellResult result = await CollectAsync(connection, deadline.Token).ConfigureAwait(false);
+            if (result.Output.Trim() != content.Length.ToString(CultureInfo.InvariantCulture))
+            {
+                throw new AdbException(AdbFailure.Rejected, "The phone did not take a file.");
+            }
+        }
+        catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new AdbException(AdbFailure.Timeout, "The phone did not answer in time.", e);
+        }
+    }
+
     /// <summary>Starts a long-running command on the phone.</summary>
     public async Task<AdbShellSession> OpenShellAsync(string serial, string command, CancellationToken cancellationToken = default) =>
         new(await OpenShellConnectionAsync(serial, command, cancellationToken).ConfigureAwait(false));

@@ -69,6 +69,9 @@ public sealed record SessionState
     /// <summary>True if the desktop has no taskbar, because Android's launcher has not drawn it or has taken it away.</summary>
     public bool IsTaskbarMissing { get; init; }
 
+    /// <summary>True if the phone does not show the desktop's own wallpaper. Then Android's is seen.</summary>
+    public bool IsWallpaperMissing { get; init; }
+
     public bool IsPhoneLocked { get; init; }
 
     public bool IsPhoneAsleep { get; init; }

@@ -33,6 +33,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Settings = new SettingsViewModel(this, engine, platform, version);
         Dashboard = new DashboardViewModel();
         Desktop = new DesktopViewModel(this, Settings);
+        Wallpaper = new WallpaperViewModel(this, engine);
         Diagnostics = new DiagnosticsViewModel(this, engine, platform, version);
         Updates = new UpdateViewModel(this, engine, platform, version);
         engine.Bridge.Changed += OnEngineChanged;
@@ -47,6 +48,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public DesktopViewModel Desktop { get; }
 
     public SettingsViewModel Settings { get; }
+
+    public WallpaperViewModel Wallpaper { get; }
 
     public DiagnosticsViewModel Diagnostics { get; }
 
@@ -125,6 +128,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Diagnostics.Dispose();
         await Diagnostics.HardwareTest.StopAsync();
         await _closing.CancelAsync();
+        await Wallpaper.DisposeAsync();
         await _engine.DisposeAsync();
         _closing.Dispose();
     }
@@ -225,6 +229,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Dashboard.Update(state, _engine.Settings.Current);
         Desktop.Update(state);
         Settings.Update(state);
+        Wallpaper.Update(state);
         Updates.LooksForUpdates.Update();
         Diagnostics.Update(state);
         UseHotkeys(state);

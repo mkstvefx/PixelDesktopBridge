@@ -5,6 +5,7 @@ using PixelDesktopBridge.Core.Phone;
 using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Settings;
 using PixelDesktopBridge.Core.Updates;
+using PixelDesktopBridge.Core.Wallpapers;
 
 namespace PixelDesktopBridge.Core.Hosting;
 
@@ -42,6 +43,7 @@ public sealed class Engine : IAsyncDisposable
         LogFolder = Path.Combine(options.DataFolder, "logs");
         Log = new LogBook(LogFolder, Redactor);
         Settings = new SettingsStore(Path.Combine(options.DataFolder, "settings.json"), Logger<SettingsStore>());
+        Wallpaper = new WallpaperStore(Path.Combine(options.DataFolder, "wallpaper.jpg"), Logger<WallpaperStore>());
         Installation = options.Installation ?? ClientInstallation.InFolder(options.ProgramFolder);
         Adb = new AdbClient(options.AdbPort);
         Server = new AdbServer(Adb, Installation.AdbPath, Logger<AdbServer>());
@@ -50,7 +52,7 @@ public sealed class Engine : IAsyncDisposable
         GetScreens = options.GetScreens;
         Updates = new UpdateSource(Path.Combine(options.DataFolder, "update"), Logger<UpdateSource>(), options.Web);
         Bridge = new Bridge(
-            new SessionServices(Adb, Monitor, Shell, Installation, Log) { Timings = options.Timings },
+            new SessionServices(Adb, Monitor, Shell, Installation, Log) { Timings = options.Timings, Wallpaper = Wallpaper },
             Settings,
             Redactor,
             options.GetScreens)
@@ -66,6 +68,9 @@ public sealed class Engine : IAsyncDisposable
     public string LogFolder { get; }
 
     public SettingsStore Settings { get; }
+
+    /// <summary>The wallpaper of the desktop, which has nothing to do with that of the phone.</summary>
+    public WallpaperStore Wallpaper { get; }
 
     public ClientInstallation Installation { get; }
 

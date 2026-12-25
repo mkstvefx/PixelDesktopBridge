@@ -265,12 +265,27 @@ internal sealed class FakeAdbServer : IAsyncDisposable
         var pending = new StringBuilder();
         byte[] header = new byte[5];
         bool hasExited = false;
+        int received = 0;
         try
         {
             while (await stream.ReadAtLeastAsync(header, 5, throwOnEndOfStream: false, _stop.Token) == 5)
             {
                 byte[] payload = new byte[BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(1))];
                 await stream.ReadExactlyAsync(payload, _stop.Token);
+                if (shell.OnFile is { } onFile)
+                {
+                    received += payload.Length;
+                    if (header[0] == 4)
+                    {
+                        hasExited = true;
+                        await Send(onFile(received));
+                        await gate.SendPacketAsync(3, [0]);
+                        return;
+                    }
+
+                    continue;
+                }
+
                 if (header[0] != 0)
                 {
                     continue;
@@ -368,6 +383,9 @@ internal sealed record ShellReply(int ExitCode, string Output, string Error = ""
 internal sealed class InteractiveShell
 {
     public Func<Func<string, Task>, Task> OnStart { get; init; } = _ => Task.CompletedTask;
+
+    /// <summary>For a command that reads everything until the end of its input: gets the number of bytes and returns the output.</summary>
+    public Func<int, string>? OnFile { get; init; }
 
     /// <summary>Receives a line of input. A non-null result ends the command with that exit code.</summary>
     public Func<string, Func<string, Task>, Task<int?>> OnLine { get; init; } = (_, _) => Task.FromResult<int?>(null);

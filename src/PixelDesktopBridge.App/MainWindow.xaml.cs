@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
         {
             [DashboardItem] = new(() => new DashboardPage(App)),
             [DesktopItem] = new(() => new DesktopPage(App)),
+            [WallpaperItem] = new(() => new WallpaperPage(App)),
             [SettingsItem] = new(() => new SettingsPage(App)),
             [DiagnosticsItem] = new(() => new DiagnosticsPage(App)),
         };

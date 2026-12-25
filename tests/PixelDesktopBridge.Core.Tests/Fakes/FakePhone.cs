@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using PixelDesktopBridge.Core.Phone;
+using PixelDesktopBridge.Core.Wallpapers;
 
 namespace PixelDesktopBridge.Core.Tests.Fakes;
 
@@ -40,7 +41,7 @@ internal sealed partial class FakePhone
     {
         _server = server;
         _server.OnShell = Answer;
-        _server.OnInteractiveShell = StartGuardian;
+        _server.OnInteractiveShell = (serial, command) => StartGuardian(serial, command) ?? StartHelper(command);
         _server.OnClient = RunClientAsync;
     }
 
@@ -358,6 +359,80 @@ internal sealed partial class FakePhone
                 }
             },
         };
+    }
+
+    /// <summary>The pictures in the gallery, newest first.</summary>
+    public List<PhonePicture> Pictures { get; } = [];
+
+    /// <summary>What a picture from the gallery looks like as a file.</summary>
+    public static byte[] FileOf(long picture) => [0xFF, 0xD8, 0xFF, .. Enumerable.Range(0, 70000).Select(i => (byte)((i + picture) % 251)), 0xFF, 0xD9];
+
+    /// <summary>The wallpaper that the person has given the phone. Nothing here changes it.</summary>
+    public string Wallpaper { get; set; } = "the phone's own";
+
+    /// <summary>What lies between the phone's wallpaper and the windows of the desktop, if anything.</summary>
+    public byte[]? DesktopPicture { get; private set; }
+
+    /// <summary>What Android says instead of showing a wallpaper of ours.</summary>
+    public string? RefusesDesktopPicture { get; set; }
+
+    /// <summary>One of our own programs, see packaging/scrcpy/additions.</summary>
+    private InteractiveShell? StartHelper(string command)
+    {
+        if (command.StartsWith("umask 077; cat > /data/local/tmp/pixeldesktopbridge-", StringComparison.Ordinal))
+        {
+            return new InteractiveShell { OnFile = length => $"{length}\n" };
+        }
+
+        if (command.Contains("com.genymobile.scrcpy.Gallery;", StringComparison.Ordinal))
+        {
+            return new InteractiveShell { OnStart = send => send("ready\n"), OnLine = AnswerGalleryAsync };
+        }
+
+        if (!command.Contains($"com.genymobile.scrcpy.DesktopWallpaper {_desktop};", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return new InteractiveShell
+        {
+            OnStart = send => send(RefusesDesktopPicture is { } reason ? $"error {reason}\n" : "ready\n"),
+            OnClosed = () => DesktopPicture = null,
+            OnLine = async (line, send) =>
+            {
+                DesktopPicture = Convert.FromBase64String(line["picture ".Length..]);
+                await send("ok picture 1920x1080\n");
+                return null;
+            },
+        };
+    }
+
+    private async Task<int?> AnswerGalleryAsync(string line, Func<string, Task> send)
+    {
+        string[] words = line.Split(' ');
+        int number = int.Parse(words[1], CultureInfo.InvariantCulture);
+        if (words[0] == "list")
+        {
+            foreach (PhonePicture picture in Pictures.Skip(number).Take(int.Parse(words[2], CultureInfo.InvariantCulture)))
+            {
+                await send($"picture {picture.Id} {picture.Width} {picture.Height} {Convert.ToBase64String(Encoding.UTF8.GetBytes(picture.Name))}\n");
+            }
+        }
+        else if (Pictures.Any(p => p.Id == number))
+        {
+            foreach (byte[] part in FileOf(number).Chunk(30 * 1024))
+            {
+                await send($"part {Convert.ToBase64String(part)}\n");
+            }
+        }
+        else
+        {
+            await send("error java.io.FileNotFoundException: No item\n");
+            return null;
+        }
+
+        await send($"ok {words[0]}\n");
+        return null;
     }
 
     private bool HasGuardian()

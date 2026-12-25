@@ -41,6 +41,11 @@
             <FontIcon Glyph="&#xE7F4;" />
           </NavigationViewItem.Icon>
         </NavigationViewItem>
+        <NavigationViewItem x:Name="WallpaperItem" AutomationProperties.AutomationId="Wallpaper" Content="Wallpaper">
+          <NavigationViewItem.Icon>
+            <FontIcon Glyph="&#xE91B;" />
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
         <NavigationViewItem x:Name="SettingsItem" AutomationProperties.AutomationId="Settings" Content="Settings">
           <NavigationViewItem.Icon>
             <FontIcon Glyph="&#xE713;" />

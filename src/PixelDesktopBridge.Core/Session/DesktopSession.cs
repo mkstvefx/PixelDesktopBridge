@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using PixelDesktopBridge.Core.Adb;
 using PixelDesktopBridge.Core.Client;
 using PixelDesktopBridge.Core.Phone;
+using PixelDesktopBridge.Core.Wallpapers;
 
 namespace PixelDesktopBridge.Core.Session;
 
@@ -16,6 +17,9 @@ public sealed record SessionServices(
     ILoggerFactory Loggers)
 {
     public SessionTimings Timings { get; init; } = SessionTimings.Default;
+
+    /// <summary>The wallpaper of the desktop. Without one it shows Android's.</summary>
+    public WallpaperStore? Wallpaper { get; init; }
 }
 
 /// <summary>
@@ -615,10 +619,12 @@ public sealed partial class DesktopSession : IAsyncDisposable
         // Everything below ends as soon as the window or the connection to the phone is gone.
         using var alive = CancellationTokenSource.CreateLinkedTokenSource(stop);
         Task ending = CancelWhenOverAsync(client, guardian, alive);
+        Task papering = Task.CompletedTask;
         try
         {
             int display = await WaitAsync(client.Display, _timings.Display, "The phone did not create a display in time.", alive.Token).ConfigureAwait(false);
             int desk = await WaitForDesktopAsync(display, alive.Token).ConfigureAwait(false);
+            papering = ShowWallpaperAsync(display, alive.Token);
             await BringWindowsBackAsync(display, desk, alive.Token).ConfigureAwait(false);
             await WaitAsync(FirstPictureAsync(client), _timings.Display, "The phone did not send a picture in time.", alive.Token).ConfigureAwait(false);
             SetPhase(SessionPhase.Running);
@@ -675,7 +681,69 @@ public sealed partial class DesktopSession : IAsyncDisposable
             client.Reported -= OnClientReported;
             await client.CloseAsync(_timings.Close).ConfigureAwait(false);
             await ending.ConfigureAwait(false);
-            Update(s => s with { Desktop = null, Windows = [], FramesPerSecond = null });
+            await papering.ConfigureAwait(false);
+            Update(s => s with { Desktop = null, Windows = [], FramesPerSecond = null, IsWallpaperMissing = false });
+        }
+    }
+
+    /// <summary>
+    /// Shows the desktop's own wallpaper for as long as the desktop is there, and another one when somebody has chosen it. A desktop
+    /// with the wrong wallpaper is better than none, so nothing here ends the session.
+    /// </summary>
+    private async Task ShowWallpaperAsync(int display, CancellationToken alive)
+    {
+        if (_services.Wallpaper is not { } store)
+        {
+            return;
+        }
+
+        using var changes = new SemaphoreSlim(1);
+        void OnChanged(object? sender, EventArgs e) => changes.Release();
+        store.Changed += OnChanged;
+        try
+        {
+            for (int failures = 0; failures < MaxFailures; failures++)
+            {
+                try
+                {
+                    await using DesktopWallpaper wallpaper = await DesktopWallpaper
+                        .StartAsync(_services.Adb, _serial, _services.Installation.ServerPath, display, alive).ConfigureAwait(false);
+                    changes.Release(); // This one has not shown any yet.
+                    while (true)
+                    {
+                        Task change = changes.WaitAsync(alive);
+                        if (await Task.WhenAny(change, wallpaper.Ended).ConfigureAwait(false) != change)
+                        {
+                            throw new AdbException(AdbFailure.DeviceGone, "The connection to the phone is over.");
+                        }
+
+                        await change.ConfigureAwait(false);
+                        while (await changes.WaitAsync(0, alive).ConfigureAwait(false))
+                        {
+                            // Of several changes only the last one matters.
+                        }
+
+                        await wallpaper.ShowAsync(store.Read(), alive).ConfigureAwait(false);
+                        Update(s => s with { IsWallpaperMissing = false });
+                        LogWallpaper();
+                    }
+                }
+                catch (Exception e) when (e is AdbException or IOException or UnauthorizedAccessException)
+                {
+                    LogNoWallpaper(e.Message);
+                    await Task.Delay(_timings.Wait, alive).ConfigureAwait(false);
+                }
+            }
+
+            Update(s => s with { IsWallpaperMissing = true });
+        }
+        catch (OperationCanceledException)
+        {
+            // The desktop is closing.
+        }
+        finally
+        {
+            store.Changed -= OnChanged;
         }
     }
 
@@ -1226,6 +1294,12 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
         Changed?.Invoke(this, EventArgs.Empty);
     }
+
+    [LoggerMessage(LogLevel.Information, "The desktop shows its own wallpaper.")]
+    private partial void LogWallpaper();
+
+    [LoggerMessage(LogLevel.Warning, "The desktop's own wallpaper could not be shown: {Reason}")]
+    private partial void LogNoWallpaper(string reason);
 
     [LoggerMessage(LogLevel.Warning, "The phone does not let its power button be used for its screen only. It works as usual.")]
     private partial void LogPowerButtonRefused();
