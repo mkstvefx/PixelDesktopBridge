@@ -20,6 +20,7 @@ function Write-Failure($What) {
 # One part of the test. If it fails, the others can still find something out: they all begin with a phone that is ready.
 function Test-Part([string]$Title, [scriptblock]$Steps) {
     Write-Title $Title
+    if ($env:PDB_TRIAL -and $Title -notmatch 'hardware test') { 'skipped'; return }
     try { . $Steps }
     catch {
         Write-Failure $_
@@ -166,7 +167,7 @@ try {
             $expected = if ("$id" -in 'A', 'D', 'I') { 'not tested' } else { 'passed' }
             Assert-That "$id is '$result', expected '$expected'" ($result -eq $expected)
         }
-        Assert-That 'the sound for the computer is not quiet' ((Invoke-Phone 'dumpsys audio | grep -m 1 -A 9 "^- STREAM_MUSIC:"') -match 'remote_submix\): 15')
+        if ($env:PDB_TRIAL -ne 'without') { Assert-That 'the sound for the computer is not quiet' ((Invoke-Phone 'dumpsys audio | grep -m 1 -A 9 "^- STREAM_MUSIC:"') -match 'remote_submix\): 15') }
         '::group::the phone''s screen from the moment before the connection was cut until after the desktop was closed'; Get-PanelLog; '::endgroup::'
         (Find-Element TestSave).SetFocus(); Save-Screen result
         Invoke-Element TestSave

@@ -537,7 +537,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
 
         SetPhase(SessionPhase.Starting);
-        if (options.Audio == AudioTarget.Computer)
+        if (options.Audio == AudioTarget.Computer && Environment.GetEnvironmentVariable("PDB_TRIAL") != "without")
         {
             await PrepareVolumeAsync(stop).ConfigureAwait(false);
         }
