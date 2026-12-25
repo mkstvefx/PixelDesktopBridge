@@ -76,6 +76,30 @@ public sealed class BridgePhoneTests : BridgeTest
     }
 
     [Fact]
+    public async Task A_phone_that_has_just_started_is_asked_again_about_its_floating_windows()
+    {
+        Phone.HasFreeformFeature = Phone.DrawsTitleBars = false;
+        await Phone.PlugInAsync();
+        Bridge.Start();
+        await UntilAsync(BridgeStage.NeedsPreparation);
+        await Bridge.PrepareAsync(Token);
+        await Phone.UnplugAsync();
+        await UntilAsync(() => Bridge.State.Phone is { IsConnected: false });
+
+        // The part of Android that draws title bars answers, but is not done with setting itself up.
+        Phone.Restart();
+        Phone.DrawsTitleBars = false;
+        Phone.IsStarted = true;
+        await Phone.PlugInAsync();
+        await UntilAsync(() => Bridge.State.Phone?.Details is { IsStarted: false });
+        Assert.Equal(BridgeStage.Restarting, Bridge.State.Stage); // and not NeedsRestart
+
+        Phone.DrawsTitleBars = true;
+
+        await UntilAsync(BridgeStage.Ready);
+    }
+
+    [Fact]
     public async Task Floating_windows_are_switched_on_with_one_restart()
     {
         Phone.HasFreeformFeature = Phone.DrawsTitleBars = false;

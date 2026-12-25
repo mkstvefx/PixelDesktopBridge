@@ -18,6 +18,7 @@ public sealed record PhoneDetails
         + "dumpsys activity service SystemUIService WMShell 2>/dev/null | "
         + "sed -n -e 's/^ *ShellTaskOrganizer$/window_shell=1/p' -e 's/^.*FreeformTaskListener.*$/freeform_shell=1/p'; "
         + "echo \"boot_count=$(settings get global boot_count)\"; "
+        + "echo \"uptime=$(cut -d. -f1 /proc/uptime)\"; "
         + "[ -f " + Guardian.StateFile + " ] && echo unfinished=1; "
         + "dumpsys battery | sed -n -e 's/^ *USB powered: /usb_powered=/p' -e 's/^ *level: /battery=/p'";
 
@@ -70,6 +71,16 @@ public sealed record PhoneDetails
     /// <summary>Number of times the phone was started. Tells whether it has been restarted since something was changed.</summary>
     public int BootCount { get; init; }
 
+    /// <summary>How long ago the phone was started. Null if it does not say.</summary>
+    public TimeSpan? Uptime { get; init; }
+
+    /// <summary>
+    /// Whether the phone may still say something else about its floating windows. The part that draws title bars answers while it is
+    /// being set up, and until that is done it does not mention them.
+    /// </summary>
+    internal bool MayBeUnfinished => IsStarted
+        && (!WindowShellAnswers || (Preparation == PhonePreparation.NeedsRestart && Uptime < TimeSpan.FromMinutes(5)));
+
     /// <summary>
     /// A session has changed something on the phone that is not undone yet. If none is running, the last one was interrupted together
     /// with the script that would have restored the phone.
@@ -120,6 +131,7 @@ public sealed record PhoneDetails
             WindowShellAnswers = Integer("window_shell") > 0,
             WindowShellSupportsFreeform = Integer("freeform_shell") > 0,
             BootCount = Integer("boot_count"),
+            Uptime = Integer("uptime") is > 0 and int seconds ? TimeSpan.FromSeconds(seconds) : null,
             HasUnfinishedSession = Text("unfinished") == "1",
             IsUsbPowered = Text("usb_powered") == "true",
             BatteryLevel = Integer("battery"),

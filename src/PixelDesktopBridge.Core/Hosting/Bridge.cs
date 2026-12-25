@@ -328,7 +328,7 @@ public sealed partial class Bridge : IAsyncDisposable
                 try
                 {
                     PhoneDetails details = await _services.Shell.GetDetailsAsync(serial, _stop.Token).ConfigureAwait(false);
-                    if (details is { WindowShellAnswers: false, ApiLevel: >= Compatibility.MinimumApiLevel } && ++attempt < WindowShellAttempts)
+                    if (details is { MayBeUnfinished: true, ApiLevel: >= Compatibility.MinimumApiLevel } && ++attempt < WindowShellAttempts)
                     {
                         // Not there yet. The phone would seem to lack floating windows and to need another restart.
                         details = details with { IsStarted = false };

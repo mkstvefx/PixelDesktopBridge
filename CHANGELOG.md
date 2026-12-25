@@ -13,6 +13,9 @@ settings are kept.
 - **The taskbar disappeared when the phone was switched off with its power button.** The new setting *The phone's power button turns
   only its screen off* keeps the desktop as it is. While a desktop is open, the button then does not lock the phone, so the setting is
   off until you choose it.
+- **An empty desktop without a taskbar** is opened once more. Before, Android's launcher was started again, which seldom helps on
+  Android 17.2 when no app is open.
+- **"Restart the phone once" right after that restart.** A phone that is still busy with starting is now asked again.
 
 **Smoother**
 

@@ -72,6 +72,9 @@ internal sealed partial class FakePhone
 
     public int BootCount { get; set; } = 41;
 
+    /// <summary>In seconds.</summary>
+    public int Uptime { get; set; } = 86400;
+
     /// <summary>False while Android is still starting.</summary>
     public bool IsStarted { get; set; } = true;
 
@@ -126,6 +129,7 @@ internal sealed partial class FakePhone
         }
 
         BootCount++;
+        Uptime = 40;
         DrawsTitleBars = HasFreeformFeature || HasFreeformSetting;
         IsStarted = false;
     }
@@ -380,6 +384,7 @@ internal sealed partial class FakePhone
                 {(HasWindowShell ? "window_shell=1" : "")}
                 {(HasWindowShell && DrawsTitleBars ? "freeform_shell=1" : "")}
                 boot_count={BootCount}
+                uptime={Uptime}
                 {(HasUnfinishedSession || HasGuardian() ? "unfinished=1" : "")}
                 """);
         }
