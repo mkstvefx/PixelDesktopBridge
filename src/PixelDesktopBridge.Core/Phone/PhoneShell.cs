@@ -49,6 +49,13 @@ public sealed class PhoneShell(AdbClient adb)
     }
 
     /// <summary>
+    /// Ends the Pixel's launcher, which draws the taskbar. Android starts it again at once, and it puts a taskbar on every desktop. The
+    /// windows of other apps stay as they are.
+    /// </summary>
+    public Task RestartLauncherAsync(string serial, CancellationToken cancellationToken = default) =>
+        adb.ShellAsync(serial, "am force-stop com.google.android.apps.nexuslauncher", cancellationToken: cancellationToken);
+
+    /// <summary>
     /// Sets the volume of the sound that goes to a computer to its maximum, unless it has been set before. Android has a volume of
     /// its own for every output, and starts this one so low that it can hardly be heard. The volume of the phone's speaker stays as
     /// it is. Call this before the sound is taken over: Android ignores it for an output that is in use.

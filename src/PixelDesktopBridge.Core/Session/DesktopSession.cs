@@ -807,6 +807,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         var lost = new Dictionary<int, int>();
         long taskbarSeen = Stopwatch.GetTimestamp();
         bool hasHadTaskbar = false;
+        bool hasRestartedLauncher = false;
         while (true)
         {
             TimeSpan pause = _timings.Watch;
@@ -833,9 +834,19 @@ public sealed partial class DesktopSession : IAsyncDisposable
                     }
 
                     bool isMissing = Stopwatch.GetElapsedTime(taskbarSeen) > _timings.Taskbar;
-                    if (isMissing && !hasHadTaskbar && !_hasReplacedForTaskbar)
+                    if (isMissing && !hasRestartedLauncher)
                     {
-                        // Android's launcher sometimes removes the taskbar again when it is busy. The next display gets one.
+                        // Android's launcher sometimes removes the taskbar and does not bring it back. It does when it starts anew,
+                        // and nobody is interrupted: the windows stay.
+                        hasRestartedLauncher = true;
+                        LogRestartingLauncher(hasHadTaskbar);
+                        await _services.Shell.RestartLauncherAsync(_serial, alive).ConfigureAwait(false);
+                        taskbarSeen = Stopwatch.GetTimestamp();
+                        isMissing = false;
+                    }
+                    else if (isMissing && !hasHadTaskbar && !_hasReplacedForTaskbar)
+                    {
+                        // Another display is the second attempt. Nobody has worked on this one yet.
                         _hasReplacedForTaskbar = true;
                         LogNoTaskbar();
                         return;
@@ -1071,6 +1082,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Warning, "Apps that Android did not move back: {Count}. They are still open on the phone.")]
     private partial void LogNotMoved(int count);
+
+    [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. It had one before: {HasHadOne}. Starting Android's launcher again.")]
+    private partial void LogRestartingLauncher(bool hasHadOne);
 
     [LoggerMessage(LogLevel.Warning, "Android's launcher has not drawn its taskbar. Trying once more with a new display.")]
     private partial void LogNoTaskbar();

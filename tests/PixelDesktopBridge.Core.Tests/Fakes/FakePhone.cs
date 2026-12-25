@@ -155,6 +155,9 @@ internal sealed partial class FakePhone
     /// <summary>Whether the launcher takes the taskbar away from the desktop that is open.</summary>
     public bool HidesTaskbar { get; set; }
 
+    /// <summary>The launcher draws no taskbar until it is started again.</summary>
+    public bool IsLauncherStuck { get; set; }
+
     /// <summary>How many of the next requests to move a window Android skips.</summary>
     public int SkippedMoves { get; set; }
 
@@ -384,6 +387,10 @@ internal sealed partial class FakePhone
         {
             HasFreeformSetting = command.EndsWith('1');
         }
+        else if (command == "am force-stop com.google.android.apps.nexuslauncher")
+        {
+            IsLauncherStuck = false;
+        }
         else if (command == "input keyevent 224")
         {
             IsAsleep = false;
@@ -406,7 +413,7 @@ internal sealed partial class FakePhone
             // The phone's own screen has one too.
             const string Entry = "  Window #{0} Window{{95369c{0} u0 {1}}}:\n    mDisplayId={2} rootTaskId=1 mSession=Session{{1}}\n";
             string windows = string.Format(CultureInfo.InvariantCulture, Entry, 1, "Taskbar", 0) + string.Format(CultureInfo.InvariantCulture, Entry, 2, "StatusBar", _desktop ?? 0);
-            return new ShellReply(0, Clients.Count > DesktopsWithoutTaskbar && !HidesTaskbar ? windows + string.Format(CultureInfo.InvariantCulture, Entry, 3, "Taskbar", _desktop ?? 0) : windows);
+            return new ShellReply(0, Clients.Count > DesktopsWithoutTaskbar && !HidesTaskbar && !IsLauncherStuck ? windows + string.Format(CultureInfo.InvariantCulture, Entry, 3, "Taskbar", _desktop ?? 0) : windows);
         }
         else if (command.StartsWith("uiautomator dump", StringComparison.Ordinal))
         {

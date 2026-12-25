@@ -76,6 +76,28 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
         Assert.Equal(["com.example.app"], Phone.AppsOn(2));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_launcher_that_draws_no_taskbar_is_started_again_under_the_open_desktop(bool isStuckFromTheStart)
+    {
+        Phone.IsLauncherStuck = isStuckFromTheStart;
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Phone.Open(51, "com.example.app");
+        await UntilAsync(session, s => s.Windows.Count == 1);
+        await Task.Delay(300, Token);
+
+        Phone.IsLauncherStuck = Phone.IsLauncherStuck || !isStuckFromTheStart;
+        await UntilAsync(() => !Phone.IsLauncherStuck);
+        await Task.Delay(500, Token);
+
+        Assert.Single(Phone.Clients);
+        Assert.Single(Phone.Log, l => l.StartsWith("am force-stop", StringComparison.Ordinal));
+        Assert.False(session.State.IsTaskbarMissing);
+        Assert.Single(session.State.Windows);
+    }
+
     [Fact]
     public async Task A_desktop_without_a_taskbar_is_opened_once_more_with_its_windows()
     {
