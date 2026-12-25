@@ -9,6 +9,8 @@ on:
     paths:
       - tests/android/boot-emulator.sh
       - tests/android/probe-desktop-mode.sh
+      - tests/android/Tone.java
+      - tests/android/loudness.py
       - packaging/scrcpy/**
       - src/PixelDesktopBridge.Core/Session/guardian.sh
       - .github/workflows/android17-validation.yml
@@ -43,7 +45,7 @@ jobs:
       matrix:
         # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
         api: ["37.0", "37.2"]
-        scenario: [device, flags, desktop, input, edit, pair, taskbar, flex, keep, panel, power, killed, lock, overlay]
+        scenario: [device, flags, desktop, input, edit, pair, taskbar, flex, sizes, sound, keep, panel, power, killed, lock, overlay]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -56,7 +58,7 @@ jobs:
       - name: Install host tools and scrcpy
         run: |
           . packaging/scrcpy/scrcpy.env
-          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox xdotool xclip ffmpeg libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0) > /dev/null &
+          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox xdotool xclip ffmpeg pulseaudio pulseaudio-utils libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0) > /dev/null &
           curl -fsSL -o scrcpy.tar.gz "https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_VERSION}/scrcpy-linux-x86_64-v${SCRCPY_VERSION}.tar.gz"
           echo "${SCRCPY_LINUX_SHA256}  scrcpy.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/scrcpy" && tar -xzf scrcpy.tar.gz -C "$RUNNER_TEMP/scrcpy" --strip-components=1

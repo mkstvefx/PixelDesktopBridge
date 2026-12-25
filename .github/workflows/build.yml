@@ -89,12 +89,50 @@ jobs:
         shell: pwsh
         run: tests/windows/smoke-test.ps1
 
+  older-windows:
+    name: Installer on an older Windows
+    needs: installer
+    # Windows Server 2022, build 20348, stands between Windows 10 (19045) and Windows 11 (22000). There is no hosted Windows 10.
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: installer-x64
+          path: artifacts/release
+      - name: Install and look at every page
+        shell: pwsh
+        run: |
+          [Environment]::OSVersion.Version.ToString()
+          tests/windows/smoke-test.ps1
+
+  older-android:
+    name: Older Android (API 36)
+    needs: installer
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: installer-x64
+          path: artifacts/release
+      - name: Boot Android 16
+        shell: bash
+        env:
+          PREPARE: "no"
+        run: tests/android/boot-emulator.sh "system-images;android-36;google_apis;x86_64"
+      - name: Look at what the application says
+        shell: pwsh
+        run: tests/windows/older-android.ps1
+
   end-to-end:
     name: End to end (API ${{ matrix.api }})
     needs: installer
     # The only hosted Windows image whose virtualisation support the Android emulator can use.
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

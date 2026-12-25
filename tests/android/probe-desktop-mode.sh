@@ -8,7 +8,7 @@
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
-# Scenarios: device flags desktop input edit pair taskbar flex keep panel power killed lock overlay
+# Scenarios: device flags desktop input edit pair taskbar flex sizes sound keep panel power killed lock overlay
 set -uo pipefail
 
 : "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"
@@ -18,7 +18,8 @@ DPI=${DPI:-160}
 export DISPLAY=${DISPLAY:-:99}
 mkdir -p "$OUT"
 
-GUARDIAN="$(cd "$(dirname "$0")/../.." && pwd)/src/PixelDesktopBridge.Core/Session/guardian.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+GUARDIAN="$HERE/../../src/PixelDesktopBridge.Core/Session/guardian.sh"
 SCRCPY="$SCRCPY_DIR/scrcpy"
 export ADB="${ADB:-$(command -v adb)}"
 export SCRCPY_SERVER_PATH="${SCRCPY_SERVER_PATH:-$SCRCPY_DIR/scrcpy-server}"
@@ -36,7 +37,8 @@ start_scrcpy() { # name, args...
     LOG="$OUT/$name.scrcpy.log"
     : > "$LOG"
     # A real window on a real X server, exactly like a user's session, only with a software renderer.
-    "$SCRCPY" --no-audio --render-driver=software --verbosity=debug --print-fps --window-title="probe $name" "$@" >> "$LOG" 2>&1 &
+    # shellcheck disable=SC2086
+    "$SCRCPY" ${SOUND:---no-audio} --render-driver=software --verbosity=debug --print-fps --window-title="probe $name" "$@" >> "$LOG" 2>&1 &
     SCRCPY_PID=$!
     for _ in $(seq 1 60); do
         grep -q 'Texture:\|ERROR' "$LOG" && break
@@ -387,6 +389,61 @@ flex() {
     stop_scrcpy
 }
 
+sizes() {
+    title "sizes: every resolution that the application offers"
+    local size width height l t r b x y moved WIDTH HEIGHT
+    for size in 1280x720/160 1920x1080/160 2560x1440/160 3840x2160/240; do
+        title "$size"
+        start_scrcpy "size-${size%x*}" --new-display=$size --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake
+        [ -n "$VD_ID" ] && [ -n "$W" ] || { tail -20 "$LOG"; stop_scrcpy; continue; }
+        sh_ cmd display get-displays | grep -E "^Display id $VD_ID" | grep -oE 'real [0-9]+ x [0-9]+|density [0-9]+' | paste -sd' '
+        grep -hE 'Texture:|Retrying|ERROR|WARN' "$LOG" | head -5
+        launch "$VD_ID" -n com.android.settings/.Settings; await_window com.android.settings; windows
+        # The window is smaller than a large desktop, so its picture is scaled. Does the pointer still hit?
+        eval "$(xdotool getwindowgeometry --shell "$W" | grep -E '^(WIDTH|HEIGHT)=')"
+        width=${size%x*}; height=${size#*x}; height=${height%/*}
+        echo "window: ${WIDTH}x$HEIGHT, proportions $((WIDTH * 1000 / HEIGHT)) for $((width * 1000 / height)) (x 1000)"
+        read -r l t r b <<< "$(edges "$(bounds_of com.android.settings)")"
+        x=$(((l + r) / 2 * WIDTH / width)); y=$(((t + 20 * ${size#*/} / 160) * HEIGHT / height))
+        drag $x $y $((x - 60)) $((y + 45))
+        read -r moved _ <<< "$(edges "$(bounds_of com.android.settings)")"
+        echo "dragged by -60 pixels of the window = $((-60 * width / WIDTH)) of the desktop: moved by $((moved - l))"
+        shot "size-$width"; grep -i fps "$LOG" | tail -2
+        stop_scrcpy
+    done
+}
+
+record() { # name: records what the computer plays for 5 s
+    timeout 5 parec --device=probe.monitor --format=s16le --rate=48000 --channels=1 > "$OUT/$1.raw"
+    python3 -I "$HERE/loudness.py" "$OUT/$1.raw" 2>&1; rm -f "$OUT/$1.raw"
+}
+
+sound() {
+    title "sound: a tone of 1000 Hz on the phone, recorded on the computer"
+    pulseaudio --start --exit-idle-time=-1 2>&1 | tail -2; sleep 2
+    pactl load-module module-null-sink sink_name=probe > /dev/null && pactl set-default-sink probe
+    local platform tools dir mode player
+    platform=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name 'android-3*' | sort -V | tail -1)
+    tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1); dir=$(mktemp -d)
+    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/Tone.java" 2>&1 | grep -i error
+    "$tools/d8" --lib "$platform/android.jar" --output "$dir/tone.jar" "$dir/Tone.class" || return
+    "$ADB" push "$dir/tone.jar" /data/local/tmp/tone.jar > /dev/null
+    sh_ cmd media_session volume --stream 3 --set 12 | tail -1
+    for mode in "--audio-source=output" "--audio-source=playback --audio-dup" "--no-audio"; do
+        title "$mode"
+        # shellcheck disable=SC2086
+        SOUND=$mode start_scrcpy sound $DESKTOP
+        grep -iE 'audio|demuxer' "$LOG" | head -6
+        echo "before the tone: $(record sound)"
+        sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 14" > "$OUT/tone.log" & player=$!
+        sleep 4; echo "during the tone: $(record sound)"
+        wait $player; sort "$OUT/tone.log" | uniq -c | head -8; sleep 2
+        echo "after the tone:  $(record sound)"
+        stop_scrcpy
+    done
+    sh_ rm /data/local/tmp/tone.jar
+}
+
 keep() {
     title "keep: windows that are open when the connection breaks"
     # shellcheck disable=SC2086
@@ -519,7 +576,7 @@ overlay() {
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|flex|keep|panel|killed|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|flex|sizes|sound|keep|panel|killed|lock|overlay) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

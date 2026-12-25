@@ -94,6 +94,21 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
     Assert-That "$What ($([int]((Get-Date) - $begin).TotalSeconds) s)" $result
 }
 
+# What a session may change on the phone.
+function Get-PhoneSettings {
+    (Invoke-Phone 'for s in "global stay_on_while_plugged_in" "secure mirror_built_in_display" "secure show_ime_with_hard_keyboard" "system screen_off_timeout" "system screen_brightness_mode"; do echo $s: $(settings get $s); done') -join '; '
+}
+
+# What the application takes from this computer.
+function Measure-App([string]$When, [int]$Seconds = 15) {
+    $process = Get-Process -Id $app.Id; $before = $process.TotalProcessorTime; $begin = Get-Date
+    Start-Sleep $Seconds; $process.Refresh()
+    $cpu = ($process.TotalProcessorTime - $before).TotalSeconds / ((Get-Date) - $begin).TotalSeconds * 100
+    $result = [pscustomobject]@{ Memory = [int]($process.PrivateMemorySize64 / 1MB); Handles = $process.HandleCount; Threads = $process.Threads.Count }
+    Write-Host "measured, ${When}: $($result.Memory) MB private memory, $([int]($process.WorkingSet64 / 1MB)) MB in use, $($result.Handles) handles, $($result.Threads) threads, $([Math]::Round($cpu, 1)) % of one processor core"
+    $result
+}
+
 # Opens the desktop with the large button and waits for it.
 function Open-Desktop {
     Invoke-Element Dashboard
@@ -238,6 +253,46 @@ try {
         Wait-Text Situation 'The desktop is open' 90
         Assert-Soon 'the window with the lock screen has closed by itself' { -not (Get-Process scrcpy | Where-Object MainWindowTitle -eq 'Phone screen') }
         [void](Invoke-Phone 'locksettings clear --old 2468')
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
+    }
+
+    Test-Part 'what the application needs, and whether that grows' {
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        [void](Measure-App 'without a desktop')
+        foreach ($round in 1..6) {
+            $begin = Get-Date
+            [void](Open-Desktop); "round ${round}: open after $([Math]::Round(((Get-Date) - $begin).TotalSeconds, 1)) s"
+            if ($round -eq 1) { [void](Measure-App 'with a desktop' 30) }
+            [void](Show-Desktop); Send-Keys Ctrl+Shift+F12
+            [void](Wait-Text Situation '^The desktop was closed$|is ready$' 60)
+            if ($round -eq 2) { $early = Measure-App 'after 2 desktops' }
+        }
+        $late = Measure-App 'after 6 desktops'
+        Assert-That "memory does not grow with every desktop ($($early.Memory) -> $($late.Memory) MB)" ($late.Memory - $early.Memory -lt 40)
+        Assert-That "neither do handles ($($early.Handles) -> $($late.Handles))" ($late.Handles - $early.Handles -lt 100)
+        Assert-That "nor threads ($($early.Threads) -> $($late.Threads))" ($late.Threads - $early.Threads -lt 10)
+    }
+
+    Test-Part 'the application crashes while the desktop is open and the phone''s screen is off' {
+        Invoke-Element Dashboard
+        $settings = Get-PhoneSettings; "before: $settings"
+        Open-Desktop
+        Assert-Soon 'it shows a picture' { Test-Picture } 30
+        Send-Keys Ctrl+Shift+F9
+        Assert-Soon 'the phone''s screen is off' { (Get-PanelPower) -eq 'Off' }
+        "during: $(Get-PhoneSettings)"
+        Stop-Process -Id $app.Id -Force # Without a chance to do anything, as in a crash.
+        Assert-Soon 'the window of the desktop is gone as well' { -not (Get-Process scrcpy -ErrorAction SilentlyContinue) }
+        Assert-Soon 'the phone has switched its screen on by itself' { (Get-PanelPower) -eq 'On' } 45
+        Assert-Soon 'the desktop is gone' { -not (Get-Desktop) } 30
+        Assert-Soon 'the phone has its own settings again' { (Get-PhoneSettings) -eq $settings } 45
+        "after:  $(Get-PhoneSettings)"
+        Assert-Soon 'nothing of the session is left on the phone' { -not (Invoke-Phone 'ls /data/local/tmp' | Where-Object { $_ -match 'pixeldesktopbridge|scrcpy' }) } 30
+        $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
+        Wait-Text Situation 'is ready$' 60
+        Open-Desktop
+        Assert-Soon 'started again, it opens a desktop with a picture' { Test-Picture } 30
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
     }
 
