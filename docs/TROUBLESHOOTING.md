@@ -46,9 +46,9 @@ phone's software.
 **Windows have no title bars.** The phone has not been prepared, or the developer option *Enable freeform windows* has been
 switched off since. Restart the phone and connect it; PixelDesktopBridge will ask to prepare it if that is necessary.
 
-**The taskbar is missing.** Android's launcher sometimes takes it away again while the phone is busy, for example right after a
-restart. If it is missing from the start, PixelDesktopBridge opens the desktop once more by itself. If it disappears later, the
-page *Desktop* says so: click *Open again*. Your apps stay open. If that does not help, restart the phone.
+**The taskbar is missing.** Android's launcher sometimes takes it away while the phone is busy, for example right after a restart.
+Wait 20 seconds: PixelDesktopBridge notices it and starts the launcher again, while your windows stay open. If that does not help, the
+page *Desktop* offers *Open again*.
 
 **“The desktop window closed because of an error”.** Choose the video format *H.264* and switch *Decode video with the graphics
 card* off. If the desktop opens then, switch it on again to see which of the two it was.

@@ -25,9 +25,9 @@ manager and display service. What they lack is a phone's hardware, and whatever 
 The results come from the application's own hardware test, which a script goes through like a person, with real clicks and keys.
 [In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51708736819), the job *End to end* passed completely
 with Android 17.0 and with 17.2, as in the four before.
-The pictures of [one of them](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134) show something that no check looked for: with 17.2, the taskbar disappeared for a part of the
-session. **Why is not known**, and it has not happened again. Since then the application watches for it and offers to open the
-desktop again; that has only been tested with a simulated phone.
+With 17.2, the taskbar has disappeared in three runs: in [one](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134) for a part of a session, in
+[two others](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51726010236) from several desktops in a row. **Why is not known.** The application watches for it and starts Android's
+launcher again, see *relaunch* below.
 Where the test asks what a person sees, the script answers with what Android reports.
 
 ## Test matrix
@@ -89,7 +89,11 @@ Read in Android's source, then measured. The words in brackets are the scenarios
   encoder refuses 3840 × 2160, and scrcpy then sends the picture in 1920 × 1080. *(sizes)*
 - The taskbar belongs to Android's launcher, which sometimes takes it away again while it is busy: for a moment it is told that the
   new display has no navigation bar. In the first release of Android 17 that happened in 8 of 39 attempts right after a start of the
-  launcher or the phone, and another display had a taskbar each time. With 17.2 it happened in none of 39. The application does just that, once. *(taskbar)*
+  launcher or the phone, and another display had a taskbar each time. With 17.2 it happened in none of 39. *(taskbar)*
+- 220 desktops, one after the other on ten emulators, all had a taskbar. *(churn)*
+- If the launcher is started again under an open desktop, its taskbar is back after 2 to 5 seconds, 24 of 24 times, and the windows stay
+  where they are. The application does that if a taskbar is missing for 12 seconds, and opens another display if it does not help.
+  *(relaunch)*
 - Virtual displays run at 60 Hz, whatever the phone's own screen can do. *(device)*
 
 **The phone's screen**
@@ -117,6 +121,11 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - With *Computer*, it would be very quiet at first: Android keeps a volume of its own for this output, which starts at 5 of 15.
   PixelDesktopBridge therefore sets it to its maximum, unless it has been set before. The very first tone then arrives at full
   strength, and the volume of the phone's speaker stays as it was. *(sound)*
+
+**The emulator itself**
+
+- For minutes after a restart, an emulator starts its apps, with a load of 20 on 4 cores, and apps do not answer. Tests that began then
+  failed with and without the latest change (2 of 4 without it, 0 of 4 with it). They now wait until the load is below 3.
 
 **Interruptions**
 
