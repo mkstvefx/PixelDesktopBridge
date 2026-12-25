@@ -9,6 +9,32 @@ A Windows application that brings Google's native Android Desktop Mode to your P
 
 <sub>Android 17's own desktop on Windows, here from an emulator in the automated test.</sub>
 
+## Download
+
+**[Download PixelDesktopBridge 0.9.0 for Windows](https://github.com/mkstvefx/PixelDesktopBridge/releases/download/v0.9.0/PixelDesktopBridge-0.9.0-x64-setup.exe)**
+· [all files and release notes](https://github.com/mkstvefx/PixelDesktopBridge/releases/tag/v0.9.0)
+
+You need a Google Pixel with **Android 17**, a computer with **Windows 11 or Windows 10** (version 1809 or later, 64 bit), and a USB
+cable that carries data. Everything else is in the installer.
+
+**Install, once**
+
+1. Open the downloaded file. The installer is not signed, so Windows may say that it protected your PC: choose *More info*, then
+   *Run anyway*. No administrator is needed.
+2. On the phone, open *Settings*, *About phone*, and tap *Build number* seven times. Then switch on *USB debugging* under *System*,
+   *Developer options*.
+3. Connect the phone with the USB cable, unlock it, and answer its question about USB debugging with *Allow*.
+4. If PixelDesktopBridge asks to prepare the phone, agree. It changes one developer option and restarts the phone.
+
+**Every time**
+
+- **Start:** connect the phone, unlock it, click **Start desktop**.
+- **Phone's screen off or on:** the button on the page *Desktop*, or `Ctrl+Shift+F9`.
+- **Stop:** close the window of the desktop, or press `Ctrl+Shift+F12`. The phone's screen comes back on.
+
+The [user guide](docs/USER_GUIDE.md) has the details, [Troubleshooting](docs/TROUBLESHOOTING.md) helps if something does not work.
+To remove everything: Windows *Settings*, *Apps*, *Installed apps*, *PixelDesktopBridge*, *Uninstall*.
+
 ## What it does
 
 Android 17 has a desktop of its own, with a taskbar, floating windows and support for keyboard and mouse. A phone usually shows it
@@ -23,18 +49,6 @@ nothing is simulated: the apps run on the phone, and Android manages their windo
 - **After an interruption** the desktop opens again with the same windows
 
 It needs no root, no unlocked bootloader and no app on the phone.
-
-## Get started
-
-You need a Google Pixel with Android 17, Windows 10 (1809) or 11, and a USB cable that carries data.
-
-1. Download the installer from the [releases](https://github.com/mkstvefx/PixelDesktopBridge/releases) and open it.
-2. On the phone, switch on *USB debugging*: *Settings*, *About phone*, tap *Build number* seven times; then *System*, *Developer
-   options*.
-3. Connect the phone, unlock it and allow the computer.
-4. Click **Start desktop**.
-
-PixelDesktopBridge guides you through this. The [user guide](docs/USER_GUIDE.md) has the details.
 
 ## What to know before
 

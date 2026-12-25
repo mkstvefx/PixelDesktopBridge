@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0, not released yet
+## 0.9.0, pre-release
 
 The first version. A pre-release until it has passed the [hardware test](docs/HARDWARE_TESTS.md) with a Pixel 9 Pro XL.
 
