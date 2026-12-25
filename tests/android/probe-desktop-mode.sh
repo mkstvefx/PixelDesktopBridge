@@ -430,7 +430,12 @@ sound() {
     javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/Tone.java" 2>&1 | grep -i error
     "$tools/d8" --lib "$platform/android.jar" --output "$dir/tone.jar" "$dir/Tone.class" || return
     "$ADB" push "$dir/tone.jar" /data/local/tmp/tone.jar > /dev/null
-    sh_ cmd media_session volume --stream 3 --set 12 | tail -1
+    echo "volume at first: $(volume)"
+    sh_ dumpsys audio | sed -n '/^- STREAM_MUSIC:/,/^- STREAM_ALARM/p'
+    echo "largest volume: $(sh_ cmd audio get-max-volume 3)"
+    # What the application does before it takes the sound over: 32768 is Android's number for the output to a computer.
+    echo "for the computer: $(sh_ 'cmd audio set-device-volume 3 15 32768; echo "exit=$?"' | paste -sd' ')"
+    echo "volume after that: $(volume)"
     for mode in "--audio-source=output" "--audio-source=playback --audio-dup" "--no-audio"; do
         title "$mode"
         # shellcheck disable=SC2086
