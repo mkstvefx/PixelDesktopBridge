@@ -9,7 +9,7 @@
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
 # Scenarios: device flags desktop input edit pair taskbar relaunch churn seen seen_app skipped flex small aligned sizes sound keep panel
-#            power killed lock overlay foreign button pace
+#            power killed lock overlay foreign button dark pace
 set -uo pipefail
 
 : "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"
@@ -886,6 +886,35 @@ button() {
     stop_scrcpy; sh_ input keyevent 224; sh_ locksettings clear --old 1234
 }
 
+# Whether the desktop keeps running while the phone is switched off, and not only whether it is still there.
+picture_sum() { timeout 20 ffmpeg -v error -f x11grab -video_size 2200x1300 -i "$DISPLAY" -frames:v 1 -f md5 - 2> /dev/null; }
+runs() { # name
+    local n sums changed; clear_log; sums=$(for n in 1 2 3 4 5 6; do picture_sum; sleep 1; done | uniq | wc -l); sleep 7
+    [ "$sums" -gt 1 ] && changed="moves ($sums of 6 pictures differ)" || changed="STANDS STILL"
+    now; echo "  $1: the window $changed, video: $(video)"; taskbar_state
+    "$ADB" logcat -d -s Pace:I | sed -n 's/.*Pace *: /    app: /p' | tail -2
+    launch "$VD_ID" -a android.settings.SETTINGS > /dev/null; sleep 5; echo "    another app opens: $(line_of settings)"; shot "$1"; sh_ am force-stop com.android.settings; sleep 2
+}
+dark() {
+    title "dark: whether the desktop keeps running while the phone is switched off with its button"
+    install_foreign > /dev/null; prepare_button; sh_ locksettings set-pin 1234
+    sh_ settings put global stay_on_while_plugged_in 7; sh_ settings put system peak_refresh_rate 60; sh_ settings put system min_refresh_rate 60
+    start_scrcpy dark --new-display=1650x928/160 --vd-desktop-mode --vd-name=PixelDesktopBridge --no-vd-destroy-content --display-ime-policy=local --keep-active --no-power-on --max-fps=60 --video-bit-rate=14M --keyboard=uhid --mouse=sdk --mouse-bind=++++ --flex-display --no-window-aspect-ratio-lock
+    launch "$VD_ID" -n com.example.foreign.recent/com.example.foreign.Pace; sleep 6
+    runs dark-on
+    title "switched off as the application does it"
+    local pipe replies="$OUT/dark.txt"; pipe=$(mktemp -u); mkfifo "$pipe"
+    "$ADB" shell "$(cat "$GUARDIAN")" < "$pipe" > "$replies" 2>&1 & exec 6> "$pipe"
+    printf 'power-button reported\n' >&6; sleep 2; press_power 1; echo "panel off" >&6; sleep 3
+    runs dark-off; sleep 60; runs dark-off-for-a-minute
+    press_power 1; echo "panel on" >&6; sleep 3; runs dark-on-again
+    echo end >&6; sleep 2; exec 6>&-
+    title "switched off as Android does it, which is what happens with 1.0.1"
+    press_power; runs dark-asleep; sleep 30; runs dark-asleep-for-longer
+    press_power; runs dark-awake
+    stop_scrcpy; sh_ input keyevent 224; sh_ locksettings clear --old 1234; sh_ settings delete system peak_refresh_rate; sh_ settings delete system min_refresh_rate
+}
+
 pace() {
     title "pace: how evenly do pictures come?"
     install_foreign; sh_ cmd display get-displays | cut -c1-900 | head -4
@@ -917,7 +946,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|keep|panel|killed|lock|overlay|foreign|button|pace|seen|seen_app|skipped) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
