@@ -121,7 +121,7 @@ make the mouse a mouse. The third keeps a small window a desktop: below a height
 patch lowers the density together with the size, in one step. The fourth asks Android for a display with more than 60 pictures per
 second, but only once the phone's own screen shows as many: Android skips a display that asks for fewer than that screen shows, and its
 source suggests that changes could get lost on the way. No test has shown that, so this is a precaution. The fifth pauses the recording of the sound while headphones or a speaker are connected to the phone, because
-Android plays the sound nowhere else while it is recorded. The Windows part needs no change and stays the official one.
+Android plays the sound nowhere else while it is recorded. If a call uses them, the recording goes on: Android keeps calls out of it. The Windows part needs no change and stays the official one.
 
 **Updates come from GitHub's releases.** `UpdateSource` reads `SHA256SUMS.txt` of the newest release, a file that every release has
 anyway. That takes no key, no server and no limit on requests. When the person agrees, the installer is downloaded and compared with

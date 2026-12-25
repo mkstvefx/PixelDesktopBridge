@@ -80,6 +80,7 @@ public static class DesktopGeometry
                 Codec = settings.Codec,
                 UseHardwareDecoding = settings.UseHardwareDecoding,
                 Audio = settings.Audio,
+                SmartSound = settings.SmartSound,
                 SyncClipboard = settings.SyncClipboard,
                 KeyboardMode = settings.KeyboardMode,
                 PointerMode = settings.PointerMode,

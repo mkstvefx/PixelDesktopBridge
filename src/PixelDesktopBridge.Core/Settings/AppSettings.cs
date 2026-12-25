@@ -58,6 +58,9 @@ public sealed record AppSettings
 
     public AudioTarget Audio { get; init; } = AudioTarget.Computer;
 
+    /// <summary>With <see cref="AudioTarget.Computer"/>: headphones and speakers of the phone come first, unless a call uses them.</summary>
+    public bool SmartSound { get; init; } = true;
+
     public bool SyncClipboard { get; init; } = true;
 
     public KeyboardMode KeyboardMode { get; init; } = KeyboardMode.Hardware;

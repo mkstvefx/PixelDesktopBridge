@@ -126,7 +126,13 @@ public sealed partial class SettingsViewModel : ObservableObject
             [(AudioTarget.Computer, "On this computer"), (AudioTarget.Both, "On both"), (AudioTarget.Phone, "On the phone")])
         {
             Title = "Play the phone's sound",
-            Explanation = "With “On this computer”, headphones or a speaker connected to the phone come first. With “On both”, apps that do not allow recording are heard on the phone only.",
+            Explanation = "With “On both”, apps that do not allow recording are heard on the phone only.",
+        };
+
+        SmartSound = new SwitchSetting(store, s => s.SmartSound, (s, v) => s with { SmartSound = v })
+        {
+            Title = "Smart sound",
+            Explanation = "Headphones or a speaker connected to the phone come before this computer. During a call they play videos and music only if the call does not use them. Applies to “On this computer”.",
         };
 
         StartsAutomatically = new SwitchSetting(store, s => s.StartsAutomatically, (s, v) => s with { StartsAutomatically = v })
@@ -166,7 +172,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             new HotkeySetting(store, HotkeyAction.StopDesktop) { Title = "Stop desktop" },
         ];
         _all = [Resolution, Scale, FrameRate, Quality, Codec, Keyboard, ClientKey, PointerMovement, Audio];
-        _switches = [HardwareDecoding, OnScreenKeyboard, Clipboard, StartsAutomatically, StartsWithPanelOff, StartsFullscreen, MaximizesToFullscreen, PowerButtonKeepsDesktop, LocksPhoneAtEnd];
+        _switches = [HardwareDecoding, OnScreenKeyboard, Clipboard, SmartSound, StartsAutomatically, StartsWithPanelOff, StartsFullscreen, MaximizesToFullscreen, PowerButtonKeepsDesktop, LocksPhoneAtEnd];
     }
 
     private readonly IReadOnlyList<ChoiceSetting> _all;
@@ -195,6 +201,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     public SwitchSetting Clipboard { get; }
 
     public ChoiceSetting Audio { get; }
+
+    public SwitchSetting SmartSound { get; }
 
     public SwitchSetting StartsAutomatically { get; }
 

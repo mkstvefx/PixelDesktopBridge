@@ -646,8 +646,8 @@ sound() {
     local platform tools dir mode player
     platform=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name 'android-3*' | sort -V | tail -1)
     tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1); dir=$(mktemp -d)
-    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/Tone.java" "$HERE/Devices.java" 2>&1 | grep -i error
-    "$tools/d8" --lib "$platform/android.jar" --output "$dir/tone.jar" "$dir/Tone.class" "$dir/Devices.class" || return
+    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/Tone.java" "$HERE/Devices.java" "$HERE/Call.java" 2>&1 | grep -i error
+    "$tools/d8" --lib "$platform/android.jar" --output "$dir/tone.jar" "$dir/Tone.class" "$dir/Devices.class" "$dir/Call.class" || return
     "$ADB" push "$dir/tone.jar" /data/local/tmp/tone.jar > /dev/null
     echo "volume at first: $(volume)"
     sh_ dumpsys audio | sed -n '/^- STREAM_MUSIC:/,/^- STREAM_ALARM/p'
@@ -693,6 +693,24 @@ sound() {
     sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 18" > /dev/null & player=$!
     sleep 3; echo "connected before the desktop: $(record sound)"; sh_ "$devices 0x4 false" > /dev/null; sleep 1; echo "then no longer: $(record sound)"
     wait $player; grep 'Sound:' "$LOG"; stop_scrcpy
+
+    title "a call of 400 Hz while a video plays 1000 Hz"
+    local connected call
+    for mode in "--audio-source=output" "--audio-source=output --audio-codec-options=pixeldesktopbridge-keep-sound=1"; do
+        # shellcheck disable=SC2086
+        SOUND=$mode start_scrcpy sound $DESKTOP
+        for connected in "" 0x4 0x80; do
+            [ -z "$connected" ] || echo "$(sh_ "$devices $connected true" | tail -1)"
+            for call in 0 2; do # 2 is the phone's speaker
+                sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Call 16 $call" > "$OUT/call.log" & local caller=$!; sleep 3
+                sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 11" > /dev/null & player=$!; sleep 3
+                echo "$mode, connected: ${connected:-nothing}, the call is moved to ${call/#0/nothing}: the computer plays: $(record sound)"
+                echo "  media goes to: $(volume)"; wait $caller $player; sed 's/^/  /' "$OUT/call.log" | tail -4
+            done
+            [ -z "$connected" ] || sh_ "$devices $connected false" > /dev/null
+        done
+        grep 'Sound:' "$LOG"; stop_scrcpy
+    done
     sh_ rm /data/local/tmp/tone.jar
 }
 

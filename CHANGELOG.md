@@ -19,8 +19,9 @@ settings are kept.
 
 **New**
 
-- **Headphones or a speaker connected to the phone come first.** The sound is played there, and by the computer only when nothing is
-  connected. This follows within a second when you connect or disconnect something, and the desktop stays open.
+- **Smart sound.** Headphones or a speaker connected to the phone come first, and the computer plays the sound only when nothing is
+  connected. During a call, the call stays where the phone has it, and videos and music play on the computer, or on the phone's
+  headphones if the call does not use them. The desktop stays open when this changes. *Smart sound* in the settings switches it off.
 
 **Smoother**
 

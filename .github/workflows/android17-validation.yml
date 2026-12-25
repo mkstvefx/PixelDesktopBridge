@@ -15,6 +15,7 @@ on:
       - tests/android/probe-desktop-mode.sh
       - tests/android/Tone.java
       - tests/android/Devices.java
+      - tests/android/Call.java
       - tests/android/loudness.py
       - tests/android/foreign/**
       - packaging/scrcpy/**

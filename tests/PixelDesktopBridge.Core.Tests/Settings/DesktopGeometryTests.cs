@@ -144,6 +144,7 @@ public sealed class DesktopGeometryTests
             Codec = VideoCodec.H265,
             UseHardwareDecoding = false,
             Audio = AudioTarget.Phone,
+            SmartSound = false,
             SyncClipboard = false,
             KeyboardMode = KeyboardMode.Text,
             PointerMode = PointerMode.Captured,
@@ -152,6 +153,7 @@ public sealed class DesktopGeometryTests
 
         Assert.True(options.StartsWithPanelOff && options.LocksPhoneAtEnd && options.PowerButtonKeepsDesktop && options.ShowsOnScreenKeyboard);
         ClientOptions client = options.Client;
+        Assert.False(client.SmartSound);
         Assert.Equal((VideoCodec.H265, false, AudioTarget.Phone, false), (client.Codec, client.UseHardwareDecoding, client.Audio, client.SyncClipboard));
         Assert.Equal((KeyboardMode.Text, PointerMode.Captured, ClientKey.LeftAlt), (client.KeyboardMode, client.PointerMode, client.ClientKey));
     }

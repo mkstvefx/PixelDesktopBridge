@@ -34,6 +34,7 @@ public sealed class SettingsStoreTests : IDisposable
             StartsFullscreen = true,
             LocksPhoneAtEnd = true,
             PowerButtonKeepsDesktop = false,
+            SmartSound = false,
             Hotkeys = new HotkeySettings().With(HotkeyAction.StopDesktop, null),
             Placement = new(-1200, 40, 1100, 700),
         };
@@ -51,6 +52,7 @@ public sealed class SettingsStoreTests : IDisposable
     {
         Write("""{ "resolution": "FullHd1080" }"""); // from 1.0.1, which did not know this setting
         Assert.True(Open().Current.PowerButtonKeepsDesktop);
+        Assert.True(Open().Current.SmartSound);
 
         Write("""{ "powerButtonKeepsDesktop": false }""");
         Assert.False(Open().Current.PowerButtonKeepsDesktop);
