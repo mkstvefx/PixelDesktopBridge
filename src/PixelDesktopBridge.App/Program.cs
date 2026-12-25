@@ -9,8 +9,8 @@ namespace PixelDesktopBridge.App;
 
 internal static partial class Program
 {
-    /// <summary>The installer of a newer version, to be started when this one has closed.</summary>
-    internal static string? Installer { get; set; }
+    /// <summary>Setup and uninstaller look for it, see packaging/installer.</summary>
+    private static Mutex? _running;
 
     /// <summary>Two instances would compete for the phone, so a second one only brings the first to the front.</summary>
     [STAThread]
@@ -26,28 +26,24 @@ internal static partial class Program
             return;
         }
 
-        // Setup and uninstaller look for it, see packaging/installer.
-        using (new Mutex(initiallyOwned: false, "PixelDesktopBridge"))
+        _running = new Mutex(initiallyOwned: false, "PixelDesktopBridge");
+        Application.Start(arguments =>
         {
-            Application.Start(arguments =>
-            {
-                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-                _ = new App();
-            });
-        }
-
-        if (Installer is { } installer)
-        {
-            StartInstaller(installer);
-        }
+            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+            _ = new App();
+        });
+        _running.Dispose();
     }
 
     /// <summary>
-    /// Setup shows its progress, asks nothing, and opens the new version at the end. It replaces this copy, so it has to install
-    /// for the same people: for everybody means that Windows asks for an administrator.
+    /// Starts the installer of a newer version. To be called when everything is stopped, right before the window closes. It can take
+    /// 20 seconds, because Windows examines the file first. Setup shows its progress, asks nothing, and opens the new version at the
+    /// end. It replaces this copy, so it has to install for the same people: for everybody means that Windows asks for an
+    /// administrator.
     /// </summary>
-    private static void StartInstaller(string installer)
+    internal static void StartInstaller(string installer)
     {
+        _running?.Dispose();
         bool isForEverybody = AppContext.BaseDirectory.StartsWith(
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), StringComparison.OrdinalIgnoreCase);
         try
@@ -56,7 +52,8 @@ internal static partial class Program
         }
         catch (Win32Exception)
         {
-            // Windows or a virus scanner does not allow it. This version stays, and offers the update again.
+            // Windows or a virus scanner does not allow it. This version stays, opens again and offers the update once more.
+            AppInstance.GetCurrent().UnregisterKey();
             using Process? again = Process.Start(Environment.ProcessPath!);
         }
     }

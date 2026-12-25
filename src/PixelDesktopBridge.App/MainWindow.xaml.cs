@@ -111,16 +111,22 @@ public sealed partial class MainWindow : Window
         if (!_isClosing)
         {
             _isClosing = true;
-            Program.Installer = installer;
-            await RestoreAndCloseAsync();
+            ClosingText.Text = "Starting the update";
+            await RestoreAndCloseAsync(() => Task.Run(() => Program.StartInstaller(installer)));
         }
     }
 
-    private async Task RestoreAndCloseAsync()
+    /// <param name="last">What remains to be done when the phone is restored.</param>
+    private async Task RestoreAndCloseAsync(Func<Task>? last = null)
     {
         ClosingCover.Visibility = Visibility.Visible;
         await App.DisposeAsync();
         _platform.Dispose();
+        if (last is not null)
+        {
+            await last();
+        }
+
         _mayClose = true;
         Close();
     }

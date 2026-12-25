@@ -112,7 +112,7 @@
     <Grid x:Name="ClosingCover" Grid.RowSpan="2" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Visibility="Collapsed">
       <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16">
         <ProgressRing IsActive="True" />
-        <TextBlock Style="{StaticResource SecondaryText}" Text="Restoring the phone" />
+        <TextBlock x:Name="ClosingText" Style="{StaticResource SecondaryText}" Text="Restoring the phone" />
       </StackPanel>
     </Grid>
   </Grid>

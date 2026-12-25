@@ -62,11 +62,12 @@ try {
     [void](Wait-Element UpdateNow)
     $begin = Get-Date
     Invoke-Element UpdateNow
+    if (-not $app.WaitForExit(2000)) { Save-Screen update-start }
     if (-not $app.WaitForExit(60000)) { Save-Screen update-stuck; throw 'the application does not close for the update' }
     "closed after $([int]((Get-Date) - $begin).TotalSeconds) s"
     foreach ($attempt in 1..240) {
         Start-Sleep -Milliseconds 500
-        if ($attempt -eq 4) { Save-Screen update-setup }
+        if ($attempt -eq 1) { Save-Screen update-setup }
         $new = Get-Process PixelDesktopBridge -ErrorAction SilentlyContinue
         if ($new) { break }
     }
