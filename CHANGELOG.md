@@ -2,8 +2,8 @@
 
 ## 1.0.2
 
-Repairs three things that the owner found with a real Pixel 9 Pro XL. Tested with Android 17 emulators, and **not yet confirmed with a
-real Pixel**. To update from 1.0.1, click *Update now*. From 1.0.0, download `PixelDesktopBridge-1.0.2-x64-setup.exe` and open it;
+Repairs what the owner found with a real Pixel 9 Pro XL, and adds a wallpaper of its own and smart sound. Tested with Android 17
+emulators, and **not yet confirmed with a real Pixel**. To update from 1.0.1, click *Update now*. From 1.0.0, download `PixelDesktopBridge-1.0.2-x64-setup.exe` and open it;
 settings are kept.
 
 **Repaired**

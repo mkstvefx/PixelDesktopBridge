@@ -750,32 +750,6 @@ wallpaper() {
     echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"; stop_scrcpy
 }
 
-# How can a window be minimized and maximized the way a person does it?
-workspace() {
-    title "workspace"
-    local a b root
-    button_at() { # task, part of the name of the button: its middle, inside of the window of the task
-        local l t r e; read -r l t r e <<< "$(edges "$(windows | awk -v t="$1" '$3 == "task" && $4 == t { print $6 }')")"
-        sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null; sh_ cat /data/local/tmp/ui.xml | grep -oE '<node [^>]*resource-id="[^"]*'"$2"'[^"]*"[^>]*bounds="[^"]*"' | sed -E 's/.*bounds="([^"]*)".*/\1/' | tr -c '0-9\n' ' ' \
-            | awk -v l="$l" -v t="$t" -v r="$r" '{ x = int(($1 + $3) / 2); y = int(($2 + $4) / 2); if (x > l && x < r && y >= t && y < t + 80) { print x, y; exit } }'
-    }
-    start_scrcpy workspace $DESKTOP; launch "$VD_ID" -a android.settings.SETTINGS; sleep 5; launch "$VD_ID" -n com.google.android.deskclock/com.android.deskclock.DeskClock; sleep 5; windows
-    a=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "task" && /settings/ { print $4; exit }'); b=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "task" && /deskclock/ { print $4; exit }')
-    sh_ am task resize "$b" 700 200 1500 900; sleep 2
-    title "the buttons of the title bar"; sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null; sh_ cat /data/local/tmp/ui.xml | grep -oE '<(display|window) [^>]*>|resource-id="com.android.systemui[^"]*"[^>]*bounds="[^"]*"' | grep -oE '<display.*|<window [^>]{0,160}|resource-id="[^"]*"|bounds=.*' | paste -sd' ' | cut -c1-2500
-    title "maximize"; local at; at=$(button_at "$b" maximize); echo "button: $at"; [ -z "$at" ] || sh_ "input -d $VD_ID tap $at"; sleep 3; windows
-    title "and back"; at=$(button_at "$b" maximize); echo "button: $at"; [ -z "$at" ] || sh_ "input -d $VD_ID tap $at"; sleep 3; windows
-    title "minimize"; at=$(button_at "$b" minimize); echo "button: $at"; [ -z "$at" ] || sh_ "input -d $VD_ID tap $at"; sleep 3; windows; shot workspace-minimized
-    sh_ dumpsys activity containers | grep -E 'Display |Task=' | cut -c1-150
-    title "back again"; helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
-    echo "place $VD_ID $b com.google.android.deskclock 300 150 1300 850" >&8; sleep 5; said workspace '^(ok|error)'; windows
-    title "shortcuts, held for longer"; sh_ "input keyboard -d $VD_ID keycombination -t 300 117 69"; sleep 3; windows | head -3
-    title "handed to the place for minimized windows"; root=$(sh_ dumpsys activity containers | grep -oE 'Task=[0-9]+\(MinimizedDesk[^)]*' | tail -1); echo "$root"
-    exec 8>&-; wait "$HELPER"
-    title "the desktop is gone, the phone is locked for a moment, and it is back"; stop_scrcpy; sleep 3; windows; sh_ dumpsys activity recents | grep -E 'Recent #' | cut -c1-160 | head -8
-    sh_ dumpsys activity containers | grep -E 'Display |Task=' | cut -c1-150 | head -20
-}
-
 record() { # name: records what the computer plays for 5 s
     timeout 5 parec --device=probe.monitor --format=s16le --rate=48000 --channels=1 > "$OUT/$1.raw"
     python3 -I "$HERE/loudness.py" "$OUT/$1.raw" 2>&1; rm -f "$OUT/$1.raw"
@@ -1157,7 +1131,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|workspace|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
