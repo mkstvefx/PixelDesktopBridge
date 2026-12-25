@@ -19,9 +19,9 @@ The first version. A pre-release until it has passed the [hardware test](docs/HA
 - Diagnostics with log and report, and a guided hardware test
 - Installer without administrator rights, uninstaller
 
-**Built in, but not tested yet, because it needs a real phone or a sound card**
+**Built in, but not fully tested yet, because it needs a real phone or a computer with sound and a graphics card**
 
-- Sound on the computer
+- Sound on the computer (tested with an emulator on Linux, not on Windows)
 - Decoding the video with the graphics card
 - Several phones at a time (choosing one is tested with simulated phones)
 

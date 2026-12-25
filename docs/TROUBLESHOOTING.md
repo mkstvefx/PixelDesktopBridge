@@ -66,6 +66,9 @@ around it.
 **Everything is black, and the dashboard says that the phone is asleep.** Somebody has pressed the phone's power button, or
 right `Ctrl`+`P`. Click *Wake phone* on the page *Desktop*.
 
+**The sound is very quiet.** Turn the phone's volume up once, with right `Ctrl`+`↑` in the window of the desktop. Android has a volume
+of its own for sound that goes to the computer, and remembers it.
+
 **No sound.** Look at *Play the phone's sound* in the settings and at Windows' volume mixer, where the sound belongs to *scrcpy*.
 If Windows has no working sound output, the phone plays the sound itself, and the page *Desktop* says so. Connect headphones or
 switch the output on, then open the desktop again.

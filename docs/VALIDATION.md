@@ -23,9 +23,9 @@ manager and display service. What they lack is a phone's hardware, and whatever 
 | J | Installed and started without complicated steps | passed: installer, *Prepare phone*, *Start desktop* | **open** |
 
 The results come from the application's own hardware test, which a script goes through like a person, with real clicks and keys.
-[In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51698265238), the job *End to end* passed completely
-with Android 17.0 and with 17.2, as in [the one before](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134).
-The pictures of the earlier one show something that no check looked for: with 17.2, the taskbar disappeared for a part of the
+[In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51704295414), the job *End to end* passed completely
+with Android 17.0 and with 17.2, as in the three before.
+The pictures of [one of them](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134) show something that no check looked for: with 17.2, the taskbar disappeared for a part of the
 session. **Why is not known**, and it has not happened again. Since then the application watches for it and offers to open the
 desktop again; that has only been tested with a simulated phone.
 Where the test asks what a person sees, the script answers with what Android reports.
@@ -34,9 +34,9 @@ Where the test asks what a person sees, the script answers with what Android rep
 
 | | | Automated test | Result | Needs hardware |
 |---|---|---|---|---|
-| 1 | Installation of the application | *Installer*: install, update, uninstall, also after a crash | passed | Windows 10 and 11 on a laptop |
+| 1 | Installation of the application | *Installer*, also on an older Windows: install, update, uninstall, also after a crash | passed | Windows 10 and 11 on a laptop |
 | 2 | First connection | *End to end*: preparation with restart | passed | USB driver, cable |
-| 3 | Recognition of the phone | *Tests* with recorded answers, *End to end* | passed | model, USB speed |
+| 3 | Recognition of the phone | *Tests* with recorded answers, *End to end*, *Older Android* | passed | model, USB speed |
 | 4 | Authorization | *Tests* with a simulated phone | passed | the question on the phone |
 | 5 | Start of a session | *End to end* | passed | yes |
 | 6 | Rendering of the desktop | *End to end*, pictures in the log | passed | graphics card |
@@ -44,18 +44,18 @@ Where the test asks what a person sees, the script answers with what Android rep
 | 8 | Keyboard | *End to end*, *input* | passed | built-in keyboard, layouts |
 | 9 | Trackpad | *End to end*, *input*, *edit*: move, drag, right-click, scroll, with `Ctrl` and `Shift` | passed | built-in trackpad |
 | 10 | Clipboard | *edit*, both directions | passed | yes |
-| 11 | Change of resolution | *End to end*, *flex* | passed | large sizes, 4K |
+| 11 | Change of resolution | *End to end*, *flex*, *sizes* | passed | large sizes, 4K |
 | 12 | Screen off | *End to end*, *panel* | passed | **the real screen** |
 | 13 | Session with the screen off | *End to end*, *panel*, *power* | passed | long runs, heat |
 | 14 | Screen on again | *End to end*, *panel*, *power* | passed | **the real screen** |
 | 15 | Disconnection | *End to end*, *keep*: the connection is cut without a goodbye | passed | **pulling the cable** |
 | 16 | Reconnection | *End to end*, *keep*: the same windows are back | passed | yes |
-| 17 | Recovery after a crash | *Tests*, *panel*, *killed*, guardian test | passed | yes |
+| 17 | Recovery after a crash | *End to end*: the application is killed while the phone's screen is off; *panel*, *killed*, guardian test | passed: screen, settings and desktop were as before within a second | yes |
 | 18 | Orderly end | *End to end*: nothing is left on the phone or the computer | passed | yes |
 
-*Tests*, *Installer* and *End to end* are jobs of the workflow [Build](../.github/workflows/build.yml), the others of
+*Tests*, *Installer*, *Older Android* and *End to end* are jobs of the workflow [Build](../.github/workflows/build.yml), the others of
 [Android 17 validation](../.github/workflows/android17-validation.yml), which runs with both releases of Android 17:
-[last complete run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51698265227).
+[last complete run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51708736846).
 
 The jobs of *Build* judge: they fail if something is not as expected. The scenarios of the validation only record what Android
 reports. That such a job is green means that it came to its end. The results above were read from the logs.
@@ -84,6 +84,9 @@ Read in Android's source, then measured. The words in brackets are the scenarios
   the developer option *Enable freeform windows*, which takes a restart. This is why some phones have to be prepared. *(device,
   flags)*
 - The desktop can follow the size of its window at any time. *(flex)*
+- Android makes a desktop of every size that the settings offer, up to 3840 × 2160. If the picture is scaled, the pointer still hits:
+  a window that was dragged by 60 pixels on the computer moved by exactly 120 on a desktop twice as wide. The emulator's video
+  encoder refuses 3840 × 2160, and scrcpy then sends the picture in 1920 × 1080. *(sizes)*
 - The taskbar belongs to Android's launcher, which sometimes takes it away again while it is busy: for a moment it is told that the
   new display has no navigation bar. In the first release of Android 17 that happened in 4 of 19 attempts right after a start of the
   launcher or the phone, and another display had a taskbar each time. The application does just that, once. *(taskbar)*
@@ -106,6 +109,13 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - A keyboard that is created with UHID is a USB keyboard for Android, with every key and its own layout. *(input)*
 - scrcpy's mouse is announced to Android as a touch screen as long as a button is pressed. Text could not be selected with it, and
   `Ctrl` and `Shift` had no effect on clicks. Two [patches](../packaging/scrcpy) change that. *(edit)*
+
+**Sound**
+
+- A tone of 1000 Hz that the phone plays arrives on the computer, with both settings that ask for it. With *Phone*, nothing arrives.
+  Recorded on Linux, with the same arguments that the application gives to scrcpy. *(sound)*
+- With *Computer*, it is very quiet at first. Android keeps a volume of its own for this output, which starts at 5 of 15. After the
+  volume keys have turned it up, the tone arrives at full strength, and Android keeps that for the next desktop. *(sound)*
 
 **Interruptions**
 
@@ -135,9 +145,33 @@ Whether this Pixel's screen goes dark and wakes up as Android says, whether a to
 cable and Windows' driver do, how fast the phone's video encoder and the computer's graphics card are, sound, heat and battery.
 Nothing in this list has been tested.
 
-Speed in particular: a rented computer without a graphics card draws both the phone and the window, a few pictures per second. That
-says nothing about a real phone. Measured was only what PixelDesktopBridge itself needs on Windows while no desktop is open: about
-160 MB of memory, and its window appears within a second.
+## Performance
+
+How fast the desktop is cannot be measured without a phone: a rented computer without a graphics card draws both the phone and the
+window, a few pictures per second. What PixelDesktopBridge itself needs on Windows can. From the job *End to end*, with Android 17.2
+and 17.0:
+
+| | 17.2 | 17.0 |
+|---|---|---|
+| Private memory without a desktop | 134 MB | 130 MB |
+| Private memory with a desktop | 139 MB | 131 MB |
+| Processor without a desktop, share of one core | 0.1 % | 0.1 % |
+| Processor with a desktop, share of one core | 0.8 % | 0.4 % |
+| Until the desktop is open, on these slow computers | 6 to 8 s | 10 to 19 s |
+| Private memory after 2 and after 6 desktops | 142, 148 MB | 138, 146 MB |
+| Handles after 2 and after 6 desktops | 1384, 1385 | 1366, 1350 |
+
+The memory grew by 6 and 8 MB over four desktops. The test accepts up to 40 MB; whether it keeps growing in much longer use has not
+been tested. scrcpy, which decodes the picture, is a process of its own and is not included.
+
+The picture needs 20 Mbit/s for 1920 × 1080 with the normal quality, and never more than 120. USB 2 carries 480.
+
+## Compatibility
+
+- **Older Windows:** installing, updating, every page and uninstalling pass on Windows Server 2022, build 20348, which stands between
+  Windows 10 and 11. Windows 10 itself has not been tested. *(Installer on an older Windows)*
+- **Older Android:** with Android 16 the application says that it needs Android 17, offers no button to start, and changes nothing on
+  the phone. *(Older Android)*
 
 ## Repeat it
 

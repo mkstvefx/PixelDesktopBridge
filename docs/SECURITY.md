@@ -61,6 +61,21 @@ unlocked phone on a cable has the access described above. If the computer is los
 - **Another program can use the same ADB server.** That is how ADB works: on this computer, every program of any user can talk to
   port 5037.
 
+## How this is checked
+
+Last review: 25 December 2026, version 0.9.0. It was done with what the table names, not by an independent auditor.
+
+| | How | Result |
+|---|---|---|
+| Open ports | the job *Installer* lists them while the application runs | only `127.0.0.1:5037` |
+| Damaged or malicious answers of a phone | unit tests with answers that are cut or damaged in many places | the application goes on |
+| Limits of the guardian | tests under the shell that Android uses | unknown commands and settings are ignored |
+| Serial number in reports | checked in the job *End to end* | not contained |
+| Dependencies with known vulnerabilities | NuGet's audit, for direct and indirect ones; the build fails if it finds one | none |
+| Secrets in the repository | search through the whole history for keys and tokens | none |
+| Commands for root, network debugging or a weaker Android | search through the source | none |
+| Actions of the build | pinned by hash, with read access only. The one that drafts a release may write | as intended |
+
 ## Where the programs come from
 
 - scrcpy, its libraries and ADB are taken from the [official release](https://github.com/Genymobile/scrcpy/releases/tag/v5.2). The
