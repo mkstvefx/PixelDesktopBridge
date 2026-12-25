@@ -40,6 +40,17 @@ public sealed class PagesTests : AppTest
     }
 
     [Fact]
+    public async Task A_missing_taskbar_is_mentioned()
+    {
+        await Ui;
+        Phone.DesktopsWithoutTaskbar = 9;
+
+        await OpenDesktopAsync();
+
+        await UntilAsync(() => App.Desktop is { IsTaskbarMissing: true, IsRunning: true });
+    }
+
+    [Fact]
     public async Task A_computer_without_sound_output_is_mentioned()
     {
         await Ui;

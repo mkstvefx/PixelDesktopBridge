@@ -36,6 +36,12 @@
             IsOpen="{x:Bind Desktop.IsSoundOnPhoneOnly, Mode=OneWay}"
             Message="Windows has no working sound output, so the phone plays the sound itself. Open the desktop again once Windows has one."
             Severity="Informational" />
+        <InfoBar
+            Margin="0,20,0,0"
+            IsClosable="False"
+            IsOpen="{x:Bind Desktop.IsTaskbarMissing, Mode=OneWay}"
+            Message="Android has not drawn its taskbar, although the desktop was opened twice. Restarting the phone helps."
+            Severity="Warning" />
       </StackPanel>
 
       <TextBlock Style="{StaticResource SectionTitle}" Text="Window" />

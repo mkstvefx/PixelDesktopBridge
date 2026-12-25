@@ -47,6 +47,10 @@ public sealed partial class DesktopViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsSoundOnPhoneOnly { get; private set; }
 
+    /// <summary>Whether Android's launcher has failed to draw its taskbar.</summary>
+    [ObservableProperty]
+    public partial bool IsTaskbarMissing { get; private set; }
+
     /// <summary>Technical data of the picture.</summary>
     [ObservableProperty]
     public partial IReadOnlyList<Fact> Facts { get; private set; } = [];
@@ -61,6 +65,7 @@ public sealed partial class DesktopViewModel : ObservableObject
         IsPhoneLocked = session?.IsPhoneLocked ?? false;
         IsPhoneAsleep = session?.IsPhoneAsleep ?? false;
         IsSoundOnPhoneOnly = session?.IsSoundOnPhoneOnly ?? false;
+        IsTaskbarMissing = session?.IsTaskbarMissing ?? false;
         List<Fact> facts = session is null || !IsRunning
             ? []
             :

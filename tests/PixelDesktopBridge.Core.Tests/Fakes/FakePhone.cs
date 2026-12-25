@@ -144,6 +144,9 @@ internal sealed partial class FakePhone
         }
     }
 
+    /// <summary>How many of the first desktops get no taskbar.</summary>
+    public int DesktopsWithoutTaskbar { get; set; }
+
     /// <summary>How many of the next requests to move a window Android skips.</summary>
     public int SkippedMoves { get; set; }
 
@@ -374,6 +377,13 @@ internal sealed partial class FakePhone
             {
                 _ = Task.Delay(60).ContinueWith(_ => Drag(app, 30, 30), TaskScheduler.Default);
             }
+        }
+        else if (command.StartsWith("dumpsys window windows", StringComparison.Ordinal))
+        {
+            // The phone's own screen has one too.
+            const string Entry = "  Window #{0} Window{{95369c{0} u0 {1}}}:\n    mDisplayId={2} rootTaskId=1 mSession=Session{{1}}\n";
+            string windows = string.Format(CultureInfo.InvariantCulture, Entry, 1, "Taskbar", 0) + string.Format(CultureInfo.InvariantCulture, Entry, 2, "StatusBar", _desktop ?? 0);
+            return new ShellReply(0, Clients.Count > DesktopsWithoutTaskbar ? windows + string.Format(CultureInfo.InvariantCulture, Entry, 3, "Taskbar", _desktop ?? 0) : windows);
         }
         else if (command.StartsWith("uiautomator dump", StringComparison.Ordinal))
         {

@@ -77,6 +77,35 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
     }
 
     [Fact]
+    public async Task A_desktop_without_a_taskbar_is_opened_once_more_with_its_windows()
+    {
+        Phone.DesktopsWithoutTaskbar = 1;
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Phone.Open(51, "com.example.app");
+
+        SessionState state = await UntilAsync(session, s => s is { Phase: SessionPhase.Running, Desktop.Id: 3, Windows.Count: 1 });
+        await Task.Delay(500, Token);
+
+        Assert.False(state.IsTaskbarMissing);
+        Assert.Equal(["com.example.app"], Phone.AppsOn(3));
+        Assert.Equal(2, Phone.Clients.Count);
+    }
+
+    [Fact]
+    public async Task If_that_does_not_bring_the_taskbar_the_session_goes_on_and_says_so()
+    {
+        Phone.DesktopsWithoutTaskbar = 9;
+        DesktopSession session = await StartAsync();
+
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, IsTaskbarMissing: true });
+        await Task.Delay(500, Token);
+
+        Assert.Equal(2, Phone.Clients.Count);
+        Assert.Equal(SessionPhase.Running, session.State.Phase);
+    }
+
+    [Fact]
     public async Task Windows_from_before_a_restart_of_the_phone_are_forgotten()
     {
         DesktopSession session = await StartAsync();

@@ -49,6 +49,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
     // Used by the session's own flow only.
     private IReadOnlyList<AppWindow> _windowsToBringBack = [];
 
+    /// <summary>Whether the desktop was opened once more because the taskbar was missing.</summary>
+    private bool _hasReplacedForTaskbar;
+
     /// <summary>How often Android is asked to put the same window onto the desktop.</summary>
     private const int Moves = 3;
     private int? _bootCount;
@@ -772,6 +775,8 @@ public sealed partial class DesktopSession : IAsyncDisposable
     private async Task WatchAsync(int display, Task optionsChanged, CancellationToken alive)
     {
         var lost = new Dictionary<int, int>();
+        long since = Stopwatch.GetTimestamp();
+        bool isLookingForTaskbar = true;
         while (true)
         {
             TimeSpan pause = _timings.Watch;
@@ -784,6 +789,31 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 _windowsToBringBack = windows?.Windows ?? [];
                 await FindLostWindowsAsync(windows, lost, alive).ConfigureAwait(false);
                 pause = await IsStillUnlockingAsync(status).ConfigureAwait(false) ? _timings.Wait : _timings.Watch;
+                if (status.IsLocked)
+                {
+                    since = Stopwatch.GetTimestamp(); // There is no taskbar while the phone is locked.
+                }
+                else if (isLookingForTaskbar)
+                {
+                    bool isThere = await _services.Shell.HasTaskbarAsync(_serial, display, alive).ConfigureAwait(false);
+                    bool isLate = !isThere && Stopwatch.GetElapsedTime(since) > _timings.Taskbar;
+                    if (isLate && !_hasReplacedForTaskbar)
+                    {
+                        // Android's launcher sometimes removes the taskbar again when it is busy. The next display gets one.
+                        _hasReplacedForTaskbar = true;
+                        LogNoTaskbar();
+                        return;
+                    }
+
+                    if (isLate)
+                    {
+                        LogStillNoTaskbar();
+                    }
+
+                    isLookingForTaskbar = !isThere && !isLate;
+                    pause = isLookingForTaskbar ? _timings.Wait : pause;
+                    Update(s => s with { IsTaskbarMissing = isLate });
+                }
             }
             catch (AdbException e) when (e.Failure is AdbFailure.Timeout or AdbFailure.Protocol)
             {
@@ -1005,6 +1035,12 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Warning, "Apps that Android did not move back: {Count}. They are still open on the phone.")]
     private partial void LogNotMoved(int count);
+
+    [LoggerMessage(LogLevel.Warning, "Android's launcher has not drawn its taskbar. Trying once more with a new display.")]
+    private partial void LogNoTaskbar();
+
+    [LoggerMessage(LogLevel.Warning, "The taskbar is still missing.")]
+    private partial void LogStillNoTaskbar();
 
     [LoggerMessage(LogLevel.Information, "Android has left a window behind the desktop. Moving it to desk {Desk}.")]
     private partial void LogLostWindow(int desk);

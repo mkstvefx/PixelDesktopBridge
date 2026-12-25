@@ -66,6 +66,9 @@ public sealed record SessionState
     /// <summary>True if this computer could not play the sound, so that it stays on the phone.</summary>
     public bool IsSoundOnPhoneOnly { get; init; }
 
+    /// <summary>True if Android's launcher has not drawn its taskbar, not even on a second display.</summary>
+    public bool IsTaskbarMissing { get; init; }
+
     public bool IsPhoneLocked { get; init; }
 
     public bool IsPhoneAsleep { get; init; }

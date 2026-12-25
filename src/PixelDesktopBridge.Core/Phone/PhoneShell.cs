@@ -25,6 +25,30 @@ public sealed class PhoneShell(AdbClient adb)
     }
 
     /// <summary>
+    /// Whether Android's launcher has put its taskbar on a display. It can be there and still be hidden, for example by an app in
+    /// fullscreen.
+    /// </summary>
+    public async Task<bool> HasTaskbarAsync(string serial, int displayId, CancellationToken cancellationToken = default)
+    {
+        ShellResult result = await adb.ShellAsync(serial, "dumpsys window windows | grep -E '^ *(Window #|mDisplayId=)'", cancellationToken: cancellationToken).ConfigureAwait(false);
+        bool isTaskbar = false;
+        foreach (string line in PhoneText.Lines(result.Output))
+        {
+            string text = line.Trim();
+            if (text.StartsWith("Window #", StringComparison.Ordinal))
+            {
+                isTaskbar = text.EndsWith(" Taskbar}:", StringComparison.Ordinal);
+            }
+            else if (isTaskbar && text.Split(' ')[0] == Invariant($"mDisplayId={displayId}"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Switches the developer option "Enable freeform windows" on or off. It takes effect with the next start of the phone. Call
     /// this only after the person has agreed; unlike everything a session changes, it stays.
     /// </summary>
