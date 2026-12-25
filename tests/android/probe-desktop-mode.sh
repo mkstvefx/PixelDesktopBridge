@@ -384,6 +384,20 @@ launcher_state() {
     sh_ dumpsys activity service TouchInteractionService | grep -iE 'taskbar|unlocked|display' | cut -c1-200 | head -60
 }
 
+relaunch() {
+    title "relaunch: the launcher starts again while a desktop is open"
+    local round
+    for round in 1 2 3 4 5 6; do
+        # shellcheck disable=SC2086
+        start_scrcpy "relaunch-$round" $DESKTOP; taskbars 40; launch "$VD_ID" -a android.settings.SETTINGS; sleep 4; windows
+        echo "round $round, before: $(sh_ 'ps -A -o PID,ETIME,NAME | grep nexuslauncher' | paste -sd' ')"
+        sh_ am force-stop com.google.android.apps.nexuslauncher; sleep 1
+        if taskbars 40; then echo "BACK on the same display"; else launcher_state; fi
+        sleep 3; echo "after: $(sh_ 'ps -A -o PID,ETIME,NAME | grep nexuslauncher' | paste -sd' ')"; windows; shot "relaunch-$round"
+        stop_scrcpy
+    done
+}
+
 churn() {
     title "churn: one desktop after the other, for a quarter of an hour"
     local number missing=0 begin=$SECONDS first
@@ -621,7 +635,7 @@ overlay() {
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|churn|flex|sizes|sound|keep|panel|killed|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|sizes|sound|keep|panel|killed|lock|overlay) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

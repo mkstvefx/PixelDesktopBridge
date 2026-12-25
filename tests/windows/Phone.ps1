@@ -117,6 +117,8 @@ function Write-Taskbar {
     Invoke-Phone "dumpsys window windows | grep -A3 -E 'Window #.*(Taskbar|Launcher)' | cut -c1-200 | head -40" | Out-Host
     Invoke-Phone "logcat -d | grep -iE 'taskbar|TouchInteractionService|SystemDecorations|FATAL|ANR in' | cut -c1-260 | tail -100" | Out-Host
     Invoke-Phone "dumpsys activity service TouchInteractionService | grep -iE 'taskbar|unlocked|display' | cut -c1-200 | head -60" | Out-Host
+    Invoke-Phone "ps -A -o PID,ETIME,S,NAME | grep -E 'nexuslauncher|systemui'; cat /proc/loadavg; dumpsys activity processes | grep nexuslauncher | cut -c1-200 | head -8" | Out-Host
+    Invoke-Phone "logcat -d -b main,system,crash,events | grep -E 'nexuslauncher|am_(kill|proc_died|crash|anr|low_memory)|lowmemorykiller' | cut -c1-240 | tail -100" | Out-Host
     '::endgroup::' | Out-Host
 }
 

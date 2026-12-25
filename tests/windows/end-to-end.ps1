@@ -95,6 +95,12 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
 }
 
 # What a session may change on the phone.
+# Waits for the picture of a desktop, with its taskbar. If there is none, the log gets what Android says about it.
+function Assert-Picture([string]$What) {
+    Assert-Soon $What { $script:hasPicture = Test-Picture; $script:hasPicture } 30
+    if (-not $script:hasPicture) { Save-Screen "no-picture-$($failures.Count)"; Write-Taskbar }
+}
+
 function Get-PhoneSettings {
     (Invoke-Phone 'for s in "global stay_on_while_plugged_in" "secure mirror_built_in_display" "secure show_ime_with_hard_keyboard" "system screen_off_timeout" "system screen_brightness_mode"; do echo $s: $(settings get $s); done') -join '; '
 }
@@ -195,7 +201,7 @@ try {
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F11
         Assert-Soon 'Ctrl+Shift+F11 makes the desktop fill the screen' { Test-Fullscreen }
         Assert-Soon 'and Android follows the new size' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1920x1080' }
-        Assert-Soon 'the picture fills it as well' { Test-Picture } 30
+        Assert-Picture 'the picture fills it as well'
         Start-Sleep 5; Save-Screen fullscreen
         Send-Keys Ctrl+Shift+F11
         Assert-Soon 'and back' { -not (Test-Fullscreen) }
@@ -215,7 +221,7 @@ try {
         Set-Choice Resolution '1280 × 720'
         Assert-Soon 'the desktop has 1280 x 720 pixels' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq '1280x720' } 60
         Assert-Soon 'the app that was open is on it' { Get-PhoneWindow settings (Get-Desktop).Id } 30
-        Assert-Soon 'with a picture' { Test-Picture } 30
+        Assert-Picture 'with a picture'
         Invoke-Element Desktop; [void](Show-Desktop); Save-Screen resolution
         $page = Get-AllText; '::group::page Desktop'; $page; '::endgroup::'
         # scrcpy ends on a computer that cannot play sound, like this one. The application has to cope with that and to say so.
@@ -227,7 +233,7 @@ try {
         Assert-Soon 'and everything is larger' { (Get-Desktop).Density -eq 240 } 30
         # Only an open desktop can change its scale. One that is still opening starts again.
         Assert-Soon 'the app is on this one as well' { Get-PhoneWindow settings (Get-Desktop).Id } 60
-        Assert-Soon 'with a picture' { Test-Picture } 30; Start-Sleep 10
+        Assert-Picture 'with a picture'; Start-Sleep 10
         $large = Get-Desktop
         Set-Choice Scale Automatic
         Assert-Soon 'the scale follows Windows again' { (Get-Desktop).Density -eq $first.Density } 30
@@ -281,7 +287,7 @@ try {
         Invoke-Element Dashboard
         $settings = Get-PhoneSettings; "before: $settings"
         Open-Desktop
-        Assert-Soon 'it shows a picture' { Test-Picture } 30
+        Assert-Picture 'it shows a picture'
         Send-Keys Ctrl+Shift+F9
         Assert-Soon 'the phone''s screen is off' { (Get-PanelPower) -eq 'Off' }
         "during: $(Get-PhoneSettings)"
@@ -295,13 +301,13 @@ try {
         $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
         Wait-Text Situation 'is ready$' 60
         Open-Desktop
-        Assert-Soon 'started again, it opens a desktop with a picture' { Test-Picture } 30
+        Assert-Picture 'started again, it opens a desktop with a picture'
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
     }
 
     Test-Part 'closing the application while the desktop is open and the phone''s screen is off' {
         Open-Desktop
-        Assert-Soon 'it shows a picture' { Test-Picture } 30
+        Assert-Picture 'it shows a picture'
         Send-Keys Ctrl+Shift+F9
         Assert-Soon 'the phone''s screen is off' { (Get-PanelPower) -eq 'Off' }
         [void]$app.CloseMainWindow()
