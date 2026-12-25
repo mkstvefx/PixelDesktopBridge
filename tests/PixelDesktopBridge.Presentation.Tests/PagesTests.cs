@@ -47,7 +47,11 @@ public sealed class PagesTests : AppTest
 
         await OpenDesktopAsync();
 
-        await UntilAsync(() => App.Desktop is { IsTaskbarMissing: true, IsRunning: true });
+        await UntilAsync(() => App.Desktop is { IsTaskbarMissing: true, IsRunning: true } && App.Desktop.ReopenCommand.CanExecute(null));
+        Phone.DesktopsWithoutTaskbar = 0;
+        App.Desktop.ReopenCommand.Execute(null);
+
+        await UntilAsync(() => App.Desktop is { IsTaskbarMissing: false, IsRunning: true });
     }
 
     [Fact]

@@ -59,7 +59,7 @@ function Complete-HardwareTest([int]$Minutes = 12) {
                 foreach ($i in 1..60) { $isSeen = Test-Picture; if ($isSeen) { break }; Start-Sleep 1 }
                 Save-Screen desktop | Out-Host
                 if (-not $isSeen) { Write-Taskbar }
-                $isSeen -and [bool]((Invoke-Phone 'dumpsys window windows') -match "Window #\d+ Window\{.*Taskbar")
+                $isSeen -and (Test-Taskbar)
             }
             'Move a window' { Start-Sleep 8; $moved = Move-PhoneWindow documentsui 170 90 3; if (-not $moved.HasMoved) { $moved = Move-PhoneWindow settings 60 40 }; Write-Host "$($moved.App) $($moved.From) -> $($moved.To)"; Save-Screen moved | Out-Host; $moved.HasMoved }
             'Type something' { Write-ToPhone 'lazy-42'; Save-Screen typed | Out-Host; $true }
@@ -78,6 +78,9 @@ function Complete-HardwareTest([int]$Minutes = 12) {
             default { throw "unknown question: $title" }
         }
         "[$(Get-Date -Format HH:mm:ss)] $title ($text) -> $answer"
+        if (-not $script:hasLostTaskbar -and $title -in 'Move a window', 'Type something' -and -not (Test-Taskbar)) {
+            $script:hasLostTaskbar = $true; 'The taskbar has disappeared from the desktop.'; Write-Taskbar
+        }
         Invoke-Element $(if ($answer) { 'TestYes' } else { 'TestNo' })
         Start-Sleep -Milliseconds 700
     }

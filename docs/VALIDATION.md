@@ -22,11 +22,10 @@ manager and display service. What they lack is a phone's hardware, and whatever 
 | I | No root, no unlocked bootloader | commands run as `shell`; an emulator has no bootloader to look at | **open** |
 | J | Installed and started without complicated steps | passed: installer, *Prepare phone*, *Start desktop* | **open** |
 
-**No run of the job *End to end* has passed completely yet.** The results above come from its first part, the application's own
-hardware test, which a script goes through like a person, with real clicks and keys. That part passed
-[with Android 17.0](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51688527712) and
-[with 17.2](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51684451699), in different runs; other checks of the same
-runs failed. In the matrix below, "passed" for *End to end* means that the check named there has passed, not the whole job.
+The results come from the application's own hardware test, which a script goes through like a person, with real clicks and keys.
+[In this run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134), the job *End to end* passed completely with
+Android 17.0 and with 17.2. Its pictures also show something that no check looked for: with 17.2, the taskbar disappeared for a
+part of the session. Since then the application watches for that and offers to open the desktop again.
 Where the test asks what a person sees, the script answers with what Android reports.
 
 ## Test matrix

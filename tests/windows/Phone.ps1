@@ -94,6 +94,11 @@ function Test-Picture {
 }
 
 # If the taskbar is missing: what Android and its launcher, which draws it, say about that.
+function Test-Taskbar {
+    $desktop = Get-Desktop
+    [bool]($desktop -and ((Invoke-Phone 'dumpsys window windows') -join "`n") -match "Window #\d+ Window\{[^\n]* Taskbar\}:\r?\n\s*mDisplayId=$($desktop.Id)\s")
+}
+
 function Write-Taskbar {
     '::group::why is there no taskbar?' | Out-Host
     Invoke-Phone "dumpsys window windows | grep -A3 -E 'Window #.*(Taskbar|Launcher)' | cut -c1-200 | head -40" | Out-Host

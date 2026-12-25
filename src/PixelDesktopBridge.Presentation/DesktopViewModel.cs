@@ -47,8 +47,9 @@ public sealed partial class DesktopViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsSoundOnPhoneOnly { get; private set; }
 
-    /// <summary>Whether Android's launcher has failed to draw its taskbar.</summary>
+    /// <summary>Whether the desktop has no taskbar, because Android's launcher has not drawn it or has taken it away.</summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ReopenCommand))]
     public partial bool IsTaskbarMissing { get; private set; }
 
     /// <summary>Technical data of the picture.</summary>
@@ -100,6 +101,10 @@ public sealed partial class DesktopViewModel : ObservableObject
 
     [RelayCommand(CanExecute = nameof(IsRunning))]
     private void ShowDesktop() => _app.Session?.ActivateWindow();
+
+    /// <summary>Opens the desktop once more, which usually brings the taskbar back.</summary>
+    [RelayCommand(CanExecute = nameof(IsTaskbarMissing))]
+    private void Reopen() => _app.Session?.Reopen();
 
     /// <summary>Shows the phone's lock screen in a window of its own.</summary>
     [RelayCommand(CanExecute = nameof(IsPhoneLocked))]

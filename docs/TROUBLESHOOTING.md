@@ -47,8 +47,8 @@ phone's software.
 switched off since. Restart the phone and connect it; PixelDesktopBridge will ask to prepare it if that is necessary.
 
 **The taskbar is missing.** Android's launcher sometimes takes it away again while the phone is busy, for example right after a
-restart. PixelDesktopBridge notices that after a few seconds and opens the desktop once more, which usually helps. If it does not,
-the page *Desktop* says so. Then restart the phone.
+restart. If it is missing from the start, PixelDesktopBridge opens the desktop once more by itself. If it disappears later, the
+page *Desktop* says so: click *Open again*. Your apps stay open. If that does not help, restart the phone.
 
 **“The desktop window closed because of an error”.** Choose the video format *H.264* and switch *Decode video with the graphics
 card* off. If the desktop opens then, switch it on again to see which of the two it was.

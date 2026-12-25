@@ -40,8 +40,12 @@
             Margin="0,20,0,0"
             IsClosable="False"
             IsOpen="{x:Bind Desktop.IsTaskbarMissing, Mode=OneWay}"
-            Message="Android has not drawn its taskbar, although the desktop was opened twice. Restarting the phone helps."
-            Severity="Warning" />
+            Message="Android's taskbar is missing. Opening the desktop again usually brings it back, and your apps stay open. If it does not, restart the phone."
+            Severity="Warning">
+          <InfoBar.ActionButton>
+            <Button AutomationProperties.AutomationId="Reopen" Command="{x:Bind Desktop.ReopenCommand}" Content="Open again" />
+          </InfoBar.ActionButton>
+        </InfoBar>
       </StackPanel>
 
       <TextBlock Style="{StaticResource SectionTitle}" Text="Window" />

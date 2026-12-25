@@ -188,6 +188,15 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Closes the desktop window and opens it again with a new display. Apps stay open.</summary>
+    public void Reopen()
+    {
+        lock (_lock)
+        {
+            _optionsChanged.TrySetResult();
+        }
+    }
+
     /// <summary>Wakes a phone that was put to sleep with its power button. Its screen stays off if it was.</summary>
     public async Task WakePhoneAsync(CancellationToken cancellationToken = default)
     {
@@ -775,8 +784,8 @@ public sealed partial class DesktopSession : IAsyncDisposable
     private async Task WatchAsync(int display, Task optionsChanged, CancellationToken alive)
     {
         var lost = new Dictionary<int, int>();
-        long since = Stopwatch.GetTimestamp();
-        bool isLookingForTaskbar = true;
+        long taskbarSeen = Stopwatch.GetTimestamp();
+        bool hasHadTaskbar = false;
         while (true)
         {
             TimeSpan pause = _timings.Watch;
@@ -791,13 +800,19 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 pause = await IsStillUnlockingAsync(status).ConfigureAwait(false) ? _timings.Wait : _timings.Watch;
                 if (status.IsLocked)
                 {
-                    since = Stopwatch.GetTimestamp(); // There is no taskbar while the phone is locked.
+                    taskbarSeen = Stopwatch.GetTimestamp(); // There is no taskbar while the phone is locked.
                 }
-                else if (isLookingForTaskbar)
+                else
                 {
                     bool isThere = await _services.Shell.HasTaskbarAsync(_serial, display, alive).ConfigureAwait(false);
-                    bool isLate = !isThere && Stopwatch.GetElapsedTime(since) > _timings.Taskbar;
-                    if (isLate && !_hasReplacedForTaskbar)
+                    if (isThere)
+                    {
+                        taskbarSeen = Stopwatch.GetTimestamp();
+                        hasHadTaskbar = true;
+                    }
+
+                    bool isMissing = Stopwatch.GetElapsedTime(taskbarSeen) > _timings.Taskbar;
+                    if (isMissing && !hasHadTaskbar && !_hasReplacedForTaskbar)
                     {
                         // Android's launcher sometimes removes the taskbar again when it is busy. The next display gets one.
                         _hasReplacedForTaskbar = true;
@@ -805,14 +820,14 @@ public sealed partial class DesktopSession : IAsyncDisposable
                         return;
                     }
 
-                    if (isLate)
+                    // Somebody may be at work on a desktop that has had one, so that is for them to decide.
+                    if (isMissing && !State.IsTaskbarMissing)
                     {
-                        LogStillNoTaskbar();
+                        LogTaskbarMissing(hasHadTaskbar);
                     }
 
-                    isLookingForTaskbar = !isThere && !isLate;
-                    pause = isLookingForTaskbar ? _timings.Wait : pause;
-                    Update(s => s with { IsTaskbarMissing = isLate });
+                    pause = isThere || isMissing ? pause : _timings.Wait;
+                    Update(s => s with { IsTaskbarMissing = isMissing });
                 }
             }
             catch (AdbException e) when (e.Failure is AdbFailure.Timeout or AdbFailure.Protocol)
@@ -1039,8 +1054,8 @@ public sealed partial class DesktopSession : IAsyncDisposable
     [LoggerMessage(LogLevel.Warning, "Android's launcher has not drawn its taskbar. Trying once more with a new display.")]
     private partial void LogNoTaskbar();
 
-    [LoggerMessage(LogLevel.Warning, "The taskbar is still missing.")]
-    private partial void LogStillNoTaskbar();
+    [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. It had one before: {HasHadOne}.")]
+    private partial void LogTaskbarMissing(bool hasHadOne);
 
     [LoggerMessage(LogLevel.Information, "Android has left a window behind the desktop. Moving it to desk {Desk}.")]
     private partial void LogLostWindow(int desk);

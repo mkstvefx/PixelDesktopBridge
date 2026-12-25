@@ -338,7 +338,14 @@ taskbar_round() { # name: a display that is gone after a moment, then another on
     local first=$!; sleep "$2"; kill -TERM $first; wait $first 2>/dev/null
     # shellcheck disable=SC2086
     start_scrcpy "$1" $DESKTOP
-    if taskbars 40; then stop_scrcpy; return; fi
+    if taskbars 40; then
+        # Does it stay while apps are opened?
+        launch "$VD_ID" -a android.settings.SETTINGS; launch "$VD_ID" -a android.intent.action.VIEW_DOWNLOADS
+        launch "$VD_ID" -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact
+        sleep 15
+        if taskbars 3; then stop_scrcpy; return; fi
+        echo "LOST while apps were opened"
+    fi
     shot "$1-missing"
     timeout 60 "$ADB" logcat -d 2>/dev/null | grep -iE 'taskbar|TouchInteractionService|SystemDecorations|FATAL|ANR in' | cut -c1-260 | tail -60
     sh_ dumpsys activity service TouchInteractionService | grep -iE 'taskbar|unlocked|display' | cut -c1-200 | head -60

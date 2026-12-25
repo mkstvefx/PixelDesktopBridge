@@ -106,6 +106,24 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
     }
 
     [Fact]
+    public async Task A_taskbar_that_disappears_later_is_reported_and_comes_back_on_request()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        await Task.Delay(300, Token);
+        Phone.Open(51, "com.example.app");
+
+        Phone.HidesTaskbar = true;
+        await UntilAsync(session, s => s.IsTaskbarMissing);
+        Assert.Single(Phone.Clients); // Nobody is interrupted at work.
+
+        Phone.HidesTaskbar = false;
+        session.Reopen();
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, Desktop.Id: 3, Windows.Count: 1, IsTaskbarMissing: false });
+        Assert.Equal(["com.example.app"], Phone.AppsOn(3));
+    }
+
+    [Fact]
     public async Task Windows_from_before_a_restart_of_the_phone_are_forgotten()
     {
         DesktopSession session = await StartAsync();

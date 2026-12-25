@@ -40,7 +40,7 @@ public sealed record SessionTimings
     /// <summary>How long Android may take to put an app onto the desktop before it is asked again.</summary>
     public TimeSpan Move { get; init; } = TimeSpan.FromSeconds(4);
 
-    /// <summary>How long Android's launcher may take to put its taskbar onto the desktop.</summary>
+    /// <summary>How long Android's launcher may take to put its taskbar onto the desktop, or to put it back.</summary>
     public TimeSpan Taskbar { get; init; } = TimeSpan.FromSeconds(12);
 
     /// <summary>Between two looks at the phone during a session.</summary>

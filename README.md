@@ -5,6 +5,10 @@ A Windows application that brings Google's native Android Desktop Mode to your P
 > **Version 0.9.0 is a pre-release.** It is tested automatically with Android 17 emulators on Windows, but it **has not run with a
 > real Pixel yet**. What is still open is on the page [Hardware tests](docs/HARDWARE_TESTS.md).
 
+![Android 17's desktop in a window on Windows](docs/images/desktop.jpg)
+
+<sub>Android 17's own desktop on Windows, here from an emulator in the automated test.</sub>
+
 ## What it does
 
 Android 17 has a desktop of its own, with a taskbar, floating windows and support for keyboard and mouse. A phone usually shows it
