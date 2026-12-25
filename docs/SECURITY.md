@@ -1,0 +1,71 @@
+# Security
+
+PixelDesktopBridge controls a phone. This page says what it does with that power, what protects it, and what remains your decision.
+
+Have you found a vulnerability? Please open an [issue](https://github.com/mkstvefx/PixelDesktopBridge/issues) that asks for a private
+contact, without any details.
+
+## In short
+
+- Everything runs over the USB cable, between your phone and your computer. There is no server, no account, no telemetry and no
+  automatic update.
+- No root, no unlocked bootloader, no app on the phone. Nothing of Android's protection is switched off.
+- What it changes on the phone during a session, the phone itself takes back when the session ends, also after a crash or a
+  pulled cable.
+
+## What you allow with USB debugging
+
+*USB debugging* is Android's own way to let a computer control a phone. A computer that you have allowed can see the screen, type,
+install apps and read your files, whether or not PixelDesktopBridge is involved. So
+
+- allow only computers that you trust, with a Windows account only you can use,
+- switch it off if you do not use it for longer, and revoke computers you have allowed by mistake; both are in *Developer options*.
+
+The phone recognises an allowed computer by a key in your Windows profile (`%USERPROFILE%\.android\adbkey`). Android's ADB creates
+it, and every program that uses ADB shares it. PixelDesktopBridge neither reads nor copies it. Whoever has this file and your
+unlocked phone on a cable has the access described above. If the computer is lost, revoke the authorizations on the phone.
+
+## How each rule is kept
+
+| Rule | How |
+|---|---|
+| Credentials are not stored insecurely | There are none except ADB's key, which ADB itself keeps in your profile. PixelDesktopBridge stores no password, PIN or token. A PIN that you enter in the window *Unlock from here* goes straight to the phone. |
+| ADB is never reachable from outside | ADB listens on `127.0.0.1` only. PixelDesktopBridge never starts it with `-a`, never uses `adb tcpip`, and switches ADB's search for wireless phones off. Phones that are connected over a network are refused. If another program, such as Android Studio, has started ADB before, that program's options apply. |
+| No unnecessary ports | Two, both on `127.0.0.1`: ADB's (5037), and one of 27183 to 27199 for a few seconds, while scrcpy opens a window. No firewall rule is needed. |
+| No commands from elsewhere | Commands for the phone are constants with numbers filled in, all in [PhoneShell.cs](../src/PixelDesktopBridge.Core/Phone/PhoneShell.cs) and [guardian.sh](../src/PixelDesktopBridge.Core/Session/guardian.sh). No text from the phone, a file or a setting becomes part of a command. Programs are started with separate arguments, never through a command prompt. |
+| What a device says is checked | Answers are parsed strictly, have a size limit and a time limit, and only expected values have an effect. The guardian accepts six commands and five settings; it ignores everything else. |
+| As few permissions as possible | The application runs as a normal user, and so does its installer. On the phone it is Android's `shell` user, which every ADB connection is. |
+| Nothing confidential in logs | The phone's serial number and the name of your Windows profile are replaced before a line is written. Names of files and apps, what you type and what you copy are not logged. Logs stay on your computer, for ten days of use. |
+| Sessions end safely | See [the guardian](ARCHITECTURE.md#the-guardian). |
+| Android's protection stays on | Protected content stays black. The lock screen has to be opened by you. No permission is granted to any app. |
+| No root, no unlocked bootloader | Neither is needed, used or asked for. The hardware test checks that the bootloader is locked. |
+
+## What is on the phone during a session
+
+- scrcpy's server, a file of 100 kB that ADB copies to `/data/local/tmp` and starts. It removes itself when it ends. It is
+  [scrcpy 5.2](https://github.com/Genymobile/scrcpy), built from source with two small
+  [patches](../packaging/scrcpy) for mouse and modifier keys.
+- The guardian, a script that is passed to the phone's shell and is not stored. It notes the original settings in
+  `/data/local/tmp/pixeldesktopbridge.state`, and deletes the file when they are restored.
+
+## What you should know
+
+- **While the phone's screen is off, the phone is unlocked.** Whoever presses its power button can use it. Choose *Lock the phone
+  when the desktop is closed*, and do not leave it unattended.
+- **If the phone is locked during a session, windows on the desktop stay visible.** That is how Android treats a second display.
+  Close the desktop, or lock the computer.
+- **The clipboard is shared** while a desktop is open, and that includes passwords. Switch it off in the settings if you do not want
+  that.
+- **Dropping an `.apk` file on the desktop installs it,** without Android's question about unknown sources. Android trusts the
+  computer that you have allowed.
+- **Another program can use the same ADB server.** That is how ADB works: on this computer, every program of any user can talk to
+  port 5037.
+
+## Where the programs come from
+
+- scrcpy, its libraries and ADB are taken from the [official release](https://github.com/Genymobile/scrcpy/releases/tag/v5.2). The
+  build checks the SHA-256 of the archive and stops if it differs.
+- The part that runs on the phone is built from the tag's commit, which is pinned by its hash.
+- Releases are built by GitHub Actions from this repository. `SHA256SUMS.txt` of a release has the hash of the installer.
+- **The installer is not signed yet**, which is why Windows warns about it. A certificate has to be issued to the owner of this
+  repository.
