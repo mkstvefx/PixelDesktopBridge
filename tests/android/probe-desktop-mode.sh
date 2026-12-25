@@ -9,6 +9,7 @@
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
 # Scenarios: device flags desktop input edit pair taskbar flex small aligned sizes sound keep panel power killed lock overlay
+#            foreign button pace
 set -uo pipefail
 
 : "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"
@@ -688,9 +689,103 @@ overlay() {
     sleep 2; sh_ cmd display get-displays -i
 }
 
+install_foreign() { "$HERE/foreign/build.sh" "$OUT/apps" | sed 's/^/built: /'; for apk in "$OUT"/apps/*.apk; do "$ADB" install -r "$apk" 2>&1 | tail -1; done; rm -rf "$OUT/apps"; }
+
+line_of() { windows | grep -E "^  display $VD_ID task .*$1/" | head -1; }
+
+# Moves a window at its title bar, pulls its right edge and its corner, and clicks on its X, like a person would.
+handle() { # package, activity
+    local l t r b line size
+    size() { echo "  $1: $(line_of "$2" | awk '{ print $5, $6 }')"; }
+    line=$(line_of "$1"); echo "$2: ${line:-no window}"; [ -n "$line" ] || return
+    read -r l t r b <<< "$(edges "$(echo "$line" | awk '{ print $6 }')")"
+    drag $(((l + r) / 2)) $((t + 14)) $(((l + r) / 2 - 60)) $((t + 44)); size "moved by -60,30" "$1"
+    read -r l t r b <<< "$(edges "$(line_of "$1" | awk '{ print $6 }')")"
+    drag $((r + 2)) $(((t + b) / 2)) $((r - 98)) $(((t + b) / 2)); size "right edge by -100" "$1"
+    read -r l t r b <<< "$(edges "$(line_of "$1" | awk '{ print $6 }')")"
+    drag $((r + 1)) $((b + 1)) $((r - 79)) $((b - 79)); size "corner by -80,-80" "$1"
+    shot "foreign-$1-$2"
+    read -r l t r b <<< "$(edges "$(line_of "$1" | awk '{ print $6 }')")"
+    click $((r - 20)) $((t + 14)); sleep 1; echo "  after a click on the X: $(windows | grep -c "$1/.*$2") windows"
+    "$ADB" logcat -d -s Foreign:I | sed -n 's/.*Foreign *: /    /p' | tail -4; clear_log
+}
+
+foreign() {
+    title "foreign: can apps from other companies be moved, resized and closed?"
+    install_foreign
+    # shellcheck disable=SC2086
+    start_scrcpy foreign $DESKTOP --mouse=sdk --mouse-bind=++++
+    local kind name
+    for kind in old recent; do for name in Plain Upright Game; do
+        title "$kind, $name, opened on the desktop"; clear_log
+        launch "$VD_ID" -n "com.example.foreign.$kind/com.example.foreign.$name"; sleep 4; handle "com.example.foreign.$kind" "$name"
+        sh_ am force-stop "com.example.foreign.$kind"; sleep 1
+    done; done
+    for name in Plain Upright Game; do
+        title "recent, $name, opened on the phone and then on the desktop"
+        launch 0 -n "com.example.foreign.recent/com.example.foreign.$name"; sleep 4
+        launch "$VD_ID" -n "com.example.foreign.recent/com.example.foreign.$name"; sleep 4; handle com.example.foreign.recent "$name"
+        sh_ am force-stop com.example.foreign.recent; sleep 1
+    done
+    stop_scrcpy
+}
+
+taskbar_there() { sh_ "dumpsys window windows | grep -E '^ *(Window #|mDisplayId=)'" | awk -v d="mDisplayId=$VD_ID" '/Window #/ { t = /Taskbar/ } $1 == d && t { f = 1 } END { print f ? "taskbar window" : "no taskbar window" }'; }
+taskbar_state() { echo "$(taskbar_there) | launcher: $(sh_ dumpsys activity service TouchInteractionService 2> /dev/null | grep -iE 'FLAG_TASKBAR_HIDDEN|FLAG_STASHED_DEVICE_LOCKED|^ *mState=|appliedState' | sort -u | head -4 | paste -sd' ' | cut -c1-300)"; }
+
+# The phone's button itself, not a key that somebody injects.
+press_power() { "$ADB" emu event send EV_KEY:KEY_POWER:1 > /dev/null; sleep 0.1; "$ADB" emu event send EV_KEY:KEY_POWER:0 > /dev/null; }
+
+button() {
+    title "button: the phone's power button while the desktop is open"
+    sh_ id; sh_ ls -l /dev/input; sh_ getevent -lp | grep -E 'add device|name:|KEY_POWER'
+    sh_ locksettings set-pin 1234; sh_ settings put global stay_on_while_plugged_in 7
+    # shellcheck disable=SC2086
+    start_scrcpy button $DESKTOP
+    apps "$VD_ID" > /dev/null; now; taskbar_state; shot button-before
+    title "how it is reported, line by line as it happens?"
+    "$ADB" shell "getevent -lqt | grep --line-buffered KEY_POWER" > "$OUT/button.txt" 2>&1 & local listener=$!
+    sleep 2; sh_ settings put global power_button_short_press 0; sleep 1
+    for n in 1 2 3; do press_power; sleep 1.5; echo "press $n: $(wc -l < "$OUT/button.txt") lines"; done; cat "$OUT/button.txt"
+    kill $listener 2> /dev/null; now; taskbar_state
+    title "the button does nothing by itself, the panel is switched off instead"
+    sh_ cmd display power-off 0; sleep 4; now; taskbar_state; shot button-panel-off
+    title "with the button as Android has it, while the panel is dark"
+    sh_ settings delete global power_button_short_press; sleep 1; press_power; sleep 4; now; taskbar_state; shot button-asleep
+    press_power; sleep 4; now; taskbar_state; phone_shot button-woken
+    sh_ cmd display power-reset 0; sleep 2; now
+    title "with the button as Android has it, while the panel is lit"
+    sh_ wm dismiss-keyguard; sleep 1; sh_ input text 1234; sh_ input keyevent 66; sleep 5; now; taskbar_state
+    press_power; sleep 5; now; taskbar_state; shot button-usual
+    sh_ input keyevent 224; stop_scrcpy; sh_ locksettings clear --old 1234
+}
+
+pace() {
+    title "pace: how evenly do pictures come?"
+    install_foreign; sh_ cmd display get-displays | cut -c1-900 | head -4
+    local load what fps status
+    status='cmd display get-displays; dumpsys power; dumpsys window policy; dumpsys activity containers'
+    for fps in 60 120; do
+        # shellcheck disable=SC2086
+        start_scrcpy "pace$fps" $DESKTOP --max-fps=$fps
+        apps "$VD_ID" > /dev/null; launch "$VD_ID" -n com.example.foreign.recent/com.example.foreign.Pace; sleep 4
+        sh_ dumpsys display | grep -iE 'mRequestedRefreshRate|renderFrameRate' | grep -oiE '(mRequestedRefreshRate=|renderFrameRate )[0-9.]+' | sort | uniq -c
+        for load in "" "$status > /dev/null; dumpsys window windows | grep -cE '^ *(Window #|mDisplayId=)'" "$status > /dev/null"; do
+            title "$fps, the phone is asked every second: ${load:-nothing}"; clear_log
+            if [ -n "$load" ]; then "$ADB" shell "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do $load; sleep 1; done" > /dev/null & fi
+            sleep 17; "$ADB" logcat -d -s Pace:I | sed -n 's/.*Pace *: /    /p'; grep -a ' fps' "$LOG" | tail -4 | sed 's/^/    /'; wait_quiet
+        done
+        stop_scrcpy
+    done
+    for what in "dumpsys activity containers" "dumpsys window windows" "dumpsys window policy" "dumpsys power" "cmd display get-displays"; do
+        echo "$what: $(sh_ "s=\$(date +%s%N); for i in 1 2 3 4 5; do $what > /dev/null; done; e=\$(date +%s%N); echo \$(((e - s) / 5000000)) ms") $(sh_ "$what | wc -c") bytes"
+    done
+}
+wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$job"; done; }
+
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|keep|panel|killed|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|keep|panel|killed|lock|overlay|foreign|button|pace) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

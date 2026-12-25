@@ -1,0 +1,88 @@
+diff --git a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
+index a68c105d..40517ed0 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
++++ b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
+@@ -65,6 +65,7 @@ public class NewDisplayCapture extends SurfaceCapture {
+     private final boolean vdDesktopMode;
+     private final String vdName;
+     private final boolean flexDisplay;
++    private final float maxFps;
+ 
+     private VideoConstraints videoConstraints;
+ 
+@@ -106,6 +107,7 @@ public class NewDisplayCapture extends SurfaceCapture {
+         }
+         this.vdName = options.getVDName();
+         this.flexDisplay = options.getFlexDisplay();
++        this.maxFps = options.getMaxFps();
+ 
+         if (flexDisplay) {
+             tracker = new DisplayPropertiesTracker();
+@@ -272,8 +274,14 @@ public class NewDisplayCapture extends SurfaceCapture {
+                             | VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP;
+                 }
+             }
+-            VirtualDisplay vd = ServiceManager.getDisplayManager()
+-                    .createNewVirtualDisplay(vdName, displaySize.getWidth(), displaySize.getHeight(), dpi, surface, flags);
++            VirtualDisplay vd;
++            if (contentModeSwitch && maxFps > 0) {
++                vd = ServiceManager.getDisplayManager()
++                        .createNewVirtualDisplay(vdName, displaySize.getWidth(), displaySize.getHeight(), dpi, surface, flags, maxFps);
++            } else {
++                vd = ServiceManager.getDisplayManager()
++                        .createNewVirtualDisplay(vdName, displaySize.getWidth(), displaySize.getHeight(), dpi, surface, flags);
++            }
+             setCurrentVirtualDisplay(vd); // used for client resize
+             int virtualDisplayId = vd.getDisplay().getDisplayId();
+             Ln.i("New display: " + displaySize.getWidth() + "x" + displaySize.getHeight() + "/" + dpi + " (id=" + virtualDisplayId + ")");
+diff --git a/server/src/main/java/com/genymobile/scrcpy/video/SurfaceEncoder.java b/server/src/main/java/com/genymobile/scrcpy/video/SurfaceEncoder.java
+index 12255fbc..54d72182 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/video/SurfaceEncoder.java
++++ b/server/src/main/java/com/genymobile/scrcpy/video/SurfaceEncoder.java
+@@ -318,7 +318,8 @@ public class SurfaceEncoder implements AsyncProcessor {
+         format.setString(MediaFormat.KEY_MIME, videoMimeType);
+         format.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
+         // must be present to configure the encoder, but does not impact the actual frame rate, which is variable
+-        format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
++        // Modified for PixelDesktopBridge: but the encoder divides the bit rate by it.
++        format.setInteger(MediaFormat.KEY_FRAME_RATE, Math.max(60, Math.round(maxFps)));
+         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+         if (Build.VERSION.SDK_INT >= AndroidVersions.API_24_ANDROID_7_0) {
+             format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+diff --git a/server/src/main/java/com/genymobile/scrcpy/wrappers/DisplayManager.java b/server/src/main/java/com/genymobile/scrcpy/wrappers/DisplayManager.java
+index c62089ca..072b2317 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/wrappers/DisplayManager.java
++++ b/server/src/main/java/com/genymobile/scrcpy/wrappers/DisplayManager.java
+@@ -11,6 +11,7 @@ import android.annotation.SuppressLint;
+ import android.annotation.TargetApi;
+ import android.content.Context;
+ import android.hardware.display.VirtualDisplay;
++import android.hardware.display.VirtualDisplayConfig;
+ import android.os.Handler;
+ import android.view.Display;
+ import android.view.Surface;
+@@ -183,6 +184,24 @@ public final class DisplayManager {
+         return dm.createVirtualDisplay(name, width, height, dpi, surface, flags);
+     }
+ 
++    /**
++     * Modified for PixelDesktopBridge: tells Android how many pictures per second are wanted. Otherwise it tells every app that there are 60.
++     */
++    @TargetApi(AndroidVersions.API_34_ANDROID_14)
++    public VirtualDisplay createNewVirtualDisplay(String name, int width, int height, int dpi, Surface surface, int flags, float refreshRate)
++            throws Exception {
++        Constructor<android.hardware.display.DisplayManager> ctor = android.hardware.display.DisplayManager.class.getDeclaredConstructor(
++                Context.class);
++        ctor.setAccessible(true);
++        android.hardware.display.DisplayManager dm = ctor.newInstance(FakeContext.get());
++        VirtualDisplayConfig config = new VirtualDisplayConfig.Builder(name, width, height, dpi)
++                .setSurface(surface)
++                .setFlags(flags)
++                .setRequestedRefreshRate(refreshRate)
++                .build();
++        return dm.createVirtualDisplay(config);
++    }
++
+     private Method getRequestDisplayPowerMethod() throws NoSuchMethodException {
+         if (requestDisplayPowerMethod == null) {
+             requestDisplayPowerMethod = manager.getClass().getMethod("requestDisplayPower", int.class, boolean.class);

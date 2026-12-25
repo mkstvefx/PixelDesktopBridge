@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Behaves like apps from other companies do, see build.sh. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.foreign">
+  <application android:label="Foreign" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+    <activity android:name=".Plain" android:exported="true" android:label="Plain" android:taskAffinity="foreign.plain">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <!-- Like many social and banking apps: made for a phone that is held upright. -->
+    <activity android:name=".Upright" android:exported="true" android:label="Upright" android:taskAffinity="foreign.upright"
+        android:resizeableActivity="false" android:screenOrientation="portrait" />
+    <!-- Like games and video players: sideways and without the system's bars. -->
+    <activity android:name=".Game" android:exported="true" android:label="Game" android:taskAffinity="foreign.game"
+        android:resizeableActivity="false" android:screenOrientation="sensorLandscape" />
+    <!-- Draws something else in every picture and writes down how evenly the pictures came. -->
+    <activity android:name=".Pace" android:exported="true" android:label="Pace" android:taskAffinity="foreign.pace" />
+  </application>
+</manifest>

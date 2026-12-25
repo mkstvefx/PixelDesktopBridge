@@ -43,7 +43,7 @@ emulator -version | sed -n 1p
 df -h / "$HOME" | sed -n '1,3p'
 echo "::endgroup::"
 
-nohup emulator -avd pdb -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$GPU" "${FEATURES[@]}" \
+nohup emulator -avd pdb -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$GPU" -vsync-rate "${VSYNC_RATE:-60}" "${FEATURES[@]}" \
     -camera-back none -camera-front none -memory 6144 -cores 4 > emulator.log 2>&1 &
 EMULATOR=$!
 
