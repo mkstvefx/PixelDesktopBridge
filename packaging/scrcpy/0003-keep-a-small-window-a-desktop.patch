@@ -1,0 +1,86 @@
+diff --git a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
+index 732fbb16..a68c105d 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
++++ b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
+@@ -15,6 +15,7 @@ import com.genymobile.scrcpy.opengl.AffineOpenGLFilter;
+ import com.genymobile.scrcpy.opengl.OpenGLFilter;
+ import com.genymobile.scrcpy.opengl.OpenGLRunner;
+ import com.genymobile.scrcpy.util.AffineMatrix;
++import com.genymobile.scrcpy.util.Command;
+ import com.genymobile.scrcpy.util.Ln;
+ import com.genymobile.scrcpy.wrappers.ServiceManager;
+ 
+@@ -77,6 +78,15 @@ public class NewDisplayCapture extends SurfaceCapture {
+ 
+     private int dpi;
+ 
++    // Modified for PixelDesktopBridge: below 600 dp Android arranges a display like a phone, without a taskbar and without title bars. So a desktop
++    // that follows its window is drawn smaller where the window has no room for it. This is the density it has where there is room.
++    private static final int SMALLEST_DESKTOP_DP = 600;
++    private static final int SMALLEST_DENSITY = 72; // Android refuses less
++    private int wantedDpi;
++    private int appliedDpi;
++    private int previousDpi; // may still be reported right after a change
++    private boolean isDpiForced;
++
+     public NewDisplayCapture(VirtualDisplayListener vdListener, Options options) {
+         this.vdListener = vdListener;
+         this.newDisplay = options.getNewDisplay();
+@@ -164,6 +174,13 @@ public class NewDisplayCapture extends SurfaceCapture {
+                 dpi = scaleDpi(mainDisplaySize, mainDisplayDpi, displaySize);
+             }
+ 
++            if (flexDisplay && vdDesktopMode) {
++                wantedDpi = dpi;
++                dpi = limitDpi(wantedDpi, displaySize);
++                appliedDpi = dpi;
++                previousDpi = dpi;
++            }
++
+             displayRotation = 0;
+             // Set the current display properties to avoid an unnecessary capture reset
+             displayMonitor.setSessionDisplayProperties(new DisplayProperties(displaySize, displayRotation));
+@@ -350,6 +367,22 @@ public class NewDisplayCapture extends SurfaceCapture {
+         return initialDpi * num / den;
+     }
+ 
++    private static int limitDpi(int dpi, Size size) {
++        int shortSide = Math.min(size.getWidth(), size.getHeight());
++        return Math.min(dpi, Math.max(shortSide * 160 / SMALLEST_DESKTOP_DP, SMALLEST_DENSITY));
++    }
++
++    /**
++     * Sets a density that takes precedence over the one of the virtual display, like the one it replaces.
++     */
++    private static void forceDpi(int displayId, int dpi) {
++        try {
++            Command.exec("wm", "density", String.valueOf(dpi), "-d", String.valueOf(displayId));
++        } catch (IOException | InterruptedException e) {
++            Ln.w("Could not set the density of the display", e);
++        }
++    }
++
+     public void requestResize(int width, int height) {
+         if (!flexDisplay) {
+             throw new IllegalStateException("Cannot resize a non-flex display");
+@@ -396,6 +429,20 @@ public class NewDisplayCapture extends SurfaceCapture {
+             }
+             tracker.pushClientRequest(new DisplayProperties(size, displayRotation));
+ 
++            if (vdDesktopMode) {
++                if (dpi != appliedDpi && dpi != previousDpi) {
++                    // The computer has set another one with "wm density" in the meantime.
++                    wantedDpi = dpi;
++                    isDpiForced = true;
++                }
++                previousDpi = appliedDpi;
++                appliedDpi = limitDpi(wantedDpi, size);
++                if (isDpiForced && appliedDpi != dpi) {
++                    forceDpi(displayId, appliedDpi);
++                }
++                dpi = appliedDpi;
++            }
++
+             // Although the display size (as detected by the DisplayMonitor) is rotated, the virtual display itself is not
+             Size vdSize = (displayRotation % 2) == 0 ? size : size.rotate();
+             virtualDisplay.resize(vdSize.getWidth(), vdSize.getHeight(), dpi);

@@ -8,7 +8,7 @@
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
-# Scenarios: device flags desktop input edit pair taskbar flex sizes sound keep panel power killed lock overlay
+# Scenarios: device flags desktop input edit pair taskbar flex small sizes sound keep panel power killed lock overlay
 set -uo pipefail
 
 : "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"
@@ -436,6 +436,35 @@ flex() {
     stop_scrcpy
 }
 
+surroundings() { # what decides whether this is a desktop: size, density, taskbar, title bars
+    echo "$(sh_ wm size -d "$VD_ID" | tail -1), $(sh_ wm density -d "$VD_ID" | paste -sd' ')"
+    windows | grep "display $VD_ID "
+    sh_ dumpsys window windows | awk -v d="mDisplayId=$VD_ID" '/^ *Window #/ { w = $0; sub(/.*u0 /, "", w); sub(/}:.*/, "", w) }
+        $1 == d && w ~ /[Tt]askbar|[Nn]av/ { s = 1; n = w } /^ *mFrame|^ *Frames:/ && s { print "  bar: " n " " $0; s = 0 }' | cut -c1-160
+}
+
+small() {
+    title "small: does the desktop stay one in a small window?"
+    local server mode size
+    for server in "$SCRCPY_DIR/scrcpy-server" "$SCRCPY_SERVER_PATH"; do for mode in gestural threebutton; do
+        title "server $server, navigation $mode"
+        sh_ cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$mode; sleep 4
+        SCRCPY_SERVER_PATH=$server start_scrcpy small --new-display=1600x900/200 --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake --flex-display
+        launch "$VD_ID" -n com.android.settings/.Settings; sleep 4; launch "$VD_ID" -a android.settings.APP_SEARCH_SETTINGS; sleep 3
+        surroundings; shot "small-$mode-start"
+        for size in "1300 760" "1300 749" "1200 700" "900 500" "600 400" "1600 900"; do
+            # shellcheck disable=SC2086
+            xdotool windowsize "$W" $size; sleep 7; echo "--- window $size"; surroundings
+            case $size in "1200 700"|"900 500"|"1600 900") shot "small-$mode-${size% *}" ;; esac
+        done
+        echo "--- another scale, chosen on the computer, and a small window again"
+        sh_ wm density 160 -d "$VD_ID"; sleep 4; surroundings
+        xdotool windowsize "$W" 900 500; sleep 7; surroundings
+        stop_scrcpy
+    done; done
+    sh_ cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
+}
+
 sizes() {
     title "sizes: every resolution that the application offers"
     local size width height l t r b x y moved WIDTH HEIGHT
@@ -635,7 +664,7 @@ overlay() {
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|sizes|sound|keep|panel|killed|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|sizes|sound|keep|panel|killed|lock|overlay) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac
