@@ -750,33 +750,30 @@ wallpaper() {
     echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"; stop_scrcpy
 }
 
-# What is needed to bring a desktop back as it was, also after a restart of the phone?
+# How can a window be minimized and maximized the way a person does it?
 workspace() {
     title "workspace"
-    local store=/data/user_de/0/com.android.shell/files/pdb-test a b c
-    title "a place on the phone that no app can read"
-    sh_ "mkdir -p $store && chmod 700 $store && echo hello > $store/x && sync && ls -ldZ $store; cat $store/x; id"
-    sh_ "run-as com.android.shell ls 2>&1 | head -2; ls -ldZ /data/user_de/0/com.android.shell /data/user_de/0/com.android.shell/files /data/local/tmp"
-    start_scrcpy workspace $DESKTOP; apps "$VD_ID" | tail -1; sleep 2; windows
+    local a b root
+    button_at() { # task, part of the name of the button: its middle, inside of the window of the task
+        local l t r e; read -r l t r e <<< "$(edges "$(windows | awk -v t="$1" '$3 == "task" && $4 == t { print $6 }')")"
+        sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null; sh_ cat /data/local/tmp/ui.xml | grep -oE '<node [^>]*resource-id="[^"]*'"$2"'[^"]*"[^>]*bounds="[^"]*"' | sed -E 's/.*bounds="([^"]*)".*/\1/' | tr -c '0-9\n' ' ' \
+            | awk -v l="$l" -v t="$t" -v r="$r" '{ x = int(($1 + $3) / 2); y = int(($2 + $4) / 2); if (x > l && x < r && y >= t && y < t + 80) { print x, y; exit } }'
+    }
+    start_scrcpy workspace $DESKTOP; launch "$VD_ID" -a android.settings.SETTINGS; sleep 5; launch "$VD_ID" -n com.google.android.deskclock/com.android.deskclock.DeskClock; sleep 5; windows
     a=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "task" && /settings/ { print $4; exit }'); b=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "task" && /deskclock/ { print $4; exit }')
-    title "another activity of an app, another size, minimized and maximized with Android's own shortcuts"
-    launch "$VD_ID" -a android.settings.WIFI_SETTINGS; sleep 3; sh_ am task resize "$a" 100 100 1100 800; sleep 2; windows
-    sh_ "input -d $VD_ID keycombination 117 69"; sleep 3; echo "after Meta and minus:"; windows
-    sh_ "input -d $VD_ID keycombination 117 70"; sleep 3; echo "after Meta and equals:"; windows; shot workspace-before
-    title "the desktop is gone"; stop_scrcpy; sleep 2; windows
-    title "it is back"; start_scrcpy workspace2 $DESKTOP; helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
-    echo "place $VD_ID $b com.google.android.deskclock 700 200 1500 900" >&8; sleep 5; said workspace '^(ok|error)'
-    echo "place $VD_ID $a com.android.settings 100 100 1100 800" >&8; sleep 5; said workspace '^(ok|error)'; windows; shot workspace-back
-    sh_ "input -d $VD_ID keycombination 117 69"; sleep 3; echo "after Meta and minus:"; windows
-    echo "place $VD_ID $a com.android.settings 300 150 1300 850" >&8; sleep 5; said workspace '^(ok|error)'; echo "a minimized one is placed again:"; windows
-    echo "place $VD_ID 99999 com.example.missing 1 1 900 900" >&8; sleep 5; said workspace '^(ok|error)'
-    echo "place $VD_ID 99999 com.google.android.deskclock 200 200 1000 900" >&8; sleep 5; said workspace '^(ok|error)'; windows
-    exec 8>&-; wait "$HELPER"; stop_scrcpy; sleep 2; sh_ dumpsys activity recents | grep -E 'Recent #|persistentId' | cut -c1-160 | head -12
-    title "after a restart of the phone"; sleep 12; restart_phone; sh_ "cat $store/x; rm -r $store"; windows; sh_ dumpsys activity recents | grep -E 'Recent #' | cut -c1-160 | head -8
-    start_scrcpy workspace3 $DESKTOP; helper workspace3 Workspace; exec 8> "$OUT/workspace3.in"; said workspace3 '^(ready|error)'
-    echo "place $VD_ID $b com.google.android.deskclock 700 200 1500 900" >&8; sleep 5; said workspace3 '^(ok|error)'
-    echo "place $VD_ID $a com.android.settings 100 100 1100 800" >&8; sleep 5; said workspace3 '^(ok|error)'; windows; shot workspace-restarted; taskbar_there
-    "$ADB" logcat -d | grep -E 'FATAL|AndroidRuntime' | cut -c1-200 | tail -8; exec 8>&-; wait "$HELPER"; stop_scrcpy
+    sh_ am task resize "$b" 700 200 1500 900; sleep 2
+    title "the buttons of the title bar"; sh_ uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null; sh_ cat /data/local/tmp/ui.xml | grep -oE '<(display|window) [^>]*>|resource-id="com.android.systemui[^"]*"[^>]*bounds="[^"]*"' | grep -oE '<display.*|<window [^>]{0,160}|resource-id="[^"]*"|bounds=.*' | paste -sd' ' | cut -c1-2500
+    title "maximize"; local at; at=$(button_at "$b" maximize); echo "button: $at"; [ -z "$at" ] || sh_ "input -d $VD_ID tap $at"; sleep 3; windows
+    title "and back"; at=$(button_at "$b" maximize); echo "button: $at"; [ -z "$at" ] || sh_ "input -d $VD_ID tap $at"; sleep 3; windows
+    title "minimize"; at=$(button_at "$b" minimize); echo "button: $at"; [ -z "$at" ] || sh_ "input -d $VD_ID tap $at"; sleep 3; windows; shot workspace-minimized
+    sh_ dumpsys activity containers | grep -E 'Display |Task=' | cut -c1-150
+    title "back again"; helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
+    echo "place $VD_ID $b com.google.android.deskclock 300 150 1300 850" >&8; sleep 5; said workspace '^(ok|error)'; windows
+    title "shortcuts, held for longer"; sh_ "input keyboard -d $VD_ID keycombination -t 300 117 69"; sleep 3; windows | head -3
+    title "handed to the place for minimized windows"; root=$(sh_ dumpsys activity containers | grep -oE 'Task=[0-9]+\(MinimizedDesk[^)]*' | tail -1); echo "$root"
+    exec 8>&-; wait "$HELPER"
+    title "the desktop is gone, the phone is locked for a moment, and it is back"; stop_scrcpy; sleep 3; windows; sh_ dumpsys activity recents | grep -E 'Recent #' | cut -c1-160 | head -8
+    sh_ dumpsys activity containers | grep -E 'Display |Task=' | cut -c1-150 | head -20
 }
 
 record() { # name: records what the computer plays for 5 s
