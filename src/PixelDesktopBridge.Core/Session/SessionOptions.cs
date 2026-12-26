@@ -55,7 +55,10 @@ public sealed record SessionTimings
     /// <summary>Between two looks at whether a taskbar that was there is still there.</summary>
     public TimeSpan TaskbarAgain { get; init; } = TimeSpan.FromSeconds(15);
 
-    /// <summary>Between two looks at whether the desktop window has been maximized.</summary>
+    /// <summary>How long the desktop may take to follow its window. The client's own memory for sizes ends after 3 seconds.</summary>
+    public TimeSpan Follow { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Between two looks at the desktop window: how large it is, and whether it has been maximized.</summary>
     public TimeSpan Maximize { get; init; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>Between two looks at the phone while waiting for something to happen.</summary>

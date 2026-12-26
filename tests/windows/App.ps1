@@ -166,6 +166,12 @@ function Get-AllText {
     (Get-AppWindow).FindAll([System.Windows.Automation.TreeScope]::Descendants, $isText) | ForEach-Object { $_.Current.Name } | Where-Object { $_ }
 }
 
+# How many lines of the application's log match.
+function Get-LogCount([string]$Pattern) {
+    $log = Get-ChildItem "$env:LOCALAPPDATA\PixelDesktopBridge\logs" | Sort-Object LastWriteTime | Select-Object -Last 1
+    @(Select-String -LiteralPath $log.FullName -Pattern $Pattern).Count
+}
+
 # What the application wrote down, whatever happened to it.
 function Show-AppLog([int]$Lines = 80) {
     '::group::log of PixelDesktopBridge'

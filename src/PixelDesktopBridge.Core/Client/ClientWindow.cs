@@ -66,6 +66,26 @@ internal static partial class ClientWindow
         return ClientToScreen(window, ref corner) ? new WindowPlacement(corner.X, corner.Y, client.Right, client.Bottom) : null;
     }
 
+    /// <summary>How large the picture is, also in fullscreen, or null while the window is minimized.</summary>
+    public static (int Width, int Height)? GetSize(nint window) =>
+        !OperatingSystem.IsWindows() || window == 0 || IsIconic(window) || !GetClientRect(window, out Rect client) || client.Right <= 0
+            || client.Bottom <= 0 ? null : (client.Right, client.Bottom);
+
+    /// <summary>Makes the client tell the phone its size again: it only does so when the size changes, so it changes by one pixel and back.</summary>
+    public static void RepeatSize(nint window)
+    {
+        // The window neither moves nor comes to the front, and one that does not respond is not waited for.
+        const uint NoMove = 0x2, NoOrder = 0x4, NoActivate = 0x10, NoOwnerOrder = 0x200, DoNotWait = 0x4000;
+        const uint Flags = NoMove | NoOrder | NoActivate | NoOwnerOrder | DoNotWait;
+        if (OperatingSystem.IsWindows() && window != 0 && GetWindowRect(window, out Rect outer))
+        {
+            int width = outer.Right - outer.Left;
+            int height = outer.Bottom - outer.Top;
+            SetWindowPos(window, 0, 0, 0, width, height - 1, Flags);
+            SetWindowPos(window, 0, 0, 0, width, height, Flags);
+        }
+    }
+
     [SupportedOSPlatform("windows")]
     private static bool PressF11()
     {
@@ -125,6 +145,16 @@ internal static partial class ClientWindow
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetClientRect(nint window, out Rect rect);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint window, out Rect rect);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

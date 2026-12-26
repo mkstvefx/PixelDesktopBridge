@@ -646,8 +646,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 await SwitchPanelAsync(guardian, on: false, alive.Token).ConfigureAwait(false);
             }
 
-            Task filling = FillScreenAsync(alive.Token);
-            await WatchAsync(display, optionsChanged, alive.Token).ConfigureAwait(false);
+            var sizes = new SizeWatch(_timings.Follow, TimeProvider.System);
+            Task filling = FillScreenAsync(sizes, alive.Token);
+            await WatchAsync(display, options.FollowsWindow ? sizes : null, optionsChanged, alive.Token).ConfigureAwait(false);
             await alive.CancelAsync().ConfigureAwait(false);
             await filling.ConfigureAwait(false);
             return true;
@@ -963,7 +964,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
     }
 
     /// <summary>Keeps the state up to date. Returns when other options are to be used.</summary>
-    private async Task WatchAsync(int display, Task optionsChanged, CancellationToken alive)
+    private async Task WatchAsync(int display, SizeWatch? sizes, Task optionsChanged, CancellationToken alive)
     {
         var lost = new Dictionary<int, int>();
         long? missingSince = null; // the first look at which it was not there
@@ -978,8 +979,15 @@ public sealed partial class DesktopSession : IAsyncDisposable
             try
             {
                 int switches = CountPanelSwitches();
+                long asked = Stopwatch.GetTimestamp();
                 PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
                 Observe(status, display, switches);
+                if (status.FindDisplay(display) is { } desktop && sizes?.HasMissedChange(desktop, asked) == true)
+                {
+                    LogMissedSize(desktop.Width, desktop.Height);
+                    ClientWindow.RepeatSize(GetWindow());
+                }
+
                 DisplayWindows? windows = status.FindWindows(display);
                 _windowsToBringBack = windows?.Windows ?? [];
                 bool isMoving = await FindLostWindowsAsync(windows, lost, alive).ConfigureAwait(false);
@@ -1248,12 +1256,13 @@ public sealed partial class DesktopSession : IAsyncDisposable
     /// Windows keeps its taskbar next to a maximized window. Android's desktop has one of its own, so somebody who maximizes it
     /// gets all of the screen. Never throws.
     /// </summary>
-    private async Task FillScreenAsync(CancellationToken alive)
+    private async Task FillScreenAsync(SizeWatch sizes, CancellationToken alive)
     {
         bool wasMaximized = true;
         while (!alive.IsCancellationRequested)
         {
             nint window = GetWindow();
+            sizes.See(ClientWindow.GetSize(window));
             if (ClientWindow.IsMaximized(window) is { } isMaximized)
             {
                 if (isMaximized && !wasMaximized && GetOptions().MaximizesToFullscreen)
@@ -1343,6 +1352,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Warning, "The phone does not let its power button be used for its screen only. It works as usual.")]
     private partial void LogPowerButtonRefused();
+
+    [LoggerMessage(LogLevel.Information, "The desktop has stayed at {Width}x{Height} although its window has another size. Telling the phone again.")]
+    private partial void LogMissedSize(int width, int height);
 
     [LoggerMessage(LogLevel.Information, "An app has opened in fullscreen. It gets a window on desk {Desk}.")]
     private partial void LogFullscreenWindow(int desk);

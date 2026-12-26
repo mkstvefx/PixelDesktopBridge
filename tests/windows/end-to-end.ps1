@@ -220,6 +220,26 @@ try {
         # A size that arrives late from the phone would undo the next change.
         Assert-Soon 'and Android has its former size' { $now = Get-Desktop; $now.Width -eq $first.Width -and $now.Height -eq $first.Height } 30
 
+        # The client keeps a change of the window to itself if a picture of the same size has just arrived. So that picture is waited for here,
+        # with the window in the other size, and then the window goes back to it.
+        $small = "$($first.Width)x$($first.Height)"
+        foreach ($case in @{ What = 'a window'; Size = $small; Other = '1920x1080' }, @{ What = 'the full screen'; Size = '1920x1080'; Other = $small }) {
+            Send-Keys Ctrl+Shift+F11
+            Assert-Soon "from $($case.What) to $($case.Other)" { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq $case.Other } 30
+            Start-Sleep 5; $pictures = Get-LogCount "Texture: $($case.Size)$"; $repairs = Get-LogCount 'although its window has another size'
+            Send-Keys Ctrl+Shift+F11
+            Assert-Soon 'back' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq $case.Size } 30
+            Send-Keys Ctrl+Shift+F11
+            $begin = Get-Date; while ((Get-LogCount "Texture: $($case.Size)$") -eq $pictures -and ((Get-Date) - $begin).TotalSeconds -lt 8) { Start-Sleep -Milliseconds 100 }
+            "the picture came after $([int]((Get-Date) - $begin).TotalMilliseconds) ms"
+            Send-Keys Ctrl+Shift+F11; Start-Sleep 4
+            Assert-Soon "the desktop keeps to $($case.What) that changes quickly" { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq $case.Size } 30
+            "told the phone again: $((Get-LogCount 'although its window has another size') - $repairs) times"
+            if ($case.Size -eq $small) { Send-Keys Ctrl+Shift+F11; Assert-Soon 'the full screen again' { (Get-Desktop).Width -eq 1920 } 30; Start-Sleep 4 }
+        }
+        Start-Sleep 4; Send-Keys Ctrl+Shift+F11
+        Assert-Soon 'and a window at the end' { -not (Test-Fullscreen) -and (Get-Desktop).Width -eq $first.Width } 30
+
         # In a small window the desktop stays one, with smaller things on it, and grows again with the window.
         $size = $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
         $before = $window.Current.BoundingRectangle
