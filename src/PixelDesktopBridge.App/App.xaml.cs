@@ -35,6 +35,7 @@ public sealed partial class App : Application
         {
             ProgramFolder = Path.Combine(AppContext.BaseDirectory, "scrcpy"),
             DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PixelDesktopBridge"),
+            CanPlaySound = SoundOutput.IsThere,
             GetScreens = () => Monitors.Read(handle),
 
             // For development and for the tests that run without a phone.

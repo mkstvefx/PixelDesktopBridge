@@ -57,8 +57,11 @@ internal sealed class FakeEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>Whether the application can see that this computer has something that plays sound.</summary>
+    public bool HasSoundOutput { get; set; } = true;
+
     public SessionServices Services(ClientInstallation? installation = null, SessionTimings? timings = null) =>
-        new(Adb, Monitor, new PhoneShell(Adb), installation ?? FakeClient.Installation, Log) { Timings = timings ?? Fast, Wallpaper = Wallpaper, Workspaces = Workspaces };
+        new(Adb, Monitor, new PhoneShell(Adb), installation ?? FakeClient.Installation, Log) { Timings = timings ?? Fast, Wallpaper = Wallpaper, Workspaces = Workspaces, CanPlaySound = () => HasSoundOutput };
 
     public async ValueTask DisposeAsync()
     {

@@ -245,6 +245,21 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
     }
 
     [Theory]
+    [InlineData(AudioTarget.Computer, true)]
+    [InlineData(AudioTarget.Both, true)]
+    [InlineData(AudioTarget.Phone, false)] // as the person wants it
+    public async Task A_computer_that_has_no_sound_output_opens_the_desktop_only_once(AudioTarget audio, bool isMentioned)
+    {
+        Phone.ComputerPlaysSound = Engine.HasSoundOutput = false;
+
+        DesktopSession session = await StartAsync(Options with { Client = Options.Client with { Audio = audio } });
+
+        SessionState state = await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Assert.Equal(isMentioned, state.IsSoundOnPhoneOnly);
+        Assert.Contains("--no-audio", Assert.Single(Phone.Clients).Arguments);
+    }
+
+    [Theory]
     [InlineData(AudioTarget.Computer, null, 25)]
     [InlineData(AudioTarget.Computer, 3, 3)]
     [InlineData(AudioTarget.Both, null, null)]

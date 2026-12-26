@@ -22,6 +22,9 @@ public sealed record EngineOptions
     /// <summary>The monitors of this computer, the one with the application's window first. Called on any thread.</summary>
     public required Func<IReadOnlyList<Screen>> GetScreens { get; init; }
 
+    /// <summary>Whether this computer has something that plays sound. Called on any thread.</summary>
+    public Func<bool> CanPlaySound { get; init; } = () => true;
+
     /// <summary>For development and tests only.</summary>
     public bool AcceptsEmulators { get; init; }
 
@@ -53,7 +56,7 @@ public sealed class Engine : IAsyncDisposable
         GetScreens = options.GetScreens;
         Updates = new UpdateSource(Path.Combine(options.DataFolder, "update"), Logger<UpdateSource>(), options.Web);
         Bridge = new Bridge(
-            new SessionServices(Adb, Monitor, Shell, Installation, Log) { Timings = options.Timings, Wallpaper = Wallpaper, Workspaces = new WorkspaceStorage(Adb, Logger<WorkspaceStorage>()) },
+            new SessionServices(Adb, Monitor, Shell, Installation, Log) { Timings = options.Timings, Wallpaper = Wallpaper, Workspaces = new WorkspaceStorage(Adb, Logger<WorkspaceStorage>()), CanPlaySound = options.CanPlaySound },
             Settings,
             Redactor,
             options.GetScreens)

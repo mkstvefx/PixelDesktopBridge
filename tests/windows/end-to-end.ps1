@@ -19,6 +19,7 @@ function Write-Failure($What) {
 
 # One part of the test. If it fails, the others can still find something out: they all begin with a phone that is ready.
 function Test-Part([string]$Title, [scriptblock]$Steps) {
+    if ($env:PDB_PARTS -and $Title -notmatch $env:PDB_PARTS) { "left out: $Title"; return }
     Write-Title $Title
     try { . $Steps }
     catch {
@@ -125,8 +126,19 @@ function Open-Desktop([switch]$New) {
     Wait-Text Situation 'The desktop is open' 120
 }
 
+# Everything Android knows about windows that should be there and are not, or cannot be seen.
+function Write-Desks {
+    '::group::the desks of Android'
+    'containers:'; Invoke-Phone 'dumpsys activity containers | grep -E "Display [0-9]+ name|Task=|ActivityRecord" | cut -c1-230'
+    'windows:'; Invoke-Phone 'dumpsys window windows | grep -E "^  Window #|mDisplayId=|mHasSurface|isOnScreen|isVisible" | cut -c1-200 | head -250'
+    'transitions:'; Invoke-Phone 'dumpsys activity service SystemUIService WMShell | grep -iE -A25 "ShellTransitions|^ *Transitions|DesktopRepository|DesktopUserRepositories|desk.*transition" | cut -c1-260 | head -260'
+    'what has happened:'; Invoke-Phone 'logcat -d -v time | grep -iE "ShellTransitions|TransitionController|WindowManager.*[tT]ransition|SyncTimeout|BLASTSync|ShellDesktopMode|DesktopTasksController|DesksTransition|DesksOrganizer|DesktopDisplay|FATAL|AndroidRuntime" | cut -c1-330 | tail -260'
+    '::endgroup::'
+}
+
 # Clicks "Resume previous session" and compares the desktop with the one before.
 function Resume-Desktop([string]$Before, [string]$What) {
+    $failed = $failures.Count
     Invoke-Element Dashboard
     Wait-Text Situation 'is ready$|^The desktop was closed$' 60
     Assert-That 'the button says so' ((Get-Text MainAction) -eq 'Resume previous session')
@@ -141,7 +153,7 @@ function Resume-Desktop([string]$Before, [string]$What) {
     } 60
     "before: $Before"; "now:    $script:now"; "the application says: $(Get-Text SituationText)"
     Assert-Soon 'its windows can be seen' { -not (Test-Color 0.5 0.3 { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 }) } 20
-    if ("$script:lastColor" -like '255 0 0') { Invoke-Phone 'dumpsys activity containers' | Where-Object { $_ -match 'Display \d+ name|Task=|ActivityRecord' } | ForEach-Object { $_.Substring(0, [Math]::Min(230, $_.Length)) } }
+    if ($failures.Count -gt $failed) { Write-Desks }
     # Exactly the picture that was chosen, by its checksum: the one the phone keeps, and the one the application shows now.
     $kept = (Invoke-Phone "grep -o '\`"wallpaper\`":\`"[0-9a-f]*' /data/user_de/0/com.android.shell/files/pixeldesktopbridge/default/session.json") -replace '.*"'
     $shown = (Get-ChildItem "$env:LOCALAPPDATA\PixelDesktopBridge" -Recurse -Filter 'wallpaper*' -File | Get-FileHash).Hash
@@ -342,7 +354,7 @@ try {
         Assert-Picture 'with a picture'
         Invoke-Element Desktop; [void](Show-Desktop); Save-Screen resolution
         $page = Get-AllText; '::group::page Desktop'; $page; '::endgroup::'
-        # scrcpy ends on a computer that cannot play sound, like this one. The application has to cope with that and to say so.
+        # This computer cannot play sound. The application has to cope with that and to say so.
         Assert-That 'the page says that Windows has no sound output' ("$page" -match 'no working sound output')
         Invoke-Element Settings; Start-Sleep 1
         Set-Choice Resolution 'Match the window (sharpest)'
@@ -370,7 +382,7 @@ try {
         $phone = Get-PhoneWallpaper; "the phone's: $phone"
         Open-Desktop -New # without the windows of the last one, which would cover it
         Assert-Soon 'the desktop shows the picture that comes with the application' { Test-Color 0.5 0.3 { param($c) $c.B -gt $c.R + 25 } } 30
-        $desktop = Get-Desktop # Only now: without a sound device, as on this computer, the first one is replaced after a moment.
+        $desktop = Get-Desktop
         Save-Screen wallpaper-original
 
         Invoke-Element Wallpaper; Invoke-Element ShowPictures
@@ -459,11 +471,13 @@ try {
         Resume-Desktop $before 'an application that knows nothing brings it back from the phone'
 
         # L
-        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 6
-        [void](& $Adb reboot); Start-Sleep 20
-        Wait-Text Situation 'is ready$' 400
-        Wait-Settled
-        Resume-Desktop $before 'it comes back after the phone was restarted'
+        foreach ($round in 1..[Math]::Max(1, [int]$env:PDB_RESTARTS)) {
+            [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 6
+            [void](& $Adb reboot); Start-Sleep 20
+            Wait-Text Situation 'is ready$' 400
+            Wait-Settled
+            Resume-Desktop $before "it comes back after the phone was restarted$(if ($round -gt 1) { ", round $round" })"
+        }
 
         # Without the window that covers all of it, the picture can be seen left of the others.
         Push-TitleButton contacts 146; Start-Sleep 4

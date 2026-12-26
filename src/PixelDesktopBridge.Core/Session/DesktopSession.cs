@@ -24,6 +24,12 @@ public sealed record SessionServices(
 
     /// <summary>Where the phone keeps the workspace. Without it nothing is saved.</summary>
     public WorkspaceStorage? Workspaces { get; init; }
+
+    /// <summary>
+    /// Whether this computer has something that plays sound. Without it the client gives up a moment after the desktop is there, and another one has to
+    /// open it again, which Android's own interface does not always survive.
+    /// </summary>
+    public Func<bool> CanPlaySound { get; init; } = () => true;
 }
 
 /// <summary>
@@ -641,6 +647,13 @@ public sealed partial class DesktopSession : IAsyncDisposable
         if (options.Audio == AudioTarget.Computer)
         {
             await PrepareVolumeAsync(stop).ConfigureAwait(false);
+        }
+
+        if (options.Audio != AudioTarget.Phone && !_services.CanPlaySound())
+        {
+            LogNoSoundOutput();
+            Update(s => s with { IsSoundOnPhoneOnly = true });
+            options = options with { Audio = AudioTarget.Phone };
         }
 
         await using ClientProcess client = StartClient(options);
@@ -1598,6 +1611,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Warning, "The phone's state could not be read: {Reason}")]
     private partial void LogNoStatus(string reason);
+
+    [LoggerMessage(LogLevel.Warning, "This computer has no sound output, so the phone plays the sound.")]
+    private partial void LogNoSoundOutput();
 
     [LoggerMessage(LogLevel.Warning, "Windows cannot play sound. The desktop opens again without it, and the phone plays the sound.")]
     private partial void LogNoSound();

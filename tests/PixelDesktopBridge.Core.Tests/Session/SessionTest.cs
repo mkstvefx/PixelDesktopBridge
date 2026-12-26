@@ -33,6 +33,8 @@ public abstract class SessionTest : IAsyncLifetime
 
     protected static SessionTimings Fast => FakeEngine.Fast;
 
+    private protected FakeEngine Engine => _engine;
+
     private protected FakePhone Phone => _engine.Phone;
 
     private protected TestLog Log => _engine.Log;

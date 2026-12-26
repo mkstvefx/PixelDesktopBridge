@@ -4,6 +4,13 @@ name: Build
 on:
   workflow_call: # from release.yml
   workflow_dispatch:
+    inputs:
+      parts:
+        description: Only these parts of the end-to-end test (a regular expression), to look into something. Empty for all.
+        default: ''
+      restarts:
+        description: How often the phone is restarted for the test of a desktop that comes back
+        default: '1'
   pull_request:
   push:
     paths-ignore: ['**.md', docs/**]
@@ -171,6 +178,9 @@ jobs:
         run: tests/android/boot-emulator.sh "system-images;android-${{ matrix.api }};google_apis;x86_64"
       - name: Use the application like a person
         shell: pwsh
+        env:
+          PDB_PARTS: ${{ inputs.parts }}
+          PDB_RESTARTS: ${{ inputs.restarts }}
         run: tests/windows/end-to-end.ps1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
