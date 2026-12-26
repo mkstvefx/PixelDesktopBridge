@@ -30,8 +30,9 @@ The results come from the application's own hardware test, which a script goes t
 [In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51872976806), with version 1.0.2, the job *End to end* passed completely
 with Android 17.0 and with 17.2.
 An [earlier run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51867615294) failed once: the desktop kept the size of the full screen after its
-window had quickly gone back to its former one. The application now notices that and tells the phone the size again. When it does so is covered by unit
-tests. That telling it helps has **not been seen yet**: the situation did not come up again, although *End to end* tries to bring it about.
+window had quickly gone back to its former one. The application now notices that and tells the phone the size again.
+[Since then](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51879456071) *End to end* brings that situation about. With Android 17.0 and with 17.2 the application had to
+tell the phone again, and the desktop then had the size of its window.
 Sometimes the taskbar is missing on a new desktop. In [a trial](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51851830580) that opened 318 desktops one after the other, that happened
 three times. Each time Android's launcher, which draws the taskbar, had not created it, and the launcher had crashed several times shortly before. The
 application notices, opens an empty desktop once more or starts the launcher again, and in all three cases the taskbar was there afterwards.
