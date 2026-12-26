@@ -28,6 +28,7 @@ public sealed record RestoredApp(string App, RestoredHow How, string? Reason = n
 /// <summary>Builds a saved workspace up again: opens its apps in its windows, in the order in which they lay on top of each other.</summary>
 internal sealed partial class WorkspaceRestorer(SessionServices services, string serial, ILogger logger)
 {
+    private const int PhoneScreen = 0;
     private const int Fullscreen = 1;
     private const int Freeform = 5;
 
@@ -55,7 +56,7 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         var failed = new List<SavedWindow>();
         PhoneDisplay desktop = await GetDesktopAsync(display, alive).ConfigureAwait(false);
         await using PhoneHelper helper = await StartHelperAsync(alive).ConfigureAwait(false);
-        await SettleAsync(helper, alive).ConfigureAwait(false);
+        await FreeAsync(helper, display, alive).ConfigureAwait(false);
         _earlier.UnionWith((await GetWindowsAsync(display, alive).ConfigureAwait(false)).Select(w => w.TaskId));
         AppWindow[] strangers = await FindStrangersAsync(workspace.Windows, display, alive).ConfigureAwait(false);
 
@@ -85,9 +86,74 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         }
 
         await SettleAsync(helper, alive).ConfigureAwait(false);
+        await MinimizeAgainAsync(helper, desktop, alive).ConfigureAwait(false);
         await ReopenAsync(helper, display, alive).ConfigureAwait(false);
         await CorrectAsync(display, alive).ConfigureAwait(false);
         return failed;
+    }
+
+    /// <summary>Minimizes windows that should be minimized and are not, for example because the app opened its window once more.</summary>
+    private async Task MinimizeAgainAsync(PhoneHelper helper, PhoneDisplay desktop, CancellationToken alive)
+    {
+        IReadOnlyList<AppWindow> windows = await GetWindowsAsync(desktop.Id, alive).ConfigureAwait(false);
+        FollowReplaced(windows);
+        foreach (AppWindow window in windows.Where(w => !w.IsMinimized && _placed.TryGetValue(w.TaskId, out SavedWindow? saved) && saved.State == SavedWindowState.Minimized))
+        {
+            await MinimizeAsync(helper, window.TaskId, desktop, alive).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// After a restart of the phone, Android 17 puts windows of earlier desktops onto the new one, and its window shell sometimes never hears of
+    /// them. Those are not drawn, or can be neither moved nor minimized. Once they have left the desktop, the shell takes notice of them again.
+    /// </summary>
+    private async Task FreeAsync(PhoneHelper helper, int display, CancellationToken alive)
+    {
+        await SettleAsync(helper, alive).ConfigureAwait(false);
+        AppWindow[] unknown = await FindUnknownAsync(null, display, alive).ConfigureAwait(false);
+        foreach (AppWindow window in unknown)
+        {
+            LogUnknown(window.Package);
+            try
+            {
+                await helper.AskAsync(
+                    string.Create(CultureInfo.InvariantCulture, $"place {PhoneScreen} {window.TaskId} {window.Package} {Fullscreen} 0 0 0 0"), OpenTimeout, null, alive).ConfigureAwait(false);
+            }
+            catch (AdbException e) when (e.Failure == AdbFailure.Rejected)
+            {
+                LogStays(window.Package, e.Message);
+            }
+
+            await SettleAsync(helper, alive).ConfigureAwait(false);
+        }
+
+        if (unknown.Length > 0)
+        {
+            await services.Shell.GoHomeAsync(serial, alive).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The windows on the desktop, or the one with this number, that Android's window shell does not know even after a while.</summary>
+    private async Task<AppWindow[]> FindUnknownAsync(int? task, int display, CancellationToken alive)
+    {
+        long since = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (true)
+        {
+            AppWindow[] windows =
+                [.. (await GetWindowsAsync(display, alive).ConfigureAwait(false)).Where(w => w is { IsFreeform: true, IsMinimized: false, IsLost: false } && (task ?? w.TaskId) == w.TaskId)];
+            if (windows.Length == 0 || await services.Shell.GetDeskTasksAsync(serial, alive).ConfigureAwait(false) is not { } known)
+            {
+                return [];
+            }
+
+            windows = [.. windows.Where(w => !known.Contains(w.TaskId))];
+            if (windows.Length == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(since) >= services.Timings.Move)
+            {
+                return windows;
+            }
+
+            await Task.Delay(services.Timings.Wait / 2, alive).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Opens windows once more that were minimized by mistake, and those above them, so that the order stays the same.</summary>
@@ -111,6 +177,8 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         if (strangers.Length > 0)
         {
             await using PhoneHelper helper = await StartHelperAsync(alive).ConfigureAwait(false);
+            await FreeAsync(helper, display, alive).ConfigureAwait(false);
+            strangers = await FindStrangersAsync([], display, alive).ConfigureAwait(false);
             await MinimizeAsync(helper, strangers, await GetDesktopAsync(display, alive).ConfigureAwait(false), alive).ConfigureAwait(false);
         }
     }
@@ -248,6 +316,17 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
             if (await FindAsync(window, isKept ? task : null, before, display, alive).ConfigureAwait(false) is { } shown)
             {
                 _placed[shown.TaskId] = window;
+                await SettleAsync(helper, alive).ConfigureAwait(false);
+                if (isKept && (await FindUnknownAsync(task, display, alive).ConfigureAwait(false)).Length > 0)
+                {
+                    // Nobody could see or use this window. What the app has stored stays, and it is reported as opened anew.
+                    LogUseless(window.Package);
+                    await helper.AskAsync(string.Create(CultureInfo.InvariantCulture, $"close {task} {window.Package}"), OpenTimeout, null, alive).ConfigureAwait(false);
+                    _placed.Remove(task);
+                    continue;
+                }
+
+                await WaitForReplacedAsync(display, alive).ConfigureAwait(false);
                 return new RestoredApp(name, isKept ? RestoredHow.Kept : RestoredHow.OpenedAnew);
             }
 
@@ -258,6 +337,15 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         }
 
         return new RestoredApp(name, RestoredHow.Failed, reason);
+    }
+
+    private async Task WaitForReplacedAsync(int display, CancellationToken alive)
+    {
+        long since = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (!FollowReplaced(await GetWindowsAsync(display, alive).ConfigureAwait(false)) && System.Diagnostics.Stopwatch.GetElapsedTime(since) < services.Timings.Move)
+        {
+            await Task.Delay(services.Timings.Wait / 4, alive).ConfigureAwait(false);
+        }
     }
 
     /// <summary>What Android answers says little about whether there is a window, so this looks.</summary>
@@ -377,6 +465,15 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
 
     [LoggerMessage(LogLevel.Warning, "Android did not minimize {Package}. Its window stays open.")]
     private partial void LogNotMinimized(string package);
+
+    [LoggerMessage(LogLevel.Information, "Android's window shell does not know the window of {Package}. Taking it off the desktop.")]
+    private partial void LogUnknown(string package);
+
+    [LoggerMessage(LogLevel.Warning, "The window of {Package} did not leave the desktop: {Reason}")]
+    private partial void LogStays(string package, string reason);
+
+    [LoggerMessage(LogLevel.Warning, "Android's window shell still does not know the window of {Package}. Opening the app anew.")]
+    private partial void LogUseless(string package);
 
     [LoggerMessage(LogLevel.Information, "Android is still moving windows. Going on without waiting any longer.")]
     private partial void LogNotSettled();

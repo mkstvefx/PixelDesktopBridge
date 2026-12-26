@@ -9,6 +9,8 @@ namespace PixelDesktopBridge.Core.Phone;
 /// </summary>
 public sealed class PhoneShell(AdbClient adb)
 {
+    internal const string DeskTasksCommand = "dumpsys activity service SystemUIService WMShell | grep -E '^ *(Desk Roots:|children=)'";
+
     public async Task<PhoneDetails> GetDetailsAsync(string serial, CancellationToken cancellationToken = default)
     {
         ShellResult result = await adb.ShellAsync(serial, PhoneDetails.Command, TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
@@ -142,6 +144,40 @@ public sealed class PhoneShell(AdbClient adb)
     /// <summary>Android's own shortcut for minimizing the active window: Meta and minus, held long enough to be noticed.</summary>
     public Task PressMinimizeAsync(string serial, int displayId, CancellationToken cancellationToken = default) =>
         RunAsync(serial, Invariant($"input keyboard -d {displayId} keycombination -t 300 117 69"), cancellationToken);
+
+    /// <summary>Shows the home screen on the phone itself.</summary>
+    public Task GoHomeAsync(string serial, CancellationToken cancellationToken = default) =>
+        RunAsync(serial, "input keyboard -d 0 keyevent 3", cancellationToken);
+
+    /// <summary>
+    /// The windows that Android's window shell knows on its desktops. It draws and minimizes only those. Null if this Android does not tell.
+    /// </summary>
+    public async Task<IReadOnlySet<int>?> GetDeskTasksAsync(string serial, CancellationToken cancellationToken = default)
+    {
+        ShellResult result = await adb.ShellAsync(serial, DeskTasksCommand, cancellationToken: cancellationToken).ConfigureAwait(false);
+        bool isTold = false;
+        var tasks = new HashSet<int>();
+        foreach (string line in PhoneText.Lines(result.Output))
+        {
+            string text = line.Trim();
+            if (text == "Desk Roots:")
+            {
+                isTold = true;
+            }
+            else if (text.StartsWith("children=[", StringComparison.Ordinal))
+            {
+                foreach (string number in text["children=[".Length..].TrimEnd(']').Split(',', StringSplitOptions.TrimEntries))
+                {
+                    if (int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int task))
+                    {
+                        tasks.Add(task);
+                    }
+                }
+            }
+        }
+
+        return isTold ? tasks : null;
+    }
 
     /// <summary>Clicks on a display with the mouse.</summary>
     public Task ClickAsync(string serial, int displayId, int x, int y, CancellationToken cancellationToken = default) =>

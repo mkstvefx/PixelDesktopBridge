@@ -241,6 +241,12 @@ internal sealed partial class FakePhone
     /// <summary>Apps that open a window only to replace it at once by another one, for which Android chooses the place.</summary>
     public HashSet<string> Replacing { get; } = [];
 
+    /// <summary>Windows on the desktop that Android's window shell has never heard of. Nobody can see or minimize them.</summary>
+    public HashSet<int> Unheard { get; } = [];
+
+    /// <summary>Apps whose windows stay unknown to it even if they leave the desktop and come back.</summary>
+    public HashSet<string> StaysUnheard { get; } = [];
+
     /// <summary>How often a window was to be opened although nobody had waited until Android was done with the one before.</summary>
     public int PlacedTooEarly { get; private set; }
 
@@ -541,6 +547,19 @@ internal sealed partial class FakePhone
             return null;
         }
 
+        if (line.StartsWith("close ", StringComparison.Ordinal))
+        {
+            lock (_lock)
+            {
+                int closed = int.Parse(line.Split(' ')[1], CultureInfo.InvariantCulture);
+                Recent.Remove(closed);
+                _windows.RemoveAll(w => w.TaskId == closed);
+            }
+
+            await send("ok closed\n");
+            return null;
+        }
+
         PlacedTooEarly += _isSettled ? 0 : 1;
         _isSettled = false;
         string[] words = line.Split(' ');
@@ -579,6 +598,11 @@ internal sealed partial class FakePhone
                         IsLost = false,
                         IsMinimized = false,
                     });
+                    if (words[1] == "0" && !StaysUnheard.Contains(package))
+                    {
+                        Unheard.Remove(known.TaskId);
+                    }
+
                     PutElsewhere();
                     if (!isKept && Replacing.Contains(package))
                     {
@@ -700,6 +724,14 @@ internal sealed partial class FakePhone
             return new ShellReply(0, status);
         }
 
+        if (command == PhoneShell.DeskTasksCommand)
+        {
+            lock (_lock)
+            {
+                return new ShellReply(0, $"          Desk Roots:\n              children=[{string.Join(", ", _windows.Where(w => w.Display != 0 && !Unheard.Contains(w.TaskId)).Select(w => w.TaskId))}]\n                children=[]\n");
+            }
+        }
+
         if (command.Contains(WorkspaceStorage.Root, StringComparison.Ordinal))
         {
             return AnswerStorage(command);
@@ -742,7 +774,8 @@ internal sealed partial class FakePhone
         {
             lock (_lock)
             {
-                if (_windows.FindIndex(w => w.Display == _desktop && !w.IsMinimized) is >= 0 and int top)
+                if (_windows.FindIndex(w => w.Display == _desktop && !w.IsMinimized) is >= 0 and int top && !Unheard.Contains(_windows[top].TaskId)
+                    && !command.EndsWith(" keyevent 3", StringComparison.Ordinal))
                 {
                     _windows[top] = _windows[top] with { IsMinimized = true };
                 }

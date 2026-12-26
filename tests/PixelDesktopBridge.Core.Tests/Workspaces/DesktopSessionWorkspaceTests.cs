@@ -175,6 +175,54 @@ public class DesktopSessionWorkspaceTests : SessionTest
     }
 
     [Fact]
+    public async Task An_app_that_replaces_its_window_is_minimized_all_the_same()
+    {
+        Phone.Replacing.Add("com.c.lowest");
+        SavedWorkspace saved = Yesterday with { Windows = [Yesterday.Windows[0], Yesterday.Windows[2] with { State = SavedWindowState.Minimized }] };
+
+        DesktopSession session = await StartAsync(Options with { Workspace = saved });
+        await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 2 });
+
+        await UntilSavedAsync(w => w is [{ Package: "com.a.active", State: SavedWindowState.Normal }, { Package: "com.c.lowest", State: SavedWindowState.Minimized }]);
+    }
+
+    [Fact]
+    public async Task Windows_that_the_window_shell_does_not_know_leave_the_desktop_and_come_back()
+    {
+        Phone.Recent.UnionWith([12, 13]);
+        Phone.Unheard.UnionWith([11, 71]);
+        Phone.OnDesktop = () =>
+        {
+            Phone.Open(71, "com.old.one");
+            Phone.Open(11, "com.a.active");
+        };
+
+        DesktopSession session = await StartAsync(Options with { Workspace = Yesterday });
+        SessionState state = await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 3 });
+
+        Assert.All(state.Restored, r => Assert.Equal(RestoredHow.Kept, r.How));
+        Assert.Empty(Phone.Unheard);
+        Assert.Contains("com.old.one", Phone.AppsOn(0)); // off the desktop, and still running
+        Assert.Contains("input keyboard -d 0 keyevent 3", Phone.Log);
+        await UntilSavedAsync(w => w is [{ Task: 11, Left: 300, Top: 200 }, { Task: 12 }, { Task: 13 }]);
+    }
+
+    [Fact]
+    public async Task A_window_that_stays_unknown_to_the_window_shell_is_opened_anew()
+    {
+        Phone.Recent.UnionWith([12, 13]);
+        Phone.Unheard.Add(11);
+        Phone.StaysUnheard.Add("com.a.active");
+        Phone.OnDesktop = () => Phone.Open(11, "com.a.active");
+
+        DesktopSession session = await StartAsync(Options with { Workspace = Yesterday });
+        SessionState state = await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 3 });
+
+        Assert.Equal([RestoredHow.Kept, RestoredHow.Kept, RestoredHow.OpenedAnew], state.Restored.Select(r => r.How));
+        await UntilSavedAsync(w => w is [{ Package: "com.a.active", Task: not 11, Left: 300, Top: 200 }, { Task: 12 }, { Task: 13 }]);
+    }
+
+    [Fact]
     public async Task An_empty_desktop_opens_even_if_windows_of_an_earlier_one_cannot_be_minimized()
     {
         Phone.OnDesktop = () => Phone.Open(71, "com.old.one");

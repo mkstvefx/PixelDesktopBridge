@@ -31,6 +31,7 @@ import java.util.List;
  * <pre>
  *   place DISPLAY TASK PACKAGE MODE LEFT TOP RIGHT BOTTOM   -> name NAME (in Base64), then "ok kept" if Android still knew the task, or "ok opened"
  *                                                              if the app was opened anew. MODE is 1 for fullscreen and 5 for a window
+ *   close TASK PACKAGE                                      -> "ok closed", like swiping the app away in the overview
  *   settle                                                  -> "ok settled" when Android has finished moving windows, or "ok moving" if it takes too long
  * </pre>
  * Anything that fails is answered with "error ...". The process ends with its input.
@@ -82,6 +83,13 @@ public final class Workspace {
     private String answer(String[] request) throws ReflectiveOperationException, InterruptedException {
         if (request.length == 1 && request[0].equals("settle")) {
             return settle();
+        }
+        if (request.length == 3 && request[0].equals("close")) {
+            int closing = Integer.parseInt(request[1]);
+            if (isStillThere(closing, request[2])) {
+                managerClass.getMethod("removeTask", int.class).invoke(manager, closing);
+            }
+            return "closed";
         }
         if (request.length != 9 || !request[0].equals("place")) {
             throw new IllegalArgumentException("unknown command");
