@@ -45,8 +45,11 @@ public final class DesktopWallpaper {
     /** DisplayAreaOrganizer.FEATURE_WINDOW_TOKENS: the areas that hold windows of the system, by their type. */
     private static final int AREAS = 2;
 
-    /** Such an area is called after the first and the last kind of window in it, counted from the back. The wallpaper is number 1. */
-    private static final Pattern AREA_NAME = Pattern.compile("name=Leaf:(\\d+):(\\d+)\\)");
+    /**
+     * Such an area is called after the first and the last kind of window in it, counted from the back. The wallpaper is number 1. Some versions of
+     * Android add the number of the layer: "Leaf:0:1#107".
+     */
+    private static final Pattern AREA_NAME = Pattern.compile("name=Leaf:(\\d+):(\\d+)\\b");
     private static final int WALLPAPER = 1;
 
     /** Android counts the windows of an area from 0. This is above all of them. */
@@ -105,6 +108,7 @@ public final class DesktopWallpaper {
         Executor executor = handler::post;
         organizer = type.getConstructor(Executor.class).newInstance(executor);
         List<?> areas = (List<?>) type.getMethod("registerOrganizer", int.class).invoke(organizer, AREAS);
+        StringBuilder others = new StringBuilder();
         for (Object found : areas) {
             Object info = found.getClass().getMethod("getDisplayAreaInfo").invoke(found);
             if (info.getClass().getField("displayId").getInt(info) == displayId) {
@@ -112,11 +116,13 @@ public final class DesktopWallpaper {
                 Matcher name = AREA_NAME.matcher(layer.toString());
                 if (name.find() && Integer.parseInt(name.group(1)) <= WALLPAPER && Integer.parseInt(name.group(2)) >= WALLPAPER) {
                     area = layer;
+                } else {
+                    others.append(' ').append(layer);
                 }
             }
         }
         if (area == null) {
-            throw new IllegalStateException("the display has no place for a wallpaper");
+            throw new IllegalStateException("the display has no place for a wallpaper, only" + others);
         }
     }
 
