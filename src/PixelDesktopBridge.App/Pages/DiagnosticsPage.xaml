@@ -38,7 +38,7 @@
             Margin="0,12,0,0"
             AutomationProperties.AutomationId="UndoPreparation"
             Command="{x:Bind Diagnostics.UndoPreparationCommand}"
-            Content="Switch floating windows off again"
+            Content="Take the preparation back"
             Visibility="{x:Bind Diagnostics.CanUndoPreparation, Mode=OneWay}" />
       </StackPanel>
 

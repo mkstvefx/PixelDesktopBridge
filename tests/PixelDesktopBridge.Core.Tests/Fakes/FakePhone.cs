@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using PixelDesktopBridge.Core.Phone;
+using PixelDesktopBridge.Core.Wallpapers;
 
 namespace PixelDesktopBridge.Core.Tests.Fakes;
 
@@ -40,7 +41,7 @@ internal sealed partial class FakePhone
     {
         _server = server;
         _server.OnShell = Answer;
-        _server.OnInteractiveShell = StartGuardian;
+        _server.OnInteractiveShell = (serial, command) => StartGuardian(serial, command) ?? StartHelper(command);
         _server.OnClient = RunClientAsync;
     }
 
@@ -72,10 +73,21 @@ internal sealed partial class FakePhone
 
     public int BootCount { get; set; } = 41;
 
+    /// <summary>In seconds.</summary>
+    public int Uptime { get; set; } = 86400;
+
     /// <summary>False while Android is still starting.</summary>
     public bool IsStarted { get; set; } = true;
 
     public int ApiLevel { get; set; } = 37;
+
+    /// <summary>What the phone's Android says about Desktop Mode: true, false or nothing.</summary>
+    public string DesktopMode { get; set; } = "true";
+
+    public bool KnowsDesks { get; set; } = true;
+
+    /// <summary>The developer option for the desktop. Android looks at it only while starting.</summary>
+    public bool HasDesktopOption { get; set; }
 
     /// <summary>Whether floating windows are part of this phone's Android.</summary>
     public bool HasFreeformFeature { get; set; } = true;
@@ -98,6 +110,9 @@ internal sealed partial class FakePhone
 
     /// <summary>What a new scrcpy does instead of showing a desktop.</summary>
     public Func<FakeClient, Task>? ClientScript { get; set; }
+
+    /// <summary>False for an Android that opens its desktop only on real monitors.</summary>
+    public bool KnowsDesktopDisplays { get; set; } = true;
 
     /// <summary>False for a computer without a sound output, on which scrcpy ends unless it is told not to play sound.</summary>
     public bool ComputerPlaysSound { get; set; } = true;
@@ -126,6 +141,7 @@ internal sealed partial class FakePhone
         }
 
         BootCount++;
+        Uptime = 40;
         DrawsTitleBars = HasFreeformFeature || HasFreeformSetting;
         IsStarted = false;
     }
@@ -164,6 +180,16 @@ internal sealed partial class FakePhone
         }
     }
 
+    /// <summary>Opens an app that fills the display, or lets one that is open fill it.</summary>
+    public void OpenFullscreen(int taskId, string package)
+    {
+        lock (_lock)
+        {
+            _windows.RemoveAll(w => w.TaskId == taskId);
+            _windows.Insert(0, new Window(taskId, package, _desktop ?? 0, IsLost: true, IsFullscreen: true));
+        }
+    }
+
     /// <summary>How many of the first desktops get no taskbar.</summary>
     public int DesktopsWithoutTaskbar { get; set; }
 
@@ -175,6 +201,18 @@ internal sealed partial class FakePhone
 
     /// <summary>How many of the next requests to move a window Android skips.</summary>
     public int SkippedMoves { get; set; }
+
+    /// <summary>Our own programs that lie on the phone, with their size.</summary>
+    public ConcurrentDictionary<string, long> HelperFiles { get; } = [];
+
+    /// <summary>Runs when such a file has arrived.</summary>
+    public Action? OnHelperFile { get; set; }
+
+    /// <summary>Called between the moment that a status describes and its arrival at the computer.</summary>
+    public Action? OnStatusTaken { get; set; }
+
+    /// <summary>The same for the answer to what the phone is.</summary>
+    public Action? OnDetailsTaken { get; set; }
 
     /// <summary>What happens when the person drags a window.</summary>
     public void Drag(string package, int x, int y)
@@ -244,6 +282,11 @@ internal sealed partial class FakePhone
         }
 
         Log.Enqueue($"display {display} {size}");
+        if (!KnowsDesktopDisplays)
+        {
+            await client.PrintAsync("[server] WARN: This Android does not know virtual displays for its desktop");
+        }
+
         await client.PrintAsync($"[server] INFO: New display: {size} (id={display})");
         await client.PrintAsync("INFO: Renderer: direct3d11");
         await client.PrintAsync("INFO: Interop: d3d11va");
@@ -261,6 +304,7 @@ internal sealed partial class FakePhone
         await client.Gone;
         RemoveDesktop();
         Log.Enqueue("client gone");
+        client.SetLogged();
     }
 
     private void RemoveDesktop()
@@ -317,6 +361,13 @@ internal sealed partial class FakePhone
             OnClosed = () => End("by itself"),
             OnLine = async (line, send) =>
             {
+                if (line == "end")
+                {
+                    // The news that a client has ended comes over another connection and can be a moment behind. One that has not ended at all
+                    // is not waited for any longer than that.
+                    await Task.WhenAny(Task.WhenAll(Clients.Where(c => !c.IsForPhoneScreen).Select(c => c.Logged)), Task.Delay(1000));
+                }
+
                 if (line != "ping")
                 {
                     Log.Enqueue(line);
@@ -346,6 +397,94 @@ internal sealed partial class FakePhone
         };
     }
 
+    /// <summary>The pictures in the gallery, newest first.</summary>
+    public List<PhonePicture> Pictures { get; } = [];
+
+    /// <summary>What a picture from the gallery looks like as a file.</summary>
+    public static byte[] FileOf(long picture) => [0xFF, 0xD8, 0xFF, .. Enumerable.Range(0, 70000).Select(i => (byte)((i + picture) % 251)), 0xFF, 0xD9];
+
+    /// <summary>The wallpaper that the person has given the phone. Nothing here changes it.</summary>
+    public string Wallpaper { get; set; } = "the phone's own";
+
+    /// <summary>What lies between the phone's wallpaper and the windows of the desktop, if anything.</summary>
+    public byte[]? DesktopPicture { get; private set; }
+
+    /// <summary>What Android says instead of showing a wallpaper of ours.</summary>
+    public string? RefusesDesktopPicture { get; set; }
+
+    /// <summary>One of our own programs, see packaging/scrcpy/additions.</summary>
+    private InteractiveShell? StartHelper(string command)
+    {
+        if (command.StartsWith("umask 077; cat > /data/local/tmp/pixeldesktopbridge-", StringComparison.Ordinal))
+        {
+            string path = command.Split(' ')[4];
+            return new InteractiveShell
+            {
+                OnFile = length =>
+                {
+                    HelperFiles[path] = length;
+                    OnHelperFile?.Invoke();
+                    return $"{length}\n";
+                },
+            };
+        }
+
+        if (command.StartsWith("CLASSPATH=", StringComparison.Ordinal))
+        {
+            HelperFiles.TryRemove(command.Split(' ')[0]["CLASSPATH=".Length..], out _); // The program deletes its file as soon as it runs.
+        }
+
+        if (command.Contains("com.genymobile.scrcpy.Gallery;", StringComparison.Ordinal))
+        {
+            return new InteractiveShell { OnStart = send => send("ready\n"), OnLine = AnswerGalleryAsync };
+        }
+
+        if (!command.Contains($"com.genymobile.scrcpy.DesktopWallpaper {_desktop};", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return new InteractiveShell
+        {
+            OnStart = send => send(RefusesDesktopPicture is { } reason ? $"error {reason}\n" : "ready\n"),
+            OnClosed = () => DesktopPicture = null,
+            OnLine = async (line, send) =>
+            {
+                DesktopPicture = Convert.FromBase64String(line["picture ".Length..]);
+                await send("ok picture 1920x1080\n");
+                return null;
+            },
+        };
+    }
+
+    private async Task<int?> AnswerGalleryAsync(string line, Func<string, Task> send)
+    {
+        string[] words = line.Split(' ');
+        int number = int.Parse(words[1], CultureInfo.InvariantCulture);
+        if (words[0] == "list")
+        {
+            foreach (PhonePicture picture in Pictures.Skip(number).Take(int.Parse(words[2], CultureInfo.InvariantCulture)))
+            {
+                await send($"picture {picture.Id} {picture.Width} {picture.Height} {Convert.ToBase64String(Encoding.UTF8.GetBytes(picture.Name))}\n");
+            }
+        }
+        else if (Pictures.Any(p => p.Id == number))
+        {
+            foreach (byte[] part in FileOf(number).Chunk(30 * 1024))
+            {
+                await send($"part {Convert.ToBase64String(part)}\n");
+            }
+        }
+        else
+        {
+            await send("error java.io.FileNotFoundException: No item\n");
+            return null;
+        }
+
+        await send($"ok {words[0]}\n");
+        return null;
+    }
+
     private bool HasGuardian()
     {
         lock (_lock)
@@ -358,25 +497,36 @@ internal sealed partial class FakePhone
     {
         if (command == PhoneDetails.Command)
         {
-            return new ShellReply(0, $"""
+            string details = $"""
                 ro.product.manufacturer=Google
                 ro.product.model=Pixel 9 Pro XL
                 ro.product.device={DeviceCode}
-                ro.build.version.release=17
+                ro.build.version.release={(ApiLevel >= 37 ? 17 : ApiLevel - 20)}
                 ro.build.version.sdk={ApiLevel}
                 sys.boot_completed={(IsStarted ? 1 : 0)}
+                desktop={DesktopMode}
+                secondary=true
+                option={(HasDesktopOption ? "1" : "null")}
+                desks={(KnowsDesks ? 12 : 0)}
+                panel=1
+                keyboards=1
                 freeform_feature={(HasFreeformFeature ? "true" : "false")}
                 freeform_setting={(HasFreeformSetting ? "1" : "null")}
                 {(HasWindowShell ? "window_shell=1" : "")}
                 {(HasWindowShell && DrawsTitleBars ? "freeform_shell=1" : "")}
                 boot_count={BootCount}
+                uptime={Uptime}
                 {(HasUnfinishedSession || HasGuardian() ? "unfinished=1" : "")}
-                """);
+                """;
+            OnDetailsTaken?.Invoke();
+            return new ShellReply(0, details);
         }
 
         if (command == PhoneStatus.Command)
         {
-            return new ShellReply(0, DescribeStatus());
+            string status = DescribeStatus();
+            OnStatusTaken?.Invoke();
+            return new ShellReply(0, status);
         }
 
         if (command == PhoneSecurity.Command)
@@ -404,6 +554,10 @@ internal sealed partial class FakePhone
         {
             HasFreeformSetting = command.EndsWith('1');
         }
+        else if (command.EndsWith("override_desktop_experience_features 1", StringComparison.Ordinal) || command.EndsWith("delete global override_desktop_experience_features", StringComparison.Ordinal))
+        {
+            HasDesktopOption = command.EndsWith('1');
+        }
         else if (command == "am force-stop com.google.android.apps.nexuslauncher")
         {
             IsLauncherStuck = false;
@@ -411,6 +565,10 @@ internal sealed partial class FakePhone
         else if (command == "input keyevent 224")
         {
             IsAsleep = false;
+        }
+        else if (command.StartsWith("rm -f /data/local/tmp/", StringComparison.Ordinal))
+        {
+            HelperFiles.TryRemove(command["rm -f ".Length..], out _);
         }
         else if (command.StartsWith("wm density ", StringComparison.Ordinal))
         {
@@ -454,7 +612,7 @@ internal sealed partial class FakePhone
 
                 Window window = _windows.First(w => w.TaskId == task);
                 _windows.Remove(window);
-                _windows.Insert(0, window with { Display = int.Parse(move.Groups["desk"].Value, CultureInfo.InvariantCulture) - 100, IsLost = false });
+                _windows.Insert(0, window with { Display = int.Parse(move.Groups["desk"].Value, CultureInfo.InvariantCulture) - 100, IsLost = false, IsFullscreen = false });
             }
         }
 
@@ -490,7 +648,8 @@ internal sealed partial class FakePhone
 
                 foreach (Window window in _windows.Where(w => w.Display == id).OrderBy(w => w.IsLost))
                 {
-                    text.Append(CultureInfo.InvariantCulture, $"   │     │  {(window.IsLost ? "" : "│  ")}├─ Task={window.TaskId} type=standard mode={mode} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + 800},{window.Top + 600}]\n");
+                    string own = window.IsFullscreen ? "fullscreen" : mode;
+                    text.Append(CultureInfo.InvariantCulture, $"   │     │  {(window.IsLost ? "" : "│  ")}├─ Task={window.TaskId} type=standard mode={own} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + 800},{window.Top + 600}]\n");
                     text.Append(CultureInfo.InvariantCulture, $$"""   │     │  │  │  └─ ActivityRecord{1 u0 {{window.Package}}/.Main t{{window.TaskId}}} type=standard{{"\n"}}""");
                 }
             }
@@ -505,5 +664,5 @@ internal sealed partial class FakePhone
     [GeneratedRegex(@"\[\^""\]\*(?<word>[^']+)'", RegexOptions.CultureInvariant)]
     private static partial Regex WordCommand();
 
-    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20, bool IsLost = false);
+    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20, bool IsLost = false, bool IsFullscreen = false);
 }

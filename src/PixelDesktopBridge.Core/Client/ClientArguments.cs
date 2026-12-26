@@ -80,6 +80,12 @@ internal static class ClientArguments
                 break;
             default:
                 arguments.Add("--audio-source=output");
+                if (!options.SmartSound)
+                {
+                    // Not an option of a codec, but of our part on the phone. The client passes these on as they are.
+                    arguments.Add("--audio-codec-options=pixeldesktopbridge-keep-sound=1");
+                }
+
                 break;
         }
 

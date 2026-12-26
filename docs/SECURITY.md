@@ -37,9 +37,9 @@ unlocked phone on a cable has the access described above. If the computer is los
 | No unnecessary ports | Two, both on `127.0.0.1`: ADB's (5037), and one of 27183 to 27199 for a few seconds, while scrcpy opens a window. No firewall rule is needed. |
 | No commands from elsewhere | Commands for the phone are constants with numbers filled in, all in [PhoneShell.cs](../src/PixelDesktopBridge.Core/Phone/PhoneShell.cs) and [guardian.sh](../src/PixelDesktopBridge.Core/Session/guardian.sh). No text from the phone, a file or a setting becomes part of a command. Programs are started with separate arguments, never through a command prompt. |
 | Updates come from this project only | The application asks `github.com` for the checksums of the newest release, over HTTPS. The address of the installer is fixed apart from the version, whose form is checked, and a file that does not match its checksum is deleted. The request contains the name of the application and nothing about you, your computer or your phone. See [below](#updates) for what this cannot protect from. |
-| What a device says is checked | Answers are parsed strictly, have a size limit and a time limit, and only expected values have an effect. The guardian accepts six commands and five settings; it ignores everything else. |
+| What a device says is checked | Answers are parsed strictly, have a size limit and a time limit, and only expected values have an effect. The guardian accepts six commands and eight settings; it ignores everything else. |
 | As few permissions as possible | The application runs as a normal user, and so does its installer. On the phone it is Android's `shell` user, which every ADB connection is. |
-| Nothing confidential in logs | The phone's serial number and the name of your Windows profile are replaced before a line is written. Names of files and apps, what you type and what you copy are not logged. Logs stay on your computer, for ten days of use. |
+| Nothing confidential in logs | The phone's serial number and the name of your Windows profile are replaced before a line is written. Names of files, pictures and apps, what you type and what you copy are not logged. Logs stay on your computer, for ten days of use. |
 | Sessions end safely | See [the guardian](ARCHITECTURE.md#the-guardian). |
 | Android's protection stays on | Protected content stays black. The lock screen has to be opened by you. No permission is granted to any app. |
 | No root, no unlocked bootloader | Neither is needed, used or asked for. The hardware test checks that the bootloader is locked. |
@@ -47,10 +47,18 @@ unlocked phone on a cable has the access described above. If the computer is los
 ## What is on the phone during a session
 
 - scrcpy's server, a file of 100 kB that ADB copies to `/data/local/tmp` and starts. It removes itself when it ends. It is
-  [scrcpy 5.2](https://github.com/Genymobile/scrcpy), built from source with three small
-  [patches](../packaging/scrcpy) for mouse, modifier keys and small windows.
+  [scrcpy 5.2](https://github.com/Genymobile/scrcpy), built from source with six small
+  [patches](../packaging/scrcpy) for mouse, modifier keys, small windows, pictures per second, sound and older versions of Android.
+- The same file once more under a name with random letters, for the [wallpaper](ARCHITECTURE.md#decisions) of the desktop, and for a moment when you look at the phone's
+  pictures. It deletes itself as soon as it has started. The picture itself is not stored on the phone.
 - The guardian, a script that is passed to the phone's shell and is not stored. It notes the original settings in
   `/data/local/tmp/pixeldesktopbridge.state`, and deletes the file when they are restored.
+
+## What is read from the phone's gallery
+
+Only when you open it on the page *Wallpaper*: the names and sizes of your pictures, and small previews, which are kept in memory. The
+picture you choose is copied to your computer, without place, date and other notes that a camera adds. It is in your Windows profile next to the settings.
+Nothing is sent anywhere else.
 
 ## Updates
 
@@ -63,6 +71,10 @@ downloaded by the application itself, so this question does not appear; your vir
 
 - **While the phone's screen is off, the phone is unlocked.** Whoever presses its power button can use it. Choose *Lock the phone
   when the desktop is closed*, and do not leave it unattended.
+- **The setting *The phone's power button turns only its screen off* means that the button does not lock the phone** while a desktop is
+  open. **It is on from the start**, because Android otherwise hides the taskbar. To lock the phone, close the desktop with *Lock the
+  phone when the desktop is closed*, or switch the setting off. The phone gets its button back when the session ends for whatever reason. If the phone restarts or
+  USB debugging is switched off in the middle of a session, it gets it back with the next connection.
 - **If the phone is locked during a session, windows on the desktop stay visible.** That is how Android treats a second display.
   Close the desktop, or lock the computer.
 - **The clipboard is shared** while a desktop is open, and that includes passwords. Switch it off in the settings if you do not want

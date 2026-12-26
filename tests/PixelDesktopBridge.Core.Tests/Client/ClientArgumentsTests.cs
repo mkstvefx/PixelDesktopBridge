@@ -99,6 +99,14 @@ public sealed class ClientArgumentsTests
         Assert.Equal(expected, string.Join(' ', ClientArguments.ForDesktop(Serial, Options with { Audio = target }).Where(a => a.Contains("audio", StringComparison.Ordinal))));
 
     [Fact]
+    public void Sound_can_be_kept_on_the_computer_whatever_is_connected_to_the_phone()
+    {
+        const string Option = "--audio-codec-options=pixeldesktopbridge-keep-sound=1";
+        Assert.Contains(Option, ClientArguments.ForDesktop(Serial, Options with { SmartSound = false }));
+        Assert.DoesNotContain(Option, ClientArguments.ForDesktop(Serial, Options with { SmartSound = false, Audio = AudioTarget.Both }));
+    }
+
+    [Fact]
     public void Numbers_are_written_the_same_in_every_language()
     {
         System.Globalization.CultureInfo before = System.Globalization.CultureInfo.CurrentCulture;

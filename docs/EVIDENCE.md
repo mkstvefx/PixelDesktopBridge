@@ -97,11 +97,17 @@ work is described in [Validation](VALIDATION.md).
 |---|---|---|
 | Clipboard in both directions, text | implemented | Emulator, *edit* |
 | Sound on the computer | implemented | Emulator, *sound*: a tone of 1000 Hz arrives on a Linux computer, and nothing if sound is off. **Not tested on Windows**, whose test computers have no sound output |
+| Headphones first, calls stay on the phone | implemented | Emulator, *sound*, with a pretended headset and a call like those of messengers. **Not tested** with real headphones, Bluetooth or a call through the phone network |
+| Wallpaper of its own for the desktop | implemented | Emulator, *wallpaper*, *End to end*; unit tests for the separation from the phone's |
+| Any Pixel with Desktop Mode | implemented | Emulators with Android 16, 16.1, 17.0 and 17.2; see [Compatibility](COMPATIBILITY.md). **No other real Pixel** |
 | Detection of the phone | implemented | Emulator |
 | Recovery of the session | implemented | Emulator, *End to end* |
 | Several Pixels, one chosen at a time | implemented | only with simulated phones |
 | Configurable shortcuts | implemented | default ones: *End to end*; changing them: *Tests* |
 | Fullscreen, also by maximizing | implemented | Emulator, *End to end* |
+| Windows for apps that open in fullscreen | implemented | Emulator, *foreign*, *End to end*. Which apps of the owner were affected is not known |
+| Power button that switches only the screen off | implemented, on by default | Emulator, *button*, *dark*, *End to end* |
+| Up to 120 pictures per second | implemented | Emulator, *pace*. **Not measured with a real phone** |
 | Desktop in a small window | implemented | Emulator, *small*, *aligned*, *End to end* |
 | Video quality, format, pictures per second | implemented | arguments: *Tests*; pictures per second: *End to end* |
 | Decoding with the graphics card | implemented | seen working on the owner's computer (Direct3D 11) in the first test with the Pixel. No test computer has a graphics card; *Tests* use the messages from the owner's log |
@@ -125,11 +131,12 @@ work is described in [Validation](VALIDATION.md).
 | Whether clicking, scrolling and resizing feel right | the owner found them poor in 1.0.0. With emulators every click, drag and resize hits; how it feels with the Pixel and a trackpad is open |
 | Sound on Windows | the test computers have no sound output |
 | Video in full 4K | the desktop has 3840 × 2160 pixels and clicks land where they should, but the emulator's video encoder only managed 1920 × 1080. Whether the Pixel's does more is open |
-| Why the taskbar is sometimes missing | seen in some runs with Android 17.0 and 17.2, and not once in 220 desktops that were opened to find the cause. The application starts Android's launcher again, which has brought the taskbar back in both [cases](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51737408379) that came up since, and in 24 of 24 trials |
+| Why the taskbar is sometimes missing | 3 of 318 desktops in [a trial](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51851830580) with emulators. Android's launcher had crashed shortly before and had not created the taskbar. The application noticed and repaired it each time. Why the launcher crashes, and whether it does on a Pixel, is open |
 | Letters doubled or swapped while typing | seen on overloaded emulators: Android stops waiting for its on-screen keyboard after 2.5 seconds. Not expected on a phone, but not ruled out |
 | Display stays off if somebody switches *USB debugging* off meanwhile | Android ends everything that ADB has started. Pressing the power button twice brings it back |
 | Protected content stays black | Android enforces that |
-| 60 pictures per second at most | Android's limit for virtual displays |
+| Whether the picture is smooth with a real Pixel | the owner found that it is not, before 1.0.2. Emulators show that Android now lets the desktop run at 120 pictures per second; whether phone, cable and computer keep up is open |
+| With the setting for the power button, the button stays without effect if *USB debugging* is switched off or the phone restarts meanwhile | the next connection repairs it |
 | Windows 10 itself | no hosted test computer has it. The older Windows in the tests lies between 10 and 11 |
 
 ## Decisions of the owner

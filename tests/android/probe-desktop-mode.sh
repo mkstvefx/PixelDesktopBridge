@@ -8,7 +8,8 @@
 #
 # Usage: SCRCPY_DIR=/path/to/scrcpy OUT=evidence tests/android/probe-desktop-mode.sh SCENARIO...
 # SCRCPY_SERVER_PATH names another server than the release's own, see packaging/scrcpy.
-# Scenarios: device flags desktop input edit pair taskbar flex small aligned sizes sound keep panel power killed lock overlay
+# Scenarios: device flags desktop input edit pair taskbar relaunch churn seen seen_app skipped flex small aligned sizes sound keep panel
+#            power killed lock overlay foreign button dark pace
 set -uo pipefail
 
 : "${SCRCPY_DIR:?set SCRCPY_DIR to an extracted scrcpy release}"
@@ -424,6 +425,122 @@ churn() {
     done
 }
 
+# Whether the taskbar can be seen: it is bright, and there is nothing else at the lower edge of the window. xdotool counts the title
+# bar twice, so this looks at the upper half of the taskbar.
+taskbar_seen() {
+    local X Y WIDTH HEIGHT f="$OUT/edge.gray"
+    eval "$(xdotool getwindowgeometry --shell "$W" | grep -E '^(X|Y|WIDTH|HEIGHT)=')"
+    timeout 20 ffmpeg -v error -y -f x11grab -video_size "$((WIDTH / 2 * 2))x2" -i "$DISPLAY+$X,$((Y + HEIGHT - 34))" -frames:v 1 -vf scale=9:1 -f rawvideo -pix_fmt gray "$f" || return
+    [ "$(od -An -v -tu1 "$f" | tr -s ' ' '\n' | awk '$1 > 128' | wc -l)" -ge 5 ]
+}
+taskbar_window() { sh_ dumpsys window windows | awk -v d="mDisplayId=$VD_ID" '/^ *Window #/ { if (t && m) print b; b = ""; m = 0; t = /Taskbar}/ } { b = b "\n" $0 } $1 == d { m = 1 } END { if (t && m) print b }'; }
+
+wait_seen() { # seconds
+    local since=$SECONDS
+    while [ $((SECONDS - since)) -lt "$1" ]; do if taskbar_seen; then echo "yes, after $((SECONDS - since)) s"; return 0; fi; sleep 1; done
+    echo no; return 1
+}
+taskbar_facts() {
+    taskbar_window | sed -n '/mTouchableInsets/,$p' | grep -E 'touchable region|mHasSurface|Frames:|mLeash|Surface|DrawState|isOnScreen|isVisible|Animation' | cut -c1-240
+    echo '    --- insets'; sh_ dumpsys window displays | awk -v d="mDisplayId=$VD_ID" '/^ *Display: mDisplayId=/ { f = $2 == d } f' | sed -n '/InsetsState\|InsetsSourceProvider\|WindowInsetsStateController/,/^$/p' | grep -iE 'navigationBars|ontrolTarget|isLeashReady|mClientVisible|mServerVisible|RequestedVisible|FocusedWin|mFakeControl|mWindowContainer' | cut -c1-260 | head -50
+    sh_ dumpsys SurfaceFlinger | grep -E 'Taskbar' | cut -c1-220 | head -20
+    echo '    --- launcher'
+    sh_ dumpsys activity service TouchInteractionService | grep -E ' (mState|appliedState|mIsStashed|mTaskbarAlpha|isStashedHandleVisible|mSysuiStateFlags|mLastSetBackgroundAlpha)=|lastSetTouchableReason' | cut -c1-260 | sed 's/^[[:space:]]*/    /'
+}
+
+# Existing is not enough: on an empty desktop of Android 17.2 the launcher sometimes makes a taskbar and shows nothing of it.
+remedy() { # name, what helps?
+    if taskbar_seen; then return; fi
+    case "$1" in
+        pointer) at 900 1078; at 910 1079; sleep 2; echo "    $1 at the lower edge: $(wait_seen 5)"; at 900 400; sleep 4; echo "    and away from it: $(wait_seen 1)" ;;
+        home) launch "$VD_ID" -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME; echo "    $1: $(wait_seen 8)" ;;
+        app) launch "$VD_ID" -a android.settings.SETTINGS; echo "    $1: $(wait_seen 8)" ;;
+        launcher) sh_ am force-stop com.google.android.apps.nexuslauncher; echo "    $1: $(wait_seen 20)" ;;
+    esac
+}
+seen() {
+    title "seen: whether the taskbar of one desktop after the other can be seen"
+    local number begin=$SECONDS bad=0 worse=0 first look since
+    sh_ locksettings set-pin 1234; sh_ input keyevent 223; sleep 2; sh_ input keyevent 224; sleep 1; sh_ locksettings clear --old 1234; sh_ wm dismiss-keyguard; sleep 2
+    for number in $(seq 1 60); do
+        [ $((SECONDS - begin)) -lt 780 ] || break
+        # shellcheck disable=SC2086
+        "$SCRCPY" --no-audio --render-driver=software $DESKTOP > /dev/null 2>&1 &
+        first=$!; sleep $((2 + number % 3)); kill -TERM $first; wait $first 2>/dev/null
+        # shellcheck disable=SC2086
+        start_scrcpy "seen" $DESKTOP > /dev/null
+        look=$(wait_seen 15); echo "desktop $number, $((SECONDS - begin)) s: $(taskbar_there), seen: $look"
+        [ "$number" != 1 ] || taskbar_facts
+        if [ "$look" = no ]; then bad=$((bad + 1)); taskbar_facts; shot "seen-$number"; for r in pointer home app launcher; do remedy $r; done; fi
+
+        sh_ am force-stop com.google.android.apps.nexuslauncher; sleep 1
+        look=$(wait_seen 15); echo "  the launcher started again, seen: $look"
+        if [ "$look" = no ]; then
+            worse=$((worse + 1)); [ $worse -gt 3 ] || taskbar_facts; [ $worse != 1 ] || shot "seen-$number-launcher"
+            case $((number % 3)) in 0) set -- home pointer app ;; 1) set -- pointer home app ;; *) set -- app home pointer ;; esac
+            remedy "$1"; remedy "$2"; remedy "$3"; [ $worse -gt 2 ] || taskbar_facts
+        else [ $worse -gt 0 ] || taskbar_facts; fi
+        sh_ am force-stop com.android.settings
+        stop_scrcpy > /dev/null
+    done
+    echo "invisible: $bad of $((number - 1)), after another start of the launcher $worse"
+}
+# The same with everything the application does: its arguments, the guardian with its settings, the phone's screen off, and then the
+# end of all processes on the computer at once. The picture has got stuck that way, with the taskbar missing from it.
+video() { grep -o '[0-9]* fps' "$LOG" | tail -5 | paste -sd' '; }
+phone_picture() { # name: the desktop as the phone sees it, without any video
+    local id; id=$(sh_ dumpsys SurfaceFlinger --displays | grep -iE '^ *(Virtual )?Display [0-9]+' | grep -i virtual | grep -oE '[0-9]{4,}' | head -1)
+    echo "    displays: $(sh_ dumpsys SurfaceFlinger --displays | grep -iE '^ *(Virtual )?Display [0-9]+' | cut -c1-90 | paste -sd';')"
+    timeout 20 "$ADB" exec-out screencap -p ${id:+-d "$id"} > "$OUT/$1.png"; print_image "$1" "$OUT/$1.png" 900
+}
+seen_app() {
+    title "seen_app: whether the taskbar can be seen after the application has crashed"
+    local number begin=$SECONDS bad=0 look
+    sh_ locksettings set-pin 1234; sh_ input keyevent 223; sleep 2; sh_ input keyevent 224; sleep 1; sh_ locksettings clear --old 1234; sh_ wm dismiss-keyguard; sleep 2
+    for number in $(seq 1 60); do
+        [ $((SECONDS - begin)) -lt 780 ] || break
+        HEARD=0; guardian > /dev/null
+        for s in "global stay_on_while_plugged_in 7" "secure mirror_built_in_display 0" "secure show_ime_with_hard_keyboard 0" "system peak_refresh_rate 60" "system min_refresh_rate 60"; do echo "set $s" >&9; done; sleep 1
+        set -- --new-display=1650x928/160 --vd-desktop-mode --vd-name=PixelDesktopBridge --no-vd-destroy-content --display-ime-policy=local --keep-active --no-power-on --max-fps=60 --video-bit-rate=14M --keyboard=uhid --mouse=sdk --mouse-bind=++++ --flex-display --no-window-aspect-ratio-lock
+        "$SCRCPY" --render-driver=software --no-audio "$@" > /dev/null 2>&1 & local first=$!; sleep 4; kill -TERM $first; wait $first 2>/dev/null
+        start_scrcpy "seen" "$@" > /dev/null
+        look=$(wait_seen 20); echo "desktop $number, $((SECONDS - begin)) s: $(taskbar_there), seen: $look, video: $(video)"
+        if [ "$look" = no ]; then
+            bad=$((bad + 1)); [ $bad -gt 4 ] || { taskbar_facts; shot "seen-$number"; phone_picture "phone-$number"; date +%T; sh_ date +%T; shot "seen-$number-then"; }
+            sleep 20; echo "    20 s later: $(wait_seen 1), video: $(video)"
+            at 700 400; at 720 410; echo "    the pointer moves: $(wait_seen 4), video: $(video)"
+            launch "$VD_ID" -a android.settings.SETTINGS; echo "    an app opens: $(wait_seen 8), video: $(video)"; [ $bad -gt 4 ] || shot "seen-$number-app"
+            sh_ cmd display power-off 0 > /dev/null; sleep 1; sh_ cmd display power-reset 0 > /dev/null; echo "    the phone's screen off and on: $(wait_seen 5)"
+        fi
+        [ $((number % 2)) != 0 ] || { launch "$VD_ID" -a android.settings.SETTINGS > /dev/null; sleep 2; }
+        echo "panel off" >&9; sleep 4
+        kill -KILL "$SCRCPY_PID" "$GUARDIAN_PID" "$PINGER"; wait "$SCRCPY_PID" "$GUARDIAN_PID" "$PINGER" 2>/dev/null; SCRCPY_PID=; exec 9>&-; rm -f "$OUT/guardian.in"
+        sleep $((3 + number % 4)); sh_ am force-stop com.android.settings
+    done
+    echo "invisible: $bad of $((number - 1))"
+}
+
+# Android skips a display that asks for fewer pictures than the phone's screen shows. By its source it could forget on the way what has
+# changed on it. This has not been seen, not even with a display that asked for 30 while the screen showed 60.
+skipped() {
+    title "skipped: whether the taskbar can be seen when the phone's screen shows more pictures than the desktop asks for"
+    local number begin=$SECONDS look fps; declare -A bad=() all=()
+    sh_ settings put system peak_refresh_rate 120; sh_ settings put system min_refresh_rate 120; sleep 3
+    echo "the phone's screen: $(sh_ cmd display get-displays | grep -oE 'renderFrameRate [0-9.]+' | head -1)"
+    for number in $(seq 1 60); do
+        [ $((SECONDS - begin)) -lt 720 ] || break
+        case $((number % 3)) in 0) fps=30 ;; 1) fps=60 ;; *) fps=120 ;; esac
+        # shellcheck disable=SC2086
+        start_scrcpy "skipped" $DESKTOP --max-fps=$fps > /dev/null
+        look=$(wait_seen 12); all[$fps]=$((${all[$fps]:-0} + 1))
+        echo "desktop $number, $fps pictures: $(taskbar_there), seen: $look, $(sh_ dumpsys display | grep -oE 'mRequestedRefreshRate=[0-9.]+' | sort -u | paste -sd' '), video: $(video)"
+        if [ "$look" = no ]; then bad[$fps]=$((${bad[$fps]:-0} + 1)); [ "${bad[$fps]}" -gt 1 ] || { shot "skipped-$number"; phone_picture "skipped-phone-$number"; }; fi
+        stop_scrcpy > /dev/null
+    done
+    sh_ settings delete system peak_refresh_rate; sh_ settings delete system min_refresh_rate
+    for fps in 30 60 120; do echo "invisible with $fps: ${bad[$fps]:-0} of ${all[$fps]:-0}"; done
+}
+
 flex() {
     title "flex: the desktop follows the size of the client window"
     start_scrcpy flex --new-display=1600x900/$DPI --vd-desktop-mode --vd-name=PixelDesktopBridge --stay-awake --flex-display
@@ -515,6 +632,124 @@ sizes() {
     done
 }
 
+restart_phone() {
+    "$ADB" reboot; sleep 5; timeout 240 "$ADB" wait-for-device
+    for _ in $(seq 1 120); do [ "$(sh_ getprop sys.boot_completed)" = 1 ] && break; sleep 2; done; sleep 20
+    sh_ input keyevent 82; sh_ wm dismiss-keyguard; sleep 3
+}
+# What a version of Android before 17 can do with a virtual display.
+older() {
+    title "older: is there a native desktop on a virtual display?"
+    device; local way
+    sh_ cmd window help | grep -iE 'windowing|freeform|desktop|display' | head -30
+    sh_ dumpsys activity service SystemUIService WMShell help | grep -iE 'desktop|freeform' | head -20
+    sh_ settings list global | grep -iE 'desktop|freeform|force_'; sh_ getprop | grep -iE 'desktop|freeform' | head -20
+    sh_ "pm list features; cmd device_config list 2> /dev/null; cmd aconfig_flags list 2> /dev/null" | grep -iE 'desktop|connected_display|freeform' | cut -c1-140 | head -90
+    try_ways() {
+        local way
+        for way in "--vd-desktop-mode" ""; do
+            title "$1, scrcpy ${way:-with an ordinary display}"; clear_log
+            # shellcheck disable=SC2086
+            start_scrcpy "older-$2" --new-display=$SIZE/$DPI $way --stay-awake
+            [ -n "$VD_ID" ] || { tail -5 "$LOG"; stop_scrcpy; continue; }
+            apps "$VD_ID" | tail -3; sleep 2; windows; taskbar_there; sh_ dumpsys display | grep -oE 'FLAG_[A-Z_]+' | sort | uniq -c | sort -rn | head -40 | paste -sd' '
+            sh_ wm get-display-windowing-mode -d "$VD_ID" 2>&1 | head -2; desk_log 12; shot "older-$2"
+            if [ -z "$way" ]; then
+                title "$1, the ordinary display told to have floating windows"
+                sh_ cmd window set-display-windowing-mode -d "$VD_ID" 5 2>&1 | head -4; sh_ cmd window get-display-windowing-mode -d "$VD_ID"; sleep 3
+                apps "$VD_ID" | tail -3; sleep 2; windows; taskbar_there; shot "older-$2-freeform"
+            fi
+            stop_scrcpy
+        done
+    }
+    # Which single switch is needed? Google's own developer options set the same ones.
+    sh_ settings put global enable_freeform_support 0; try_ways "as it comes" plain
+    if [ "$(sh_ cmd overlay lookup android android:bool/config_isDesktopModeSupported)" = true ]; then
+        for way in "settings put global override_desktop_experience_features 1" "setprop persist.wm.debug.desktop_experience_devopts 1" "settings put global enable_freeform_support 1"; do
+            title "and now: $way"; sh_ "$way"; echo "exit: $?"; restart_phone; try_ways "with $way" "with-$(echo "$way" | cksum | cut -c1-4)"
+        done
+        return
+    fi
+    for way in enable_freeform_support force_resizable_activities force_desktop_mode_on_external_displays override_desktop_mode_features override_desktop_experience_features; do sh_ settings put global $way 1; done
+    sh_ setprop persist.wm.debug.desktop_experience_devopts 1; sh_ setprop persist.wm.debug.desktop_mode 1
+    restart_phone; sh_ getprop | grep -iE 'desktop|freeform' | head
+    try_ways "with every developer option for a desktop" options
+}
+# Android 16's updates know desktops, but not for the displays that programs create. Is Android's own simulated display an alternative?
+simulated() {
+    title "simulated"
+    sh_ settings put global override_desktop_experience_features 1; sh_ settings put global enable_freeform_support 1; restart_phone; clear_log
+    sh_ "settings put global overlay_display_devices '$SIZE/$DPI'"; sleep 6
+    VD_ID=$(sh_ dumpsys activity containers | sed -n 's/.*Display \([1-9][0-9]*\) name=.*/\1/p' | head -1); echo "display $VD_ID"
+    sh_ cmd display get-displays | cut -c1-900; desk_log 12
+    [ -n "$VD_ID" ] || return
+    local id=$VD_ID; start_scrcpy simulated --display-id="$id" --mouse=sdk --keyboard=uhid; VD_ID=$id
+    sleep 3; shot simulated-empty; taskbar_there; sh_ wm get-display-windowing-mode -d "$VD_ID"
+    apps "$VD_ID" | tail -3; sleep 2; windows; desk_log 8; shot simulated-apps; phone_shot simulated-phone
+    sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 4; echo "panel: $(built_in)"
+    launch "$VD_ID" -a android.settings.WIFI_SETTINGS; sleep 4; shot simulated-panel-off; sh_ cmd display power-reset 0
+    stop_scrcpy; windows; sh_ settings delete global overlay_display_devices; sleep 4; windows
+    "$ADB" logcat -d | grep -E 'FATAL|AndroidRuntime' -A6 | cut -c1-200 | tail -30
+}
+
+# Runs one of our own helpers the way the application does: its jar is in place, commands come through a pipe.
+helper() { # name, class, arguments...
+    local name=$1; shift
+    "$ADB" push "$SCRCPY_SERVER_PATH" "/data/local/tmp/pdb-$name.jar" > /dev/null
+    rm -f "$OUT/$name.in"; mkfifo "$OUT/$name.in"
+    "$ADB" shell -T "CLASSPATH=/data/local/tmp/pdb-$name.jar app_process / com.genymobile.scrcpy.$*" < "$OUT/$name.in" > "$OUT/$name.log" 2>&1 & HELPER=$!
+}
+said() { # name, pattern: waits for it
+    for _ in $(seq 1 60); do grep -qE "$2" "$OUT/$1.log" && break; sleep 0.5; done
+    grep -vE '^part ' "$OUT/$1.log" | tail -"${3:-1}" | cut -c1-250
+}
+colour_at() { # picture, x, y
+    ffmpeg -v error -i "$OUT/$1.png" -vf "format=rgb24,crop=1:1:$2:$3" -frames:v 1 -f rawvideo - | od -An -tu1 | xargs
+}
+# The desktop has a wallpaper of its own: neither may change the other.
+wallpaper() {
+    title "wallpaper"
+    local platform tools dir id facts='dumpsys wallpaper | grep -E "mId=|mAllowBackup|mWallpaperComponent|mCropHint|name=" | sort | md5sum'
+    platform=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name 'android-3*' | sort -V | tail -1)
+    tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1); dir=$(mktemp -d)
+    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/PhonePicture.java" "$HERE/Shell.java" 2>&1 | grep -i error
+    "$tools/d8" --lib "$platform/android.jar" --output "$dir/picture.jar" "$dir"/*.class || return
+    "$ADB" push "$dir/picture.jar" /data/local/tmp/picture.jar > /dev/null
+    local picture="CLASSPATH=/data/local/tmp/picture.jar app_process / PhonePicture"
+
+    title "the pictures of the phone"
+    sh_ mkdir -p /sdcard/DCIM/Camera; sh_ "$picture save /sdcard/DCIM/Camera/red.png 200 30 40"; sh_ "$picture save '/sdcard/DCIM/Camera/Größe 1.jpg' 40 60 200"
+    sh_ "content call --uri content://media --method scan_volume --arg external_primary" | cut -c1-120; sleep 3
+    helper gallery Gallery; exec 8> "$OUT/gallery.in"; said gallery ready
+    echo "list 0 10" >&8; said gallery '^(ok|error) ' 12
+    id=$(awk '$1 == "picture" && $3 == 3000 { print $2 }' "$OUT/gallery.log" | tail -1)
+    echo "small $id" >&8; said gallery '^(ok small|error)'; echo "small 999999999" >&8; said gallery '^error'
+    : > "$OUT/large.log"; echo "large $id" >&8; said gallery '^ok large'
+    sed -n '/^error/,/^ok large/{s/^part //p}' "$OUT/gallery.log" | base64 -d > "$OUT/large.jpg"; ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$OUT/large.jpg"
+    exec 8>&-; wait "$HELPER"; echo "the helper has ended with $?; left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"
+
+    title "the wallpaper of the desktop"
+    sh_ "$picture phone 20 160 60"; sleep 3; sh_ dumpsys wallpaper | head -40 | cut -c1-160
+    start_scrcpy wallpaper $DESKTOP
+    phone_picture before; echo "before: desktop $(colour_at before 960 300)"
+    local before; before=$(sh_ "$facts")
+    clear_log; helper wallpaper DesktopWallpaper "$VD_ID"; exec 8> "$OUT/wallpaper.in"; said wallpaper '^(ready|error)' 5
+    echo "picture $(base64 -w0 "$OUT/large.jpg")" >&8; said wallpaper '^(ok|error)' 5; sleep 1
+    phone_picture own; echo "with its own: desktop $(colour_at own 960 300)"
+    echo "Android's own wallpaper: $before -> $(sh_ "$facts")"
+    phone_shot phone; echo "the phone: $(colour_at phone 360 500)"
+    launch "$VD_ID" -a android.settings.SETTINGS; sleep 4; phone_picture app; echo "beside the app: $(colour_at app 100 300), in it: $(colour_at app 960 500)"
+    sh_ "$picture phone 150 20 160"; sleep 4
+    phone_picture changed; echo "the phone has another one now: desktop $(colour_at changed 100 300)"; phone_shot phone2; echo "the phone: $(colour_at phone2 360 500)"
+    sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 3; phone_picture off; echo "panel off: desktop $(colour_at off 100 300)"; sh_ cmd display power-reset 0
+    echo "nonsense" >&8; said wallpaper '^error'; echo "picture AAAA" >&8; sleep 1; said wallpaper '^error.*picture'
+    sh_ wm size 1600x900 -d "$VD_ID"; sleep 3; phone_picture small; echo "another size: desktop $(colour_at small 60 300)"; sh_ wm size reset -d "$VD_ID"; sleep 2
+    "$ADB" logcat -d | grep -E 'DisplayArea|FATAL|AndroidRuntime' | cut -c1-200 | tail -12
+    exec 8>&-; wait "$HELPER"; echo "the helper has ended with $?"; sleep 2
+    phone_picture after; echo "afterwards: desktop $(colour_at after 100 300)"; taskbar_there; phone_shot phone3; echo "the phone: $(colour_at phone3 360 500)"
+    echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"; stop_scrcpy
+}
+
 record() { # name: records what the computer plays for 5 s
     timeout 5 parec --device=probe.monitor --format=s16le --rate=48000 --channels=1 > "$OUT/$1.raw"
     python3 -I "$HERE/loudness.py" "$OUT/$1.raw" 2>&1; rm -f "$OUT/$1.raw"
@@ -522,15 +757,37 @@ record() { # name: records what the computer plays for 5 s
 
 volume() { sh_ dumpsys audio | sed -n '/^- STREAM_MUSIC:/,/^- STREAM_ALARM/p' | grep -E 'streamVolume|Current|Devices' | sed 's/^ *//' | paste -sd' ' | cut -c1-300; }
 
+# An emulator only has a loudspeaker. Gives this one an earpiece and a socket for headphones, until it is started again.
+add_socket() {
+    local xml=/vendor/etc/primary_audio_policy_configuration.xml
+    "$ADB" pull $xml "$OUT/audio.xml" > /dev/null
+    python3 -I - "$OUT/audio.xml" <<'PYTHON'
+import re, sys
+text = open(sys.argv[1]).read()
+port = re.search(r'<devicePort tagName="Speaker"[^>]*?(/>|>.*?</devicePort>)', text, re.S).group(0)
+route = re.search(r'<route [^>]*sink="Speaker"[^>]*/>', text, re.S).group(0)
+for name, kind in ("Earpiece", "EARPIECE"), ("Headset", "WIRED_HEADSET"):
+    text = text.replace(port, port + "\n" + port.replace("Speaker", name).replace("OUT_SPEAKER", "OUT_" + kind), 1)
+    text = text.replace(route, route + "\n" + route.replace("Speaker", name), 1)
+text = text.replace("<item>Speaker</item>", "<item>Speaker</item><item>Earpiece</item>", 1)
+open(sys.argv[1], "w").write(text)
+PYTHON
+    "$ADB" root > /dev/null; sleep 3; "$ADB" wait-for-device; "$ADB" push "$OUT/audio.xml" /data/local/tmp/audio.xml > /dev/null
+    sh_ "chmod 644 /data/local/tmp/audio.xml; chcon u:object_r:vendor_configs_file:s0 /data/local/tmp/audio.xml; nsenter -t 1 -m -- mount --bind /data/local/tmp/audio.xml $xml"
+    sh_ "for s in \$(getprop | sed -n 's/^\\[init.svc.\\(.*audio.*\\)\\]: \\[running\\]/\\1/p'); do echo restarted \$s; setprop ctl.restart \$s; done"
+    "$ADB" unroot > /dev/null; sleep 5; "$ADB" wait-for-device
+    sh_ dumpsys media.audio_policy | grep -oE 'AUDIO_DEVICE_OUT_[A-Z_]+' | sort -u | paste -sd' '
+}
 sound() {
+    add_socket
     title "sound: a tone of 1000 Hz on the phone, recorded on the computer"
     pulseaudio --start --exit-idle-time=-1 2>&1 | tail -2; sleep 2
     pactl load-module module-null-sink sink_name=probe > /dev/null && pactl set-default-sink probe
     local platform tools dir mode player
     platform=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name 'android-3*' | sort -V | tail -1)
     tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1); dir=$(mktemp -d)
-    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/Tone.java" 2>&1 | grep -i error
-    "$tools/d8" --lib "$platform/android.jar" --output "$dir/tone.jar" "$dir/Tone.class" || return
+    javac -nowarn -source 11 -target 11 -cp "$platform/android.jar" -d "$dir" "$HERE/Tone.java" "$HERE/Devices.java" "$HERE/Call.java" "$HERE/Shell.java" 2>&1 | grep -i error
+    "$tools/d8" --lib "$platform/android.jar" --output "$dir/tone.jar" "$dir"/*.class || return
     "$ADB" push "$dir/tone.jar" /data/local/tmp/tone.jar > /dev/null
     echo "volume at first: $(volume)"
     sh_ dumpsys audio | sed -n '/^- STREAM_MUSIC:/,/^- STREAM_ALARM/p'
@@ -554,6 +811,50 @@ sound() {
         wait $player; sort "$OUT/tone.log" | uniq -c | head -8; sleep 2
         echo "after the tone:  $(record sound)"
         stop_scrcpy
+    done
+    title "headphones at the phone come first"
+    local kind number devices="CLASSPATH=/data/local/tmp/tone.jar app_process / Devices"
+    echo "at first: $(sh_ "$devices" | tail -1)"
+    # shellcheck disable=SC2086
+    SOUND=--audio-source=output start_scrcpy sound $DESKTOP
+    for kind in "wired headset 0x4"; do
+        number=${kind##* }; echo "${kind% *}:"
+        sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 32" > /dev/null & player=$!
+        sleep 3; echo "  before:            $(record sound)"
+        echo "  $(sh_ "$devices $number true" | tail -1)"; sleep 1
+        echo "  while connected:   $(record sound)"; echo "  $(volume)"
+        echo "  $(sh_ "$devices $number false" | tail -1)"; sleep 1
+        echo "  after:             $(record sound)"; wait $player
+    done
+    grep 'Sound:' "$LOG"; stop_scrcpy
+    sh_ "$devices 0x4 true" > /dev/null
+    # shellcheck disable=SC2086
+    SOUND=--audio-source=output start_scrcpy sound $DESKTOP
+    sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 18" > /dev/null & player=$!
+    sleep 3; echo "connected before the desktop: $(record sound)"; sh_ "$devices 0x4 false" > /dev/null; sleep 1; echo "then no longer: $(record sound)"
+    wait $player; grep 'Sound:' "$LOG"; stop_scrcpy
+
+    title "a call of 400 Hz while a video plays 1000 Hz"
+    local connected call
+    for mode in "--audio-source=output" "--audio-source=output --audio-codec-options=pixeldesktopbridge-keep-sound=1"; do
+        # shellcheck disable=SC2086
+        SOUND=$mode start_scrcpy sound $DESKTOP
+        for connected in "" 0x4; do
+            [ -z "$connected" ] || echo "$(sh_ "$devices $connected true" | tail -1)"
+            for call in 0 1 2; do # 1 is the earpiece, 2 the loudspeaker, 0 whatever Android chooses
+                sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Call 16 $call" > "$OUT/call.log" & local caller=$!; sleep 3
+                sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 11" > "$OUT/tone.log" & player=$!; sleep 3
+                echo "$mode, connected: ${connected:-nothing}, the call is moved to ${call/#0/nothing}: the computer plays: $(record sound)"
+                wait $caller $player; echo "  the video is heard on: $(grep heard "$OUT/tone.log" | uniq -c | xargs)"; sed 's/^/  /' "$OUT/call.log" | tail -4
+                [ -n "${asked:-}" ] || { asked=yes; "$ADB" logcat -d | grep -E 'AudioTrack|AudioFlinger|AudioPolicy|AudioAttributes' | grep -E ' [EW] ' | cut -c1-220 | tail -8; }
+            done
+            [ -z "$connected" ] || sh_ "$devices $connected false" > /dev/null
+        done
+        # A call that begins while the video is playing.
+        sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Tone 25" > "$OUT/tone.log" & player=$!; sleep 3; echo "before the call: $(record sound)"
+        sh_ "CLASSPATH=/data/local/tmp/tone.jar app_process / Call 8 1" > "$OUT/call.log" & caller=$!; sleep 3; echo "during it: $(record sound)"
+        wait $caller; echo "after it: $(record sound)"; wait $player; echo "the video was heard on: $(grep heard "$OUT/tone.log" | uniq -c | xargs)"
+        grep 'Sound:' "$LOG"; stop_scrcpy
     done
     sh_ rm /data/local/tmp/tone.jar
 }
@@ -688,9 +989,150 @@ overlay() {
     sleep 2; sh_ cmd display get-displays -i
 }
 
+install_foreign() { "$HERE/foreign/build.sh" "$OUT/apps" | sed 's/^/built: /'; for apk in "$OUT"/apps/*.apk; do "$ADB" install -r "$apk" 2>&1 | tail -1; done; rm -rf "$OUT/apps"; }
+
+line_of() { windows | grep -E "^  display $VD_ID task .*$1/" | head -1; }
+
+# Moves a window at its title bar, pulls its right edge and its corner, and clicks on its X, like a person would.
+handle() { # package, activity
+    local l t r b line size
+    size() { echo "  $1: $(line_of "$2" | awk '{ print $5, $6 }')"; }
+    line=$(line_of "$1"); echo "$2: ${line:-no window}"; [ -n "$line" ] || return
+    read -r l t r b <<< "$(edges "$(echo "$line" | awk '{ print $6 }')")"
+    drag $(((l + r) / 2)) $((t + 14)) $(((l + r) / 2 - 60)) $((t + 44)); size "moved by -60,30" "$1"
+    read -r l t r b <<< "$(edges "$(line_of "$1" | awk '{ print $6 }')")"
+    drag $((r + 2)) $(((t + b) / 2)) $((r - 98)) $(((t + b) / 2)); size "right edge by -100" "$1"
+    read -r l t r b <<< "$(edges "$(line_of "$1" | awk '{ print $6 }')")"
+    # On the line of the rounded corner: newer versions only take hold of it there, no longer in a square around it.
+    drag $((r - 3)) $((b - 3)) $((r - 83)) $((b - 83)); size "corner by -80,-80" "$1"
+    shot "foreign-$1-$2"
+    read -r l t r b <<< "$(edges "$(line_of "$1" | awk '{ print $6 }')")"
+    click $((r - 20)) $((t + 14)); sleep 1; echo "  after a click on the X: $(windows | grep -c "$1/.*$2") windows"
+    "$ADB" logcat -d -s Foreign:I | sed -n 's/.*Foreign *: /    /p' | tail -4; clear_log
+}
+
+foreign() {
+    title "foreign: can apps from other companies be moved, resized and closed?"
+    install_foreign
+    # shellcheck disable=SC2086
+    start_scrcpy foreign $DESKTOP --mouse=sdk --mouse-bind=++++
+    local kind name
+    for kind in old recent; do for name in Plain Upright Game; do
+        title "$kind, $name, opened on the desktop"; clear_log
+        launch "$VD_ID" -n "com.example.foreign.$kind/com.example.foreign.$name"; sleep 4; handle "com.example.foreign.$kind" "$name"
+        sh_ am force-stop "com.example.foreign.$kind"; sleep 1
+    done; done
+    for name in Plain Upright Game; do
+        title "recent, $name, opened on the phone and then on the desktop"
+        launch 0 -n "com.example.foreign.recent/com.example.foreign.$name"; sleep 4
+        launch "$VD_ID" -n "com.example.foreign.recent/com.example.foreign.$name"; sleep 4; handle com.example.foreign.recent "$name"
+        sh_ am force-stop com.example.foreign.recent; sleep 1
+    done
+    title "an app that opens without a window"
+    launch "$VD_ID" --windowingMode 1 -n com.example.foreign.recent/com.example.foreign.Plain; sleep 4
+    line_of com.example.foreign.recent; shot foreign-fullscreen
+    local task desk
+    task=$(line_of com.example.foreign.recent | awk '{ print $4 }'); desk=$(windows | awk -v d="$VD_ID" '$2 == d && $3 == "desk" { print $4; exit }')
+    echo "task $task to desk $desk: $(sh_ dumpsys activity service SystemUIService WMShell desktopmode moveTaskToDesk "$task" "$desk" | tail -3)"; sleep 4
+    handle com.example.foreign.recent Plain
+    stop_scrcpy
+}
+
+taskbar_there() { sh_ "dumpsys window windows | grep -E '^ *(Window #|mDisplayId=)'" | awk -v d="mDisplayId=$VD_ID" '/Window #/ { t = /Taskbar/ } $1 == d && t { f = 1 } END { print f ? "taskbar window" : "no taskbar window" }'; }
+taskbar_state() { echo "$(taskbar_there) | launcher: $(sh_ dumpsys activity service TouchInteractionService 2> /dev/null | grep -iE 'FLAG_TASKBAR_HIDDEN|FLAG_STASHED_DEVICE_LOCKED|^ *mState=|appliedState' | sort -u | head -4 | paste -sd' ' | cut -c1-300)"; }
+
+# The phone's button itself, not a key that Android is told about. Only root may press it, while everything else here has to run
+# as the usual shell user. So a process that belongs to root and not to adbd waits for requests.
+prepare_button() {
+    "$ADB" root > /dev/null; sleep 3; "$ADB" wait-for-device
+    "$ADB" push "$HERE/button.sh" /data/local/tmp/button.sh > /dev/null
+    "$ADB" shell "setsid nohup sh /data/local/tmp/button.sh > /dev/null 2>&1 < /dev/null &"; sleep 1
+    "$ADB" unroot > /dev/null; sleep 3; "$ADB" wait-for-device
+}
+press_power() { sh_ touch /data/local/tmp/press; sleep "${1:-4}"; }
+
+button() {
+    title "button: the phone's power button while the desktop is open"
+    prepare_button; sh_ id -un; sh_ locksettings set-pin 1234
+    # shellcheck disable=SC2086
+    start_scrcpy button $DESKTOP
+    apps "$VD_ID" > /dev/null
+    title "with the guardian"
+    local pipe replies="$OUT/button.txt" n; pipe=$(mktemp -u); mkfifo "$pipe"
+    "$ADB" shell "$(cat "$GUARDIAN")" < "$pipe" > "$replies" 2>&1 & exec 6> "$pipe"
+    printf 'set global stay_on_while_plugged_in 7\npower-button reported\n' >&6; sleep 2; now; taskbar_state; shot button-before
+    for n in off on off on; do
+        press_power 1; echo "press: $(grep -c 'event power button' "$replies") reported"; echo "panel $n" >&6; sleep 3
+        now; taskbar_state; shot "button-panel-$n"
+    done
+    echo end >&6; sleep 2; exec 6>&-; tr '\n' '|' < "$replies"; echo
+    echo "power_button_short_press: $(sh_ settings get global power_button_short_press), still listening: $(sh_ "pgrep -f '^dd bs=24' | wc -l")"
+    title "with the button as Android has it"
+    sh_ settings put global stay_on_while_plugged_in 7
+    press_power; now; taskbar_state; shot button-usual
+    press_power; now; taskbar_state; phone_shot button-woken
+    stop_scrcpy; sh_ input keyevent 224; sh_ locksettings clear --old 1234
+}
+
+# Whether the desktop keeps running while the phone is switched off, and not only whether it is still there.
+picture_sum() { timeout 20 ffmpeg -v error -f x11grab -video_size 2200x1300 -i "$DISPLAY" -frames:v 1 -f md5 - 2> /dev/null; }
+runs() { # name
+    local n sums changed; clear_log; sums=$(for n in 1 2 3 4 5 6; do picture_sum; sleep 1; done | uniq | wc -l); sleep 7
+    [ "$sums" -gt 1 ] && changed="moves ($sums of 6 pictures differ)" || changed="STANDS STILL"
+    now; echo "  $1: the window $changed, video: $(video)"; taskbar_state
+    "$ADB" logcat -d -s Pace:I | sed -n 's/.*Pace *: /    app: /p' | tail -2
+    launch "$VD_ID" -a android.settings.SETTINGS > /dev/null; sleep 5; echo "    another app opens: $(line_of settings)"; shot "$1"; sh_ am force-stop com.android.settings; sleep 2
+}
+dark() {
+    title "dark: whether the desktop keeps running while the phone is switched off with its button"
+    install_foreign > /dev/null; prepare_button; sh_ locksettings set-pin 1234
+    sh_ settings put global stay_on_while_plugged_in 7; sh_ settings put system peak_refresh_rate 60; sh_ settings put system min_refresh_rate 60
+    start_scrcpy dark --new-display=1650x928/160 --vd-desktop-mode --vd-name=PixelDesktopBridge --no-vd-destroy-content --display-ime-policy=local --keep-active --no-power-on --max-fps=60 --video-bit-rate=14M --keyboard=uhid --mouse=sdk --mouse-bind=++++ --flex-display --no-window-aspect-ratio-lock
+    launch "$VD_ID" -n com.example.foreign.recent/com.example.foreign.Pace; sleep 6
+    runs dark-on
+    title "switched off as the application does it"
+    HEARD=0; guardian; tell "power-button reported"; press_power 1; tell "panel off"
+    runs dark-off; sleep 60; runs dark-off-for-a-minute
+    press_power 1; tell "panel on"; runs dark-on-again
+    tell end; guardian_gone
+    title "switched off as Android does it, which is what happens with 1.0.1"
+    press_power; runs dark-asleep; sleep 30; runs dark-asleep-for-longer
+    press_power; runs dark-awake
+    stop_scrcpy; sh_ input keyevent 224; sh_ locksettings clear --old 1234; sh_ settings delete system peak_refresh_rate; sh_ settings delete system min_refresh_rate
+}
+
+pace() {
+    title "pace: how evenly do pictures come?"
+    install_foreign; sh_ cmd display get-displays | cut -c1-900 | head -4
+    local load what fps panel status
+    status='cmd display get-displays; dumpsys power; dumpsys window policy; dumpsys activity containers; dumpsys window windows'
+    for fps in 60 120; do
+        # As the application does it: first the rate of the phone's screen, then the desktop.
+        sh_ settings put system peak_refresh_rate $fps; sh_ settings put system min_refresh_rate $fps
+        # shellcheck disable=SC2086
+        start_scrcpy "pace$fps" $DESKTOP --max-fps=$fps
+        # Without drawing, because that is what takes a computer without a graphics card so long.
+        launch "$VD_ID" -n com.example.foreign.recent/com.example.foreign.Pace --ez still true; sleep 4
+        sh_ dumpsys display | grep -oiE '(mRequestedRefreshRate=|renderFrameRate )[0-9.]+' | sort | uniq -c
+        for panel in on off; do
+            [ "$panel" = off ] && { sh_ settings put system screen_off_timeout 2147483647; sh_ cmd display power-off 0; sleep 2; }
+            for load in "" "{ $status; } > /dev/null"; do
+                title "$fps, panel $panel ($(built_in)), the phone is asked every second: ${load:-nothing}"; clear_log
+                if [ -n "$load" ]; then "$ADB" shell "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do $load; sleep 1; done" > /dev/null & fi
+                sleep 17; "$ADB" logcat -d -s Pace:I | sed -n 's/.*Pace *: /    /p'; wait_quiet
+            done
+        done
+        sh_ cmd display power-reset 0; sh_ settings delete system peak_refresh_rate; sh_ settings delete system min_refresh_rate; sleep 2; stop_scrcpy
+    done
+    for what in "dumpsys activity containers" "dumpsys window windows" "dumpsys window policy" "dumpsys power" "cmd display get-displays"; do
+        echo "$what: $(sh_ "s=\$(date +%s%N); for i in 1 2 3 4 5; do $what > /dev/null; done; e=\$(date +%s%N); echo \$(((e - s) / 5000000)) ms") $(sh_ "$what | wc -c") bytes"
+    done
+}
+wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$job"; done; }
+
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|keep|panel|killed|lock|overlay) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

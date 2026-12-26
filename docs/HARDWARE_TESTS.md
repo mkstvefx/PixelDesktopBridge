@@ -44,6 +44,16 @@ Please note for each whether it behaved as described.
    two seconds.*
 4. Switch it off and let an alarm ring or somebody call. *You hear it, and can answer on the desktop.*
 
+**The power button, without changing any setting**
+
+* Press it briefly while the desktop is open. *The phone's screen goes off, the taskbar stays, and the next press switches it on.*
+* Close the desktop and press it again. *The phone goes to sleep and is locked, as always.*
+
+**Apps of other makers**
+
+* Open three that you use, among them one that is upright on the phone and a game. *Each can be moved, resized and closed. One that
+  opens in fullscreen gets a window within a few seconds.* Please note the names of those that do not.
+
 **Ends of a session**
 
 5. End PixelDesktopBridge with the Task Manager while the phone's screen is off. *The phone's screen comes on within half a minute.*
@@ -59,9 +69,14 @@ Please note for each whether it behaved as described.
 
 **Picture and sound**
 
-12. Look at the page *Desktop*. *It names the graphics card as the decoder, and 60 pictures per second while something moves.*
+12. Look at the page *Desktop*. *It names the graphics card as the decoder, and while
+    something moves about 60 pictures per second, or 120 with a fast monitor.* Please note the number: nobody knows it yet.
 13. Try every resolution, and *Match the window* in fullscreen. *Text is sharp, the pointer is exactly where you see it.*
 14. Play a video in a browser. *Picture and sound come from the laptop and are in sync.*
+    Connect headphones to the phone while it plays. *The sound moves to them, and back to the laptop when they are gone.*
+    Then call somebody while the video plays, by phone and with a messenger. *The call stays on the phone, the video goes on playing on the
+    laptop.* Again with headphones that the call does not use. *The video is in the headphones.*
+    Choose a picture on the page *Wallpaper*. *Only the desktop shows it. The phone's home screen and lock screen stay as they are.*
 15. Work for half an hour. *The phone gets warm at most, and its battery does not lose charge.*
 
 **Preparation**

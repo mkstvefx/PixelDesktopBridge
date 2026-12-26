@@ -15,7 +15,7 @@ A Windows application that brings Google's native Android Desktop Mode to your P
 **[Download the newest version for Windows](https://github.com/mkstvefx/PixelDesktopBridge/releases/latest)**: on that page, under
 *Assets*, click the file that ends in `-setup.exe`.
 
-You need a Google Pixel with **Android 17**, a computer with **Windows 11 or Windows 10** (version 1809 or later, 64 bit), and a USB
+You need a Google Pixel whose Android has **Desktop Mode** (Pixel 8 or later with **Android 17**, as far as is known), a computer with **Windows 11 or Windows 10** (version 1809 or later, 64 bit), and a USB
 cable that carries data. Everything else is in the installer.
 
 **Install, once**
@@ -54,12 +54,13 @@ It needs no root, no unlocked bootloader and no app on the phone.
 
 ## What to know before
 
-- **Made for the Pixel 9 Pro XL.** Other Pixels with Android 17 may work, but nobody has tried. Phones of other makers and older
-  versions of Android are not supported.
+- **For every Pixel that has Google's Desktop Mode.** PixelDesktopBridge asks the phone what it can do instead of going by a list of models.
+  Only the Pixel 9 Pro XL has been tried so far, and without Desktop Mode there is an explanation and nothing in its place. The
+  [compatibility page](docs/COMPATIBILITY.md) says what is known about other phones and versions of Android.
 - **Some phones have to be prepared once:** one click switches a developer option on and restarts the phone.
 - **While the phone's screen is off, the phone is unlocked.** See [Security](docs/SECURITY.md).
 - **Protected content stays black**, for example films in streaming apps. Android enforces that.
-- Android draws this kind of display at 60 pictures per second at most.
+- **Up to 120 pictures per second** if your monitor can show them, otherwise 60. How smooth it is with a real Pixel has not been measured.
 
 ## Documentation
 

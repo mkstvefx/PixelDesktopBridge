@@ -2,6 +2,7 @@ using PixelDesktopBridge.Core.Adb;
 using PixelDesktopBridge.Core.Client;
 using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Tests.Fakes;
+using PixelDesktopBridge.Core.Wallpapers;
 using Xunit;
 
 namespace PixelDesktopBridge.Core.Tests.Session;
@@ -9,8 +10,17 @@ namespace PixelDesktopBridge.Core.Tests.Session;
 /// <summary>A session with a fake phone and a real process in the place of scrcpy.</summary>
 public abstract class SessionTest : IAsyncLifetime
 {
-    private readonly FakeEngine _engine = new();
+    private readonly string _folder = Directory.CreateTempSubdirectory("pdb-session-").FullName;
+    private readonly FakeEngine _engine;
     private DesktopSession? _session;
+
+    protected SessionTest()
+    {
+        Wallpaper = new WallpaperStore(Path.Combine(_folder, "wallpaper.jpg"), Microsoft.Extensions.Logging.Abstractions.NullLogger<WallpaperStore>.Instance);
+        _engine = new FakeEngine { Wallpaper = Wallpaper };
+    }
+
+    protected WallpaperStore Wallpaper { get; }
 
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -36,6 +46,7 @@ public abstract class SessionTest : IAsyncLifetime
         }
 
         await _engine.DisposeAsync();
+        Directory.Delete(_folder, recursive: true);
         GC.SuppressFinalize(this);
     }
 

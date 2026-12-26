@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using PixelDesktopBridge.Core.Adb;
 using PixelDesktopBridge.Core.Client;
 using PixelDesktopBridge.Core.Phone;
+using PixelDesktopBridge.Core.Wallpapers;
 
 namespace PixelDesktopBridge.Core.Session;
 
@@ -16,6 +17,9 @@ public sealed record SessionServices(
     ILoggerFactory Loggers)
 {
     public SessionTimings Timings { get; init; } = SessionTimings.Default;
+
+    /// <summary>The wallpaper of the desktop. Without one it shows Android's.</summary>
+    public WallpaperStore? Wallpaper { get; init; }
 }
 
 /// <summary>
@@ -46,14 +50,21 @@ public sealed partial class DesktopSession : IAsyncDisposable
     /// <summary>What the density was corrected for the last time.</summary>
     private (int Display, int Width, int Height, int Density) _corrected;
     private bool _wantsPanelOff;
+
+    /// <summary>Counts how often the panel was switched, so that an answer from before does not count any more.</summary>
+    private int _panelSwitches;
     private Guardian? _guardian;
     private ClientProcess? _client;
 
     // Used by the session's own flow only.
     private IReadOnlyList<AppWindow> _windowsToBringBack = [];
 
+    /// <summary>Apps that have had a window with a title bar during this session.</summary>
+    private readonly HashSet<int> _hasHadWindow = [];
+
     /// <summary>Whether the desktop was opened once more because the taskbar was missing.</summary>
     private bool _hasReplacedForTaskbar;
+    private volatile bool _lacksDesktopDisplays;
 
     /// <summary>How often Android is asked to put the same window onto the desktop.</summary>
     private const int Moves = 3;
@@ -177,6 +188,16 @@ public sealed partial class DesktopSession : IAsyncDisposable
             await SetOnScreenKeyboardAsync(guardian, options, cancellationToken).ConfigureAwait(false);
         }
 
+        if (guardian is not null && before.Client.FramesPerSecond != options.Client.FramesPerSecond)
+        {
+            await SetPaceAsync(guardian, options, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (guardian is not null && before.PowerButtonKeepsDesktop != options.PowerButtonKeepsDesktop)
+        {
+            await SetPowerButtonAsync(guardian, options, cancellationToken).ConfigureAwait(false);
+        }
+
         if (options.Client.Density != before.Client.Density && desktop is not null
             && SameWindow(before.Client with { Density = options.Client.Density }, options.Client))
         {
@@ -274,6 +295,29 @@ public sealed partial class DesktopSession : IAsyncDisposable
         {
             await _services.Shell.ShowKeyboardSettingsAsync(_serial, desktop.Id, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Gives every app that fills the desktop a window that can be moved and resized. Returns false if one did not get any.</summary>
+    public async Task<bool> PutAppsIntoWindowsAsync(CancellationToken cancellationToken = default)
+    {
+        if (State.Desktop is not { } desktop)
+        {
+            return false;
+        }
+
+        PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, cancellationToken).ConfigureAwait(false);
+        if (status.FindWindows(desktop.Id) is not { DeskId: { } desk } windows)
+        {
+            return false;
+        }
+
+        bool areDone = true;
+        foreach (AppWindow window in windows.Windows.Where(w => w.IsFullscreen).Reverse())
+        {
+            areDone &= await MoveToDeskAsync(window.TaskId, desktop.Id, desk, cancellationToken).ConfigureAwait(false);
+        }
+
+        return areDone;
     }
 
     /// <summary>Brings the desktop window to the front.</summary>
@@ -475,6 +519,11 @@ public sealed partial class DesktopSession : IAsyncDisposable
         // Otherwise Android would copy the phone's screen to the new display.
         await guardian.SetAsync("secure", "mirror_built_in_display", "0", stop).ConfigureAwait(false);
         await SetOnScreenKeyboardAsync(guardian, options, stop).ConfigureAwait(false);
+        await SetPaceAsync(guardian, options, stop).ConfigureAwait(false);
+        if (options.PowerButtonKeepsDesktop)
+        {
+            await SetPowerButtonAsync(guardian, options, stop).ConfigureAwait(false);
+        }
 
         PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, stop).ConfigureAwait(false);
         if (status.IsAsleep)
@@ -486,14 +535,34 @@ public sealed partial class DesktopSession : IAsyncDisposable
     private static Task<bool> SetOnScreenKeyboardAsync(Guardian guardian, SessionOptions options, CancellationToken cancellationToken) =>
         guardian.SetAsync("secure", "show_ime_with_hard_keyboard", options.ShowsOnScreenKeyboard ? "1" : "0", cancellationToken);
 
+    /// <summary>
+    /// Android draws all displays at the pace of the phone's own screen, whether that is on or off. To save power it slows that one
+    /// down when nobody touches it, and with it the desktop.
+    /// </summary>
+    private static async Task SetPaceAsync(Guardian guardian, SessionOptions options, CancellationToken cancellationToken)
+    {
+        string rate = options.Client.FramesPerSecond > 60 ? "120" : "60";
+        await guardian.SetAsync("system", "peak_refresh_rate", rate, cancellationToken).ConfigureAwait(false);
+        await guardian.SetAsync("system", "min_refresh_rate", rate, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task SetPowerButtonAsync(Guardian guardian, SessionOptions options, CancellationToken cancellationToken)
+    {
+        if (!await guardian.SetPowerButtonAsync(options.PowerButtonKeepsDesktop, cancellationToken).ConfigureAwait(false))
+        {
+            LogPowerButtonRefused();
+        }
+    }
+
     /// <summary>Android creates no desktop on a display that is connected while the phone is locked.</summary>
     private async Task WaitForUnlockAsync(Guardian guardian, CancellationToken stop)
     {
         bool hasAsked = false;
         while (true)
         {
+            int switches = CountPanelSwitches();
             PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, stop).ConfigureAwait(false);
-            Observe(status, null);
+            Observe(status, null, switches);
             if (!status.IsLocked)
             {
                 break;
@@ -555,10 +624,12 @@ public sealed partial class DesktopSession : IAsyncDisposable
         // Everything below ends as soon as the window or the connection to the phone is gone.
         using var alive = CancellationTokenSource.CreateLinkedTokenSource(stop);
         Task ending = CancelWhenOverAsync(client, guardian, alive);
+        Task papering = Task.CompletedTask;
         try
         {
             int display = await WaitAsync(client.Display, _timings.Display, "The phone did not create a display in time.", alive.Token).ConfigureAwait(false);
             int desk = await WaitForDesktopAsync(display, alive.Token).ConfigureAwait(false);
+            papering = ShowWallpaperAsync(display, alive.Token);
             await BringWindowsBackAsync(display, desk, alive.Token).ConfigureAwait(false);
             await WaitAsync(FirstPictureAsync(client), _timings.Display, "The phone did not send a picture in time.", alive.Token).ConfigureAwait(false);
             SetPhase(SessionPhase.Running);
@@ -575,8 +646,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 await SwitchPanelAsync(guardian, on: false, alive.Token).ConfigureAwait(false);
             }
 
-            Task filling = FillScreenAsync(alive.Token);
-            await WatchAsync(display, optionsChanged, alive.Token).ConfigureAwait(false);
+            var sizes = new SizeWatch(_timings.Follow, TimeProvider.System);
+            Task filling = FillScreenAsync(sizes, alive.Token);
+            await WatchAsync(display, options.FollowsWindow ? sizes : null, optionsChanged, alive.Token).ConfigureAwait(false);
             await alive.CancelAsync().ConfigureAwait(false);
             await filling.ConfigureAwait(false);
             return true;
@@ -615,7 +687,69 @@ public sealed partial class DesktopSession : IAsyncDisposable
             client.Reported -= OnClientReported;
             await client.CloseAsync(_timings.Close).ConfigureAwait(false);
             await ending.ConfigureAwait(false);
-            Update(s => s with { Desktop = null, Windows = [], FramesPerSecond = null });
+            await papering.ConfigureAwait(false);
+            Update(s => s with { Desktop = null, Windows = [], FramesPerSecond = null, IsWallpaperMissing = false });
+        }
+    }
+
+    /// <summary>
+    /// Shows the desktop's own wallpaper for as long as the desktop is there, and another one when somebody has chosen it. A desktop
+    /// with the wrong wallpaper is better than none, so nothing here ends the session.
+    /// </summary>
+    private async Task ShowWallpaperAsync(int display, CancellationToken alive)
+    {
+        if (_services.Wallpaper is not { } store)
+        {
+            return;
+        }
+
+        using var changes = new SemaphoreSlim(1);
+        void OnChanged(object? sender, EventArgs e) => changes.Release();
+        store.Changed += OnChanged;
+        try
+        {
+            for (int failures = 0; failures < MaxFailures; failures++)
+            {
+                try
+                {
+                    await using DesktopWallpaper wallpaper = await DesktopWallpaper
+                        .StartAsync(_services.Adb, _serial, _services.Installation.ServerPath, display, alive).ConfigureAwait(false);
+                    changes.Release(); // This one has not shown any yet.
+                    while (true)
+                    {
+                        Task change = changes.WaitAsync(alive);
+                        if (await Task.WhenAny(change, wallpaper.Ended).ConfigureAwait(false) != change)
+                        {
+                            throw new AdbException(AdbFailure.DeviceGone, "The connection to the phone is over.");
+                        }
+
+                        await change.ConfigureAwait(false);
+                        while (await changes.WaitAsync(0, alive).ConfigureAwait(false))
+                        {
+                            // Of several changes only the last one matters.
+                        }
+
+                        await wallpaper.ShowAsync(store.Read(), alive).ConfigureAwait(false);
+                        Update(s => s with { IsWallpaperMissing = false });
+                        LogWallpaper();
+                    }
+                }
+                catch (Exception e) when (e is AdbException or IOException or UnauthorizedAccessException)
+                {
+                    LogNoWallpaper(e.Message);
+                    await Task.Delay(_timings.Wait, alive).ConfigureAwait(false);
+                }
+            }
+
+            Update(s => s with { IsWallpaperMissing = true });
+        }
+        catch (OperationCanceledException)
+        {
+            // The desktop is closing.
+        }
+        finally
+        {
+            store.Changed -= OnChanged;
         }
     }
 
@@ -694,13 +828,22 @@ public sealed partial class DesktopSession : IAsyncDisposable
         long since = Stopwatch.GetTimestamp();
         while (true)
         {
+            int switches = CountPanelSwitches();
             PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
-            Observe(status, display);
+            Observe(status, display, switches);
             DisplayWindows? windows = status.FindWindows(display);
             if (windows is { IsDesktop: true, DeskId: { } desk })
             {
                 LogDesktop(display, desk);
                 return desk;
+            }
+
+            if (_lacksDesktopDisplays)
+            {
+                throw new SessionException(
+                    SessionFailure.NoDesktopDisplays,
+                    "This Android opens its desktop only on a monitor that is connected to the phone. Android 17 can open it on this computer.",
+                    []);
             }
 
             if (status.IsLocked)
@@ -786,11 +929,14 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     /// <summary>
     /// Puts windows that Android has left next to the desk onto it. Only those that were there at the last look too: a window
-    /// that is just opening may be on its way.
+    /// that is just opening may be on its way. An app that opens in fullscreen gets a window as well, but only once: from then on
+    /// it is in fullscreen because somebody wants it to be.
     /// </summary>
-    private async Task FindLostWindowsAsync(DisplayWindows? windows, Dictionary<int, int> looks, CancellationToken alive)
+    /// <returns>Whether to look again soon.</returns>
+    private async Task<bool> FindLostWindowsAsync(DisplayWindows? windows, Dictionary<int, int> looks, CancellationToken alive)
     {
-        AppWindow[] lost = [.. windows?.Windows.Where(w => w.IsLost) ?? []];
+        _hasHadWindow.UnionWith(windows?.Windows.Where(w => w.IsFreeform).Select(w => w.TaskId) ?? []);
+        AppWindow[] lost = [.. windows?.Windows.Where(w => w.IsLost || (w.IsFullscreen && !_hasHadWindow.Contains(w.TaskId))) ?? []];
         foreach (int found in looks.Keys.Except(lost.Select(w => w.TaskId)).ToArray())
         {
             looks.Remove(found);
@@ -801,47 +947,80 @@ public sealed partial class DesktopSession : IAsyncDisposable
             int look = looks[window.TaskId] = looks.GetValueOrDefault(window.TaskId) + 1;
             if (look is > 1 and <= 1 + Moves && windows?.DeskId is { } desk)
             {
-                LogLostWindow(desk);
+                if (window.IsFullscreen)
+                {
+                    LogFullscreenWindow(desk);
+                }
+                else
+                {
+                    LogLostWindow(desk);
+                }
+
                 await _services.Shell.MoveToDeskAsync(_serial, window.TaskId, desk, alive).ConfigureAwait(false);
             }
         }
+
+        return looks.Values.Any(l => l <= Moves);
     }
 
     /// <summary>Keeps the state up to date. Returns when other options are to be used.</summary>
-    private async Task WatchAsync(int display, Task optionsChanged, CancellationToken alive)
+    private async Task WatchAsync(int display, SizeWatch? sizes, Task optionsChanged, CancellationToken alive)
     {
         var lost = new Dictionary<int, int>();
-        long taskbarSeen = Stopwatch.GetTimestamp();
+        long? missingSince = null; // the first look at which it was not there
+        long? looked = null; // when it was there
         bool hasHadTaskbar = false;
         bool hasRestartedLauncher = false;
-        TimeSpan patience = _timings.Taskbar;
+        TimeSpan patience = _hasReplacedForTaskbar ? _timings.Taskbar / 2 : _timings.Taskbar; // The launcher is no longer busy with starting.
         while (true)
         {
             TimeSpan pause = _timings.Watch;
             ObserveWindow(); // Once somebody has closed it there is nothing left to look at.
             try
             {
+                int switches = CountPanelSwitches();
+                long asked = Stopwatch.GetTimestamp();
                 PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
-                Observe(status, display);
+                Observe(status, display, switches);
+                if (status.FindDisplay(display) is { } desktop && sizes?.HasMissedChange(desktop, asked) == true)
+                {
+                    LogMissedSize(desktop.Width, desktop.Height);
+                    ClientWindow.RepeatSize(GetWindow());
+                }
+
                 DisplayWindows? windows = status.FindWindows(display);
                 _windowsToBringBack = windows?.Windows ?? [];
-                await FindLostWindowsAsync(windows, lost, alive).ConfigureAwait(false);
+                bool isMoving = await FindLostWindowsAsync(windows, lost, alive).ConfigureAwait(false);
                 await CorrectDensityAsync(status.FindDisplay(display), alive).ConfigureAwait(false);
-                pause = await IsStillUnlockingAsync(status).ConfigureAwait(false) ? _timings.Wait : _timings.Watch;
+                pause = await IsStillUnlockingAsync(status).ConfigureAwait(false) || isMoving ? _timings.Wait : _timings.Watch;
                 if (status.IsLocked)
                 {
-                    taskbarSeen = Stopwatch.GetTimestamp(); // There is no taskbar while the phone is locked.
+                    missingSince = null; // There is no taskbar while the phone is locked.
+                    looked = null;
                 }
                 else
                 {
-                    bool isThere = await _services.Shell.HasTaskbarAsync(_serial, display, alive).ConfigureAwait(false);
-                    if (isThere)
+                    // One that is there seldom goes away, and the phone has better things to do than to list all its windows.
+                    if (looked is not { } last || Stopwatch.GetElapsedTime(last) >= _timings.TaskbarAgain)
                     {
-                        taskbarSeen = Stopwatch.GetTimestamp();
-                        hasHadTaskbar = true;
+                        looked = await _services.Shell.HasTaskbarAsync(_serial, display, alive).ConfigureAwait(false) ? Stopwatch.GetTimestamp() : null;
                     }
 
-                    bool isMissing = Stopwatch.GetElapsedTime(taskbarSeen) > patience;
+                    bool isThere = looked is not null;
+                    hasHadTaskbar |= isThere;
+                    missingSince = isThere ? null : missingSince ?? Stopwatch.GetTimestamp();
+                    bool isMissing = missingSince is { } since && Stopwatch.GetElapsedTime(since) > patience;
+                    bool isEmpty = windows is { Windows.Count: 0 };
+                    if (isMissing && !_hasReplacedForTaskbar && (isEmpty || (hasRestartedLauncher && !hasHadTaskbar)))
+                    {
+                        // A new display gets a taskbar. If no app is open there is nothing to lose, and the launcher would be no help:
+                        // since the second quarterly release of Android 17 it seldom gives an empty desktop another one.
+                        alive.ThrowIfCancellationRequested(); // Somebody may be closing it at this moment.
+                        _hasReplacedForTaskbar = true;
+                        LogNoTaskbar();
+                        return;
+                    }
+
                     if (isMissing && !hasRestartedLauncher)
                     {
                         // Android's launcher sometimes removes the taskbar and does not bring it back. It does when it starts anew,
@@ -849,16 +1028,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
                         hasRestartedLauncher = true;
                         LogRestartingLauncher(hasHadTaskbar);
                         await _services.Shell.RestartLauncherAsync(_serial, alive).ConfigureAwait(false);
-                        taskbarSeen = Stopwatch.GetTimestamp();
+                        missingSince = Stopwatch.GetTimestamp();
                         patience = _timings.Taskbar * 2; // A busy phone needs a while to start the launcher.
                         isMissing = false;
-                    }
-                    else if (isMissing && !hasHadTaskbar && !_hasReplacedForTaskbar)
-                    {
-                        // Another display is the second attempt. Nobody has worked on this one yet.
-                        _hasReplacedForTaskbar = true;
-                        LogNoTaskbar();
-                        return;
                     }
 
                     // Somebody may be at work on a desktop that has had one, so that is for them to decide.
@@ -919,12 +1091,24 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
     }
 
+    private int CountPanelSwitches()
+    {
+        lock (_lock)
+        {
+            return _panelSwitches;
+        }
+    }
+
     private async Task<bool> SwitchPanelAsync(Guardian guardian, bool on, CancellationToken cancellationToken)
     {
         bool isDone = await guardian.SetPanelAsync(on, cancellationToken).ConfigureAwait(false);
         if (isDone)
         {
-            Update(s => s with { IsPanelOff = !on });
+            Update(s =>
+            {
+                _panelSwitches++;
+                return s with { IsPanelOff = !on };
+            });
         }
         else
         {
@@ -1001,7 +1185,34 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 _wantsPanelOff = false;
             }
 
-            Update(s => s with { IsPanelOff = false });
+            Update(s =>
+            {
+                _panelSwitches++;
+                return s with { IsPanelOff = false };
+            });
+        }
+        else if (report == GuardianEvent.PowerButton)
+        {
+            _ = FollowPowerButtonAsync();
+        }
+    }
+
+    /// <summary>What the button does on any phone, except that the phone stays awake and the desktop with it.</summary>
+    private async Task FollowPowerButtonAsync()
+    {
+        SessionState state = State;
+        if (state.Phase != SessionPhase.Running || state.IsPhoneAsleep)
+        {
+            return; // Android itself has lit the screen of a phone that was asleep.
+        }
+
+        try
+        {
+            await SetPanelAsync(on: state.IsPanelOff, _stop.Token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is AdbException or OperationCanceledException or ObjectDisposedException)
+        {
+            LogNoStatus(e.Message);
         }
     }
 
@@ -1011,6 +1222,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
         {
             case ClientMessage.FrameRate rate:
                 Update(s => s with { FramesPerSecond = rate.FramesPerSecond });
+                break;
+            case ClientMessage.NoDesktopDisplays:
+                _lacksDesktopDisplays = true;
                 break;
             case ClientMessage.Renderer renderer:
                 Update(s => s with { Renderer = renderer.Name });
@@ -1023,11 +1237,17 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
     }
 
-    private void Observe(PhoneStatus status, int? display) => Update(s => s with
+    /// <param name="status">What the phone has answered.</param>
+    /// <param name="display">The desktop's display.</param>
+    /// <param name="switches">
+    /// How often the panel had been switched when the phone was asked. If that has changed, the answer may be from before, and the next press of a
+    /// button would do the same thing once more instead of the opposite.
+    /// </param>
+    private void Observe(PhoneStatus status, int? display, int switches) => Update(s => s with
     {
         IsPhoneLocked = status.IsLocked,
         IsPhoneAsleep = status.IsAsleep,
-        IsPanelOff = status.Panel?.CommittedState == DisplayPower.Off,
+        IsPanelOff = switches == _panelSwitches ? status.Panel?.CommittedState == DisplayPower.Off : s.IsPanelOff,
         Desktop = display is { } id ? status.FindDisplay(id) : null,
         Windows = display is { } number ? status.FindWindows(number)?.Windows ?? [] : [],
     });
@@ -1036,12 +1256,13 @@ public sealed partial class DesktopSession : IAsyncDisposable
     /// Windows keeps its taskbar next to a maximized window. Android's desktop has one of its own, so somebody who maximizes it
     /// gets all of the screen. Never throws.
     /// </summary>
-    private async Task FillScreenAsync(CancellationToken alive)
+    private async Task FillScreenAsync(SizeWatch sizes, CancellationToken alive)
     {
         bool wasMaximized = true;
         while (!alive.IsCancellationRequested)
         {
             nint window = GetWindow();
+            sizes.See(ClientWindow.GetSize(window));
             if (ClientWindow.IsMaximized(window) is { } isMaximized)
             {
                 if (isMaximized && !wasMaximized && GetOptions().MaximizesToFullscreen)
@@ -1123,6 +1344,21 @@ public sealed partial class DesktopSession : IAsyncDisposable
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    [LoggerMessage(LogLevel.Information, "The desktop shows its own wallpaper.")]
+    private partial void LogWallpaper();
+
+    [LoggerMessage(LogLevel.Warning, "The desktop's own wallpaper could not be shown: {Reason}")]
+    private partial void LogNoWallpaper(string reason);
+
+    [LoggerMessage(LogLevel.Warning, "The phone does not let its power button be used for its screen only. It works as usual.")]
+    private partial void LogPowerButtonRefused();
+
+    [LoggerMessage(LogLevel.Information, "The desktop has stayed at {Width}x{Height} although its window has another size. Telling the phone again.")]
+    private partial void LogMissedSize(int width, int height);
+
+    [LoggerMessage(LogLevel.Information, "An app has opened in fullscreen. It gets a window on desk {Desk}.")]
+    private partial void LogFullscreenWindow(int desk);
+
     [LoggerMessage(LogLevel.Information, "Session: {Phase}")]
     private partial void LogPhase(SessionPhase phase);
 
@@ -1141,7 +1377,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
     [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. It had one before: {HasHadOne}. Starting Android's launcher again.")]
     private partial void LogRestartingLauncher(bool hasHadOne);
 
-    [LoggerMessage(LogLevel.Warning, "Android's launcher has not drawn its taskbar. Trying once more with a new display.")]
+    [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. Opening it once more.")]
     private partial void LogNoTaskbar();
 
     [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. It had one before: {HasHadOne}.")]

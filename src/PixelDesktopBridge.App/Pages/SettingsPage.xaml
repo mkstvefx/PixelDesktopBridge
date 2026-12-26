@@ -44,12 +44,14 @@
       <TextBlock Style="{StaticResource SectionTitle}" Text="Clipboard and sound" />
       <controls:SwitchRow Setting="{x:Bind Settings.Clipboard}" />
       <controls:ChoiceRow Setting="{x:Bind Settings.Audio}" />
+      <controls:SwitchRow Setting="{x:Bind Settings.SmartSound}" />
 
       <TextBlock Style="{StaticResource SectionTitle}" Text="Start and end" />
       <controls:SwitchRow Setting="{x:Bind Settings.StartsAutomatically}" />
       <controls:SwitchRow Setting="{x:Bind Settings.StartsWithPanelOff}" />
       <controls:SwitchRow Setting="{x:Bind Settings.StartsFullscreen}" />
       <controls:SwitchRow Setting="{x:Bind Settings.MaximizesToFullscreen}" />
+      <controls:SwitchRow Setting="{x:Bind Settings.PowerButtonKeepsDesktop}" />
       <controls:SwitchRow Setting="{x:Bind Settings.LocksPhoneAtEnd}" />
 
       <TextBlock Style="{StaticResource SectionTitle}" Text="Shortcuts" />

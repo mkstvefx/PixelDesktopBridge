@@ -61,9 +61,15 @@ public sealed record Situation(string Title, string Text, Tone Tone = Tone.Neutr
                 Tone.Attention,
                 MainAction.Prepare,
                 "Prepare phone"),
+            BridgeStage.NeedsDesktopOption => new(
+                $"Switch on Desktop Mode on {name}",
+                "This Android has Desktop Mode as a preview, and did not open it. Its developer option has to be switched on, and the phone has to be restarted. This is needed only once.",
+                Tone.Attention,
+                MainAction.Prepare,
+                "Prepare phone"),
             BridgeStage.NeedsRestart => new(
                 $"Restart {name} once",
-                "Floating windows are switched on. They become available when the phone has been restarted.",
+                "Everything that Desktop Mode needs is switched on. It takes effect when the phone has been restarted.",
                 Tone.Attention,
                 MainAction.Prepare,
                 "Restart phone"),

@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.0.2
+
+Repairs what the owner found with a real Pixel 9 Pro XL, and adds a wallpaper of its own and smart sound. Tested with Android 17
+emulators, and **not yet confirmed with a real Pixel**. To update from 1.0.1, click *Update now*. From 1.0.0, download `PixelDesktopBridge-1.0.2-x64-setup.exe` and open it;
+settings are kept.
+
+**Repaired**
+
+- **Apps that could not be moved, resized or closed.** Some apps open in fullscreen, without a title bar. They now get a normal window
+  after a few seconds. *Put apps into windows* on the page *Desktop* does it at any time.
+- **The desktop froze or lost its taskbar when the phone was switched off with its power button.** Now the button switches only
+  the phone's screen off while a desktop is open, and the desktop stays as it is. **It then does not lock the phone** until the desktop
+  is closed. If you want that, switch *The phone's power button turns only its screen off* off in the settings.
+- **Switching the phone's screen on or off sometimes did nothing**, if PixelDesktopBridge was just asking the phone about its state. An
+  answer from before the switch no longer counts.
+- **The desktop could keep the wrong size** when its window was made larger and right after that smaller again, or the other way
+  round, for example with fullscreen. Now it follows a few seconds later.
+- **An empty desktop without a taskbar** is opened once more. Before, Android's launcher was started again, which seldom helps on
+  Android 17.2 when no app is open.
+- **Checking the phone again** sometimes did nothing, if PixelDesktopBridge was just asking it. Now it asks once more.
+- **"Restart the phone once" right after that restart.** A phone that is still busy with starting is now asked again.
+
+**New**
+
+- **A wallpaper of its own for the desktop.** The new page *Wallpaper* shows the pictures on your phone. The one you click becomes the
+  wallpaper of the desktop, and only of the desktop: the phone keeps its own for home screen and lock screen, and changing either one never
+  changes the other. The choice is kept on the computer, and can be reset there.
+- **Smart sound.** Headphones or a speaker connected to the phone come first, and the computer plays the sound only when nothing is
+  connected. During a call, the call stays where the phone has it, and videos and music play on the computer, or on the phone's
+  headphones if the call does not use them. The desktop stays open when this changes. *Smart sound* in the settings switches it off.
+- **For every Pixel with Google's Desktop Mode.** Neither the model nor the number of the Android version decides any more, but what the
+  phone says about itself: Desktop Mode, second displays, floating windows, screen, keyboard. *Diagnostics* shows each answer and
+  the reason if something is missing. A phone without Desktop Mode never gets a copy of its screen instead. What has been tried is on
+  the new page [Compatibility](docs/COMPATIBILITY.md). Only the Pixel 9 Pro XL has been so far.
+
+**Smoother**
+
+- **Up to 120 pictures per second**, if your monitor shows more than 75. Before, 60 was the limit.
+- Android draws the desktop at the pace of the phone's own screen. During a session that pace is now kept up, also while the screen is off.
+- PixelDesktopBridge asks the phone less often what is on the desktop.
+
 ## 1.0.1
 
 Repairs what the first test with a real Pixel 9 Pro XL has shown. **If you have 1.0.0, please install this version:** download

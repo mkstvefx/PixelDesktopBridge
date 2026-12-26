@@ -10,10 +10,12 @@ namespace PixelDesktopBridge.Presentation;
 public sealed partial class DesktopViewModel : ObservableObject
 {
     private readonly AppViewModel _app;
+    private readonly SwitchSetting _powerButton;
 
     internal DesktopViewModel(AppViewModel app, SettingsViewModel settings)
     {
         _app = app;
+        _powerButton = settings.PowerButtonKeepsDesktop;
         Resolution = settings.Resolution;
         Scale = settings.Scale;
 
@@ -28,7 +30,7 @@ public sealed partial class DesktopViewModel : ObservableObject
     public ChoiceSetting Scale { get; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(TogglePhoneScreenCommand), nameof(ToggleFullscreenCommand), nameof(ShowDesktopCommand))]
+    [NotifyCanExecuteChangedFor(nameof(TogglePhoneScreenCommand), nameof(ToggleFullscreenCommand), nameof(ShowDesktopCommand), nameof(PutAppsIntoWindowsCommand))]
     public partial bool IsRunning { get; private set; }
 
     [ObservableProperty]
@@ -102,6 +104,16 @@ public sealed partial class DesktopViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsRunning))]
     private void ShowDesktop() => _app.Session?.ActivateWindow();
 
+    /// <summary>For apps that fill the desktop and cannot be moved.</summary>
+    [RelayCommand(CanExecute = nameof(IsRunning))]
+    private Task PutAppsIntoWindowsAsync() => _app.TryAsync(async () =>
+    {
+        if (_app.Session is { } session && !await session.PutAppsIntoWindowsAsync())
+        {
+            _app.Notice = "Android did not give every app a window.";
+        }
+    });
+
     /// <summary>Opens the desktop once more, which usually brings the taskbar back.</summary>
     [RelayCommand(CanExecute = nameof(IsTaskbarMissing))]
     private void Reopen() => _app.Session?.Reopen();
@@ -109,6 +121,15 @@ public sealed partial class DesktopViewModel : ObservableObject
     /// <summary>Shows the phone's lock screen in a window of its own.</summary>
     [RelayCommand(CanExecute = nameof(IsPhoneLocked))]
     private Task UnlockAsync() => _app.TryAsync(() => _app.Session?.ShowPhoneScreenAsync() ?? Task.CompletedTask);
+
+    /// <summary>From now on the phone's power button switches only its screen off.</summary>
+    [RelayCommand]
+    private void KeepDesktop()
+    {
+        _powerButton.IsOn = true;
+        OnChosen();
+        WakeCommand.Execute(null);
+    }
 
     [RelayCommand(CanExecute = nameof(IsPhoneAsleep))]
     private Task WakeAsync() => _app.TryAsync(() => _app.Session?.WakePhoneAsync() ?? Task.CompletedTask);

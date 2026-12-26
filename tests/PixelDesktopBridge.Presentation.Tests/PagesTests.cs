@@ -40,6 +40,24 @@ public sealed class PagesTests : AppTest
     }
 
     [Fact]
+    public async Task The_power_button_can_be_told_to_leave_the_desktop_alone()
+    {
+        await Ui;
+        App.Settings.PowerButtonKeepsDesktop.IsOn = false;
+        await OpenDesktopAsync();
+        Assert.DoesNotContain("power-button reported", Phone.Log);
+        Phone.IsAsleep = true;
+        await UntilAsync(() => App.Desktop.IsPhoneAsleep);
+
+        App.Desktop.KeepDesktopCommand.Execute(null);
+
+        await UntilAsync(() => !App.Desktop.IsPhoneAsleep && Phone.Log.Contains("power-button reported"));
+        Assert.True(App.Settings.PowerButtonKeepsDesktop.IsOn);
+        await Phone.ReportAsync("event power button");
+        await UntilAsync(() => App.Desktop.IsPhoneScreenOff);
+    }
+
+    [Fact]
     public async Task A_missing_taskbar_is_mentioned()
     {
         await Ui;
@@ -188,7 +206,7 @@ public sealed class PagesTests : AppTest
         await Ui;
         await OpenDesktopAsync();
 
-        Assert.Equal(6, App.Diagnostics.Checks.Count);
+        Assert.Equal(8, App.Diagnostics.Checks.Count);
         Assert.Contains($"127.0.0.1:{Engine.Adb.Port}", ValueOf(App.Diagnostics.Facts, "ADB server"), StringComparison.Ordinal);
         await App.Diagnostics.ReadDisplaysCommand.ExecuteAsync(null);
         Assert.Contains(App.Diagnostics.Displays, d => d.Value.StartsWith("Phone screen, ", StringComparison.Ordinal));

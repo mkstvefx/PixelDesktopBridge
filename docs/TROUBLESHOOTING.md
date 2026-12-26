@@ -32,8 +32,8 @@ once more.
 
 ## The desktop does not open
 
-**“Desktop Mode is not possible”.** The text says why. Android 17 is needed, and Google has to have built Desktop Mode into the
-phone's software.
+**“Desktop Mode is not possible”.** The text says why. Google has to have built Desktop Mode into the phone's Android, and before
+Android 17 it may work only with a monitor. If the phone offers a system update, install it. [Compatibility](COMPATIBILITY.md) has the details.
 
 **“Android did not turn the display into a desktop”.** Android has created the display, but no desktop on it.
 
@@ -47,15 +47,22 @@ phone's software.
 switched off since. Restart the phone and connect it; PixelDesktopBridge will ask to prepare it if that is necessary.
 
 **The taskbar is missing.** Android's launcher sometimes takes it away while the phone is busy, for example right after a restart.
-Wait 20 seconds: PixelDesktopBridge notices it and starts the launcher again, while your windows stay open. If that does not help, the
-page *Desktop* offers *Open again*.
+Wait 20 seconds: PixelDesktopBridge notices it and opens an empty desktop once more. If apps are open it starts the launcher again, and
+your windows stay. If that does not help, the page *Desktop* offers *Open again*.
+
+**The taskbar disappears when I switch the phone off with its power button.** Install 1.0.2
+or newer. There the button switches only the phone's screen off while a desktop is open. If the taskbar still disappears, check that
+*The phone's power button turns only its screen off* is on in the settings. With 1.0.1, use *Turn phone screen off* or `Ctrl+Shift+F9`.
+
+**An app fills the desktop and cannot be moved.** Some apps open in fullscreen. PixelDesktopBridge gives them a window after a few
+seconds, once for each app. If one is in fullscreen later, click *Put apps into windows* on the page *Desktop*.
 
 **“The desktop window closed because of an error”.** Choose the video format *H.264* and switch *Decode video with the graphics
 card* off. If the desktop opens then, switch it on again to see which of the two it was.
 
 ## Picture and sound
 
-**The picture stutters.** Choose a lower video quality, a smaller resolution or 30 pictures per second. Connect the phone directly
+**The picture stutters.** Choose 60 or 30 *Pictures per second*, a lower video quality or a smaller resolution. Connect the phone directly
 to the computer. If the phone is hot, let it cool down; it slows itself down on purpose.
 
 **Everything is too small or too large.** Change *Scale*. It works at once. In a small window things are smaller than chosen. Make the
@@ -78,7 +85,8 @@ right `Ctrl`+`P`. Click *Wake phone* on the page *Desktop*.
 **The sound is very quiet.** Turn the phone's volume up with right `Ctrl`+`↑` in the window of the desktop. Android has a volume
 of its own for sound that goes to the computer, and remembers it.
 
-**No sound.** Look at *Play the phone's sound* in the settings and at Windows' volume mixer, where the sound belongs to *scrcpy*.
+**No sound on the computer.** Headphones or a speaker connected to the phone, also by Bluetooth, play it instead. Disconnect them
+if you want it on the computer. Otherwise look at *Play the phone's sound* in the settings and at Windows' volume mixer, where the sound belongs to *scrcpy*.
 If Windows has no working sound output, the phone plays the sound itself, and the page *Desktop* says so. Connect headphones or
 switch the output on, then open the desktop again.
 
@@ -106,6 +114,10 @@ within two seconds. If somebody presses the power button of the phone, it stays 
 **It stays dark after the desktop was closed.** Press the power button of the phone, once or twice. This can happen only if USB
 debugging was switched off while the desktop was open: then nothing is left on the phone that could switch the screen on. The next
 time you connect the phone, PixelDesktopBridge repairs the rest, such as the time after which the screen goes dark by itself.
+
+**The phone's power button does nothing.** With *The phone's power button turns only its screen off*, this can remain if the phone was
+restarted or USB debugging was switched off while the desktop was open. Start PixelDesktopBridge and connect the phone; the button is
+repaired within a few seconds. If the screen is dark as well, hold the button until the phone restarts.
 
 **The screen never goes dark by itself any more.** The phone was restarted in the middle of a session. Start PixelDesktopBridge and
 connect the phone; the setting is repaired within a few seconds. By hand: *Settings*, *Display*, *Screen timeout*.

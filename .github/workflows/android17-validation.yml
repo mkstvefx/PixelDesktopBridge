@@ -5,12 +5,24 @@ name: Android 17 validation
 
 on:
   workflow_dispatch:
+    inputs:
+      scenarios:
+        description: Which ones, as a JSON list
+        default: ''
+      apis:
+        description: Which versions of Android, as a JSON list
+        default: ''
   push:
     paths:
       - tests/android/boot-emulator.sh
       - tests/android/probe-desktop-mode.sh
       - tests/android/Tone.java
+      - tests/android/Devices.java
+      - tests/android/Call.java
+      - tests/android/PhonePicture.java
+      - tests/android/Shell.java
       - tests/android/loudness.py
+      - tests/android/foreign/**
       - packaging/scrcpy/**
       - src/PixelDesktopBridge.Core/Session/guardian.sh
       - .github/workflows/android17-validation.yml
@@ -19,7 +31,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android17-validation-${{ github.ref }}
+  group: android17-validation-${{ github.ref }}-${{ inputs.scenarios }}-${{ inputs.apis }}
   cancel-in-progress: true
 
 jobs:
@@ -44,8 +56,8 @@ jobs:
       fail-fast: false
       matrix:
         # 37.0 is the first Android 17 release, 37.2 the quarterly release Pixels received in December 2026.
-        api: ["37.0", "37.2"]
-        scenario: [device, flags, desktop, input, edit, pair, taskbar, relaunch, churn, flex, small, aligned, sizes, sound, keep, panel, power, killed, lock, overlay]
+        api: ${{ fromJSON(inputs.apis || '["37.0", "37.2"]') }}
+        scenario: ${{ fromJSON(inputs.scenarios || '["device", "flags", "desktop", "input", "edit", "pair", "taskbar", "relaunch", "churn", "flex", "small", "aligned", "sizes", "sound", "wallpaper", "keep", "panel", "power", "killed", "lock", "overlay", "foreign", "button", "dark", "pace", "seen", "seen_app", "skipped"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -58,7 +70,9 @@ jobs:
       - name: Install host tools and scrcpy
         run: |
           . packaging/scrcpy/scrcpy.env
-          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox xdotool xclip ffmpeg pulseaudio pulseaudio-utils libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0) > /dev/null &
+          # A mirror that stops answering would otherwise take the whole time of the job.
+          apt() { sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 "$@"; }
+          (apt update -qq && apt install -y -qq xvfb openbox xdotool xclip ffmpeg pulseaudio pulseaudio-utils libxss1 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libpulse0) > /dev/null &
           curl -fsSL -o scrcpy.tar.gz "https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_VERSION}/scrcpy-linux-x86_64-v${SCRCPY_VERSION}.tar.gz"
           echo "${SCRCPY_LINUX_SHA256}  scrcpy.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/scrcpy" && tar -xzf scrcpy.tar.gz -C "$RUNNER_TEMP/scrcpy" --strip-components=1
@@ -69,6 +83,8 @@ jobs:
           path: server
 
       - name: Boot Android ${{ matrix.api }}
+        env:
+          VSYNC_RATE: ${{ contains(fromJSON('["pace", "skipped"]'), matrix.scenario) && 120 || 60 }} # like the screen of a Pixel 9 Pro XL
         run: tests/android/boot-emulator.sh "system-images;android-${{ matrix.api }};google_apis;x86_64"
 
       - name: Probe

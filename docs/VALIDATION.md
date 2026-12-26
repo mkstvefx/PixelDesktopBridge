@@ -6,7 +6,9 @@ manager and display service. What they lack is a phone's hardware, and whatever 
 
 A first test with a real Pixel 9 Pro XL (Android 17, API 37.2) took place on 25 December 2026, with version 1.0.0. It showed what no
 emulator could: the test computers have no graphics card, scrcpy words one message differently if there is one, and the application
-closed a working desktop because of that. **Since the repair in 1.0.1 there has been no test with a real Pixel.** Every criterion
+closed a working desktop because of that. The owner then reported that apps of other makers could not be moved, that the taskbar
+disappears with the phone's power button, and that the picture is not smooth; 1.0.2 is the answer. **No result of a real Pixel with 1.0.1
+or 1.0.2 has been recorded.** Every criterion
 below therefore stays open, however good its results are. [Hardware tests](HARDWARE_TESTS.md) describes what is left to do.
 
 ## Acceptance criteria
@@ -25,12 +27,14 @@ below therefore stays open, however good its results are. [Hardware tests](HARDW
 | J | Installed and started without complicated steps | passed: installer, *Prepare phone*, *Start desktop* | **open** |
 
 The results come from the application's own hardware test, which a script goes through like a person, with real clicks and keys.
-[In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51742467032), the job *End to end* passed completely
-with Android 17.0 and with 17.2, and so it did in [a second one](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51742472244) at the same time.
-With 17.2, the taskbar has disappeared in three runs: in [one](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51694857134) for a part of a session, in
-[two others](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51726010236) from several desktops in a row. **Why is not known.** The application watches for it and starts Android's
-launcher again, see *relaunch* below. That helped both times it was needed since, in runs with 17.0: the taskbar came back, once
-only after 12 seconds, which was too late for the limit that the test had then.
+[In the last run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51872976806), with version 1.0.2, the job *End to end* passed completely
+with Android 17.0 and with 17.2.
+An [earlier run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51867615294) failed once: the desktop kept the size of the full screen after its
+window had quickly gone back to its former one. The application now notices that and tells the phone the size again. When it does so is covered by unit
+tests. That telling it helps has **not been seen yet**: the situation did not come up again, although *End to end* tries to bring it about.
+Sometimes the taskbar is missing on a new desktop. In [a trial](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51851830580) that opened 318 desktops one after the other, that happened
+three times. Each time Android's launcher, which draws the taskbar, had not created it, and the launcher had crashed several times shortly before. The
+application notices, opens an empty desktop once more or starts the launcher again, and in all three cases the taskbar was there afterwards.
 Where the test asks what a person sees, the script answers with what Android reports.
 
 ## Test matrix
@@ -58,7 +62,7 @@ Where the test asks what a person sees, the script answers with what Android rep
 
 *Tests*, *Installer*, *Older Android* and *End to end* are jobs of the workflow [Build](../.github/workflows/build.yml), the others of
 [Android 17 validation](../.github/workflows/android17-validation.yml), which runs with both releases of Android 17:
-[last complete run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51737408381).
+[last complete run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51865488904).
 
 The jobs of *Build* judge: they fail if something is not as expected. The scenarios of the validation only record what Android
 reports. That such a job is green means that it came to its end. The results above were read from the logs.
@@ -97,11 +101,22 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - The taskbar belongs to Android's launcher, which sometimes takes it away again while it is busy: for a moment it is told that the
   new display has no navigation bar. In the first release of Android 17 that happened in 8 of 39 attempts right after a start of the
   launcher or the phone, and another display had a taskbar each time. With 17.2 it happened in none of 39. *(taskbar)*
-- 220 desktops, one after the other on ten emulators, all had a taskbar. *(churn)*
+- 220 desktops, one after the other on ten emulators, all had the window of a taskbar. Whether it can be seen was not checked there.
+  *(churn)*
+- Whether it can be seen, measured in the picture: on [52 desktops](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51841187469) in a row, and on
+  [96 more](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51843759433) of which each was opened after everything on the computer had been
+  ended at once, as in a crash, with the phone's screen off. It was there every time, with 17.0 and with 17.2. *(seen, seen_app)*
 - If the launcher is started again under an open desktop, its taskbar is back after 2 to 5 seconds, 24 of 24 times, and the windows stay
-  where they are. The application does that if a taskbar is missing for 12 seconds, and opens another display if it does not help.
-  *(relaunch)*
-- Virtual displays run at 60 Hz, whatever the phone's own screen can do. *(device)*
+  where they are. *(relaunch)* That holds with an app open. On an **empty** desktop it came back 33 of 33 times with 17.0, but only
+  [3 of 19 times](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51841187469) with 17.2, and neither the pointer, nor the home screen, nor opening an app brought it back.
+  If a taskbar is missing for 12 seconds, the application therefore opens an empty desktop once more, and starts the launcher again if
+  apps are open. *(seen)*
+- Virtual displays run at 60 Hz unless they ask for more, and then only as fast as the phone's own screen. A display that asked for 120
+  got 60 pictures per second. With the rate of the phone's screen set to 120 it got 120, with the panel on and off
+  ([measured](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51820908434) with an app that counts its chances to draw; how fast a phone really draws is another matter). *(pace)*
+- Apps from other makers, built for Android 14 and 17, can be moved, resized and closed, even if they ask for an upright or a sideways
+  screen. An app that opens in fullscreen has no title bar and can do none of that. If Android's window shell is asked to put it on the
+  desk, it gets a window like all others. The application does so once for each app. *(foreign)*
 
 **The phone's screen**
 
@@ -114,6 +129,13 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - When the computer vanishes, the guardian restores screen and settings within five seconds. *(panel)*
 - One gap remains: if somebody switches *USB debugging* off while the screen is off, Android ends the guardian as well. The screen
   then stays off until the power button has been pressed twice. The next connection repairs the settings. *(killed)*
+- While the phone is asleep or locked, Android's launcher hides the taskbar on every display. If Android is told to ignore short presses
+  of the power button and the guardian reads them instead, the phone stays awake, the panel goes off and on, and the taskbar stays.
+  Afterwards the button works as before. *(button)*
+- Switched off that way, the desktop keeps running: an app that draws all the time went on, also after more than a minute, the picture on
+  the computer followed, and another app could be opened. Asleep, as with 1.0.1, the picture turned black and stood still with 17.0. With
+  17.2 it went on without a taskbar.
+  [Run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51852696903) *(dark)*
 
 **Input**
 
@@ -128,6 +150,18 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - With *Computer*, it would be very quiet at first: Android keeps a volume of its own for this output, which starts at 5 of 15.
   PixelDesktopBridge therefore sets it to its maximum, unless it has been set before. The very first tone then arrives at full
   strength, and the volume of the phone's speaker stays as it was. *(sound)*
+- **Headphones first:** a wired headset that is connected during a session, or was before, takes the sound over within a second. The computer gets
+  silence. When it is gone, the computer plays again, without a new session. The emulator pretends to have the headset. *(sound)*
+- **During a call** of 400 Hz while a video plays 1000 Hz, the computer records the video only, whether the call is on the earpiece, the
+  loudspeaker or the headset. A call that begins in the middle of a video changes nothing for longer than a moment. Before the repair Android moved the video to
+  the call's device in every case. If the call would follow the video to the headphones, because the phone has one output for both, the computer plays the video
+  instead and the call returns. The call is one like those of messengers; a call through the phone network has not been tested. *(sound)*
+
+**Wallpaper**
+
+- The desktop shows its own picture and the phone keeps its own, also after either of the two is changed. What Android knows about its
+  wallpaper is the same before and after. When the program ends, nothing of it is left. Unit tests make sure that no code asks Android to
+  set a wallpaper. *(wallpaper)*
 
 **The emulator itself**
 
@@ -152,7 +186,7 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 | Android's developer option *Simulate secondary displays* | It draws the second display in a window on the phone's own screen. *(overlay)* |
 | Mirroring the phone's screen | It shows the phone's screen, not the desktop, and the owner of this project ruled it out. |
 | An own app on the phone | Apps may not create displays that Android trusts with a desktop, and may not switch the screen off. |
-| An own program for transferring picture and input | scrcpy does this well, is maintained, and measures up to everything needed here. Three small patches were enough. |
+| An own program for transferring picture and input | scrcpy does this well, is maintained, and measures up to everything needed here. Five small patches were enough. |
 | scrcpy's own way to switch the screen off | It goes past Android's display service, so that neither Android nor the application knows whether the screen is off, and nothing keeps it off. |
 | Keyboard and mouse as USB accessories (AOA) | On Windows they cannot share the cable with ADB. |
 
@@ -187,8 +221,9 @@ The picture needs 20 Mbit/s for 1920 × 1080 with the normal quality, and never 
 
 - **Older Windows:** installing, updating, every page and uninstalling pass on Windows Server 2022, build 20348, which stands between
   Windows 10 and 11. Windows 10 itself has not been tested. *(Installer on an older Windows)*
-- **Older Android:** with Android 16 the application says that it needs Android 17, offers no button to start, and changes nothing on
-  the phone. *(Older Android)*
+- **Older Android:** with the first Android 16 the application says that there is no Desktop Mode, offers no button to start, and changes
+  nothing on the phone. With its second quarterly update (API 36.1) it says after the start that this Android has the desktop only for
+  monitors, and shows nothing in its place. *(Older Android)*
 
 ## Repeat it
 

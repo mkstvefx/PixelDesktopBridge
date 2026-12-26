@@ -6,6 +6,7 @@ namespace PixelDesktopBridge.Core.Tests.Fakes;
 internal sealed class FakeClient(IReadOnlyList<string> arguments, Func<string, Task> send)
 {
     private readonly TaskCompletionSource _gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _logged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>An installation whose client is tests/FakeScrcpy.</summary>
     public static ClientInstallation Installation { get; } = new(
@@ -17,6 +18,9 @@ internal sealed class FakeClient(IReadOnlyList<string> arguments, Func<string, T
 
     /// <summary>Completes when the process has ended.</summary>
     public Task Gone => _gone.Task;
+
+    /// <summary>Completes when the phone has noticed that.</summary>
+    public Task Logged => _logged.Task;
 
     public bool IsForPhoneScreen => Arguments.Contains("--display-id=0");
 
@@ -33,6 +37,8 @@ internal sealed class FakeClient(IReadOnlyList<string> arguments, Func<string, T
     public string? Option(string name) => Arguments.FirstOrDefault(a => a.StartsWith(name + "=", StringComparison.Ordinal))?[(name.Length + 1)..];
 
     internal void SetGone() => _gone.TrySetResult();
+
+    internal void SetLogged() => _logged.TrySetResult();
 
     private async Task SendAsync(string line)
     {

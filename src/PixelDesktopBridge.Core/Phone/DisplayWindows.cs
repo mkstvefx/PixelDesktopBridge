@@ -15,6 +15,9 @@ public sealed record AppWindow(int TaskId, string Component, string WindowingMod
 {
     public bool IsFreeform => WindowingMode == "freeform";
 
+    /// <summary>Fills the display without a title bar, so that it can be neither moved nor resized nor closed.</summary>
+    public bool IsFullscreen => WindowingMode == "fullscreen" && !IsMinimized;
+
     public string Package => Component.Split('/', 2)[0];
 
     /// <summary>The desk this window is on, or null. A minimized window is on none.</summary>

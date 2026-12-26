@@ -70,7 +70,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject, IDisposable
     internal void Update(BridgeState state)
     {
         HasPhone = state.Phone is { IsConnected: true, Device.IsOnline: true };
-        CanUndoPreparation = HasPhone && state.Phone!.Details is { FreeformSettingEnabled: true };
+        CanUndoPreparation = HasPhone && state.Phone!.Details is { FreeformSettingEnabled: true } or { DesktopOptionEnabled: true };
         SetIfChanged(Checks, [.. (state.Phone?.Checks ?? []).Select(ToFact)], v => Checks = v);
         SetIfChanged(Facts, Describe(state), v => Facts = v);
         HardwareTest.Update(state);
@@ -174,8 +174,8 @@ public sealed partial class DiagnosticsViewModel : ObservableObject, IDisposable
     private Task UndoPreparationAsync() => _app.TryAsync(async () =>
     {
         var question = new Question(
-            "Switch floating windows off?",
-            "Android's developer option “Enable freeform windows” is switched off. Without it the desktop has no title bars. The phone follows with its next restart.",
+            "Take the preparation of the phone back?",
+            "The developer options that PixelDesktopBridge has switched on for floating windows and Desktop Mode are switched off again. The desktop may not open without them. The phone follows with its next restart.",
             "Switch off",
             "Cancel");
         if (await _platform.AskAsync(question))

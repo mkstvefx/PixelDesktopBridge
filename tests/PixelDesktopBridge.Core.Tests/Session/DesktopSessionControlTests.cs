@@ -61,6 +61,34 @@ public sealed class DesktopSessionControlTests : SessionTest
     }
 
     [Fact]
+    public async Task An_answer_from_before_does_not_undo_a_switch()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        using var taken = new SemaphoreSlim(0);
+        using var arrives = new ManualResetEventSlim();
+        Phone.OnStatusTaken = () =>
+        {
+            Phone.OnStatusTaken = null;
+            taken.Release();
+            arrives.Wait(TimeSpan.FromSeconds(10), CancellationToken.None);
+        };
+        Assert.True(await taken.WaitAsync(TimeSpan.FromSeconds(10), Token));
+
+        // The phone has said that its panel is on. Before that arrives, it is switched off.
+        Assert.True(await session.SetPanelAsync(on: false, Token));
+        var states = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        session.Changed += (_, _) => states.Enqueue(session.State.IsPanelOff);
+        using var next = new SemaphoreSlim(0);
+        Phone.OnStatusTaken = () => next.Release();
+        arrives.Set();
+        Assert.True(await next.WaitAsync(TimeSpan.FromSeconds(10), Token));
+
+        Assert.True(session.State.IsPanelOff);
+        Assert.DoesNotContain(false, states);
+    }
+
+    [Fact]
     public async Task A_panel_that_stays_on_is_not_reported_as_off()
     {
         Phone.RefusesPanelOff = true;
@@ -86,6 +114,37 @@ public sealed class DesktopSessionControlTests : SessionTest
 
         Assert.Single(Phone.Log, l => l == "panel off");
         Assert.False(Phone.IsPanelOff);
+    }
+
+    [Fact]
+    public async Task The_power_button_switches_only_the_panel()
+    {
+        DesktopSession session = await StartAsync(Options with { PowerButtonKeepsDesktop = true });
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, IsPanelOff: false });
+        Assert.Contains("power-button reported", Phone.Log);
+
+        await Phone.ReportAsync("event power button");
+        await UntilAsync(session, s => s.IsPanelOff);
+        await Phone.ReportAsync("event power button");
+        await UntilAsync(session, s => !s.IsPanelOff);
+
+        Assert.Equal(SessionPhase.Running, session.State.Phase);
+        Assert.Single(Phone.Clients);
+    }
+
+    [Fact]
+    public async Task The_power_button_can_be_given_back_during_the_session()
+    {
+        SessionOptions options = Options;
+        DesktopSession session = await StartAsync(options);
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Assert.DoesNotContain(Phone.Log, l => l.StartsWith("power-button", StringComparison.Ordinal)); // Android's as long as nobody asks
+
+        await session.ApplyAsync(options with { PowerButtonKeepsDesktop = true }, Token);
+        await session.ApplyAsync(options, Token);
+
+        Assert.Equal(["power-button reported", "power-button android"], Phone.Log.Where(l => l.StartsWith("power-button", StringComparison.Ordinal)));
+        Assert.Single(Phone.Clients);
     }
 
     [Fact]

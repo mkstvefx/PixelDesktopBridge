@@ -13,7 +13,8 @@ public readonly record struct ScreenArea(int X, int Y, int Width, int Height)
 /// <param name="Bounds">All of it.</param>
 /// <param name="WorkArea">Without the taskbar.</param>
 /// <param name="Scale">The scale set in Windows, 1.25 for 125 %.</param>
-public sealed record Screen(ScreenArea Bounds, ScreenArea WorkArea, double Scale);
+/// <param name="RefreshRate">Pictures it shows per second.</param>
+public sealed record Screen(ScreenArea Bounds, ScreenArea WorkArea, double Scale, int RefreshRate = 60);
 
 /// <summary>Turns the settings into the exact size, density and place of the desktop.</summary>
 public static class DesktopGeometry
@@ -52,6 +53,8 @@ public static class DesktopGeometry
             placement = Shape(placement, room, width, height, mayEnlarge: lastScreen is not null);
         }
 
+        int frameRate = settings.FrameRate == AppSettings.AutomaticFrameRate ? FrameRateFor(screen) : settings.FrameRate;
+
         // How large one pixel of Android's desktop is on this computer's monitor.
         double magnification = settings switch
         {
@@ -63,6 +66,7 @@ public static class DesktopGeometry
         {
             StartsWithPanelOff = settings.StartsWithPanelOff,
             LocksPhoneAtEnd = settings.LocksPhoneAtEnd,
+            PowerButtonKeepsDesktop = settings.PowerButtonKeepsDesktop,
             ShowsOnScreenKeyboard = settings.ShowsOnScreenKeyboard,
             MaximizesToFullscreen = settings.MaximizesToFullscreen,
             Client = new ClientOptions
@@ -71,11 +75,12 @@ public static class DesktopGeometry
                 Height = height,
                 Density = DensityFor(settings.ScalePercent, screen.Scale / magnification),
                 FollowsWindow = followsWindow,
-                FramesPerSecond = settings.FramesPerSecond,
-                MegabitsPerSecond = BitRateFor(settings, width, height),
+                FramesPerSecond = frameRate,
+                MegabitsPerSecond = BitRateFor(settings.Quality, width, height, frameRate),
                 Codec = settings.Codec,
                 UseHardwareDecoding = settings.UseHardwareDecoding,
                 Audio = settings.Audio,
+                SmartSound = settings.SmartSound,
                 SyncClipboard = settings.SyncClipboard,
                 KeyboardMode = settings.KeyboardMode,
                 PointerMode = settings.PointerMode,
@@ -106,12 +111,18 @@ public static class DesktopGeometry
         return (int)Math.Round(BaseDensity * Math.Clamp(automatic, AppSettings.Scales[0] / 100.0, AppSettings.Scales[^1] / 100.0));
     }
 
-    /// <summary>In proportion to the number of pixels per second, so that every resolution looks equally good.</summary>
-    private static int BitRateFor(AppSettings settings, int width, int height)
+    /// <summary>The next one Android can keep up evenly. A few monitors report 59 or 75, which 60 is good enough for.</summary>
+    private static int FrameRateFor(Screen screen) => screen.RefreshRate > 75 ? 120 : 60;
+
+    /// <summary>In proportion to the number of pixels, so that every resolution looks equally good.</summary>
+    private static int BitRateFor(VideoQuality quality, int width, int height, int frameRate)
     {
-        int atFullHd = settings.Quality switch { VideoQuality.Economical => 8, VideoQuality.Best => 40, _ => 20 };
-        double pixels = (double)width * height * settings.FramesPerSecond / (1920 * 1080 * 60);
-        return (int)Math.Clamp(Math.Round(atFullHd * pixels), 4, 120);
+        int atFullHd = quality switch { VideoQuality.Economical => 8, VideoQuality.Best => 40, _ => 20 };
+        double pixels = (double)width * height / (1920 * 1080);
+
+        // The more pictures, the less they differ from one another: twice as many take half as much again.
+        double pictures = frameRate <= 60 ? frameRate / 60.0 : (frameRate + 60) / 120.0;
+        return (int)Math.Clamp(Math.Round(atFullHd * pixels * pictures), 4, 120);
     }
 
     private static ScreenArea RoomForPicture(Screen screen)

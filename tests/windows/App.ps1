@@ -48,6 +48,15 @@ function Wait-Element([string]$Id, [switch]$Name, [int]$Seconds = 15) {
     throw "'$Id' did not appear within $Seconds s"
 }
 
+function Show-App {
+    $window = (Get-AppWindow).Current.NativeWindowHandle
+    foreach ($i in 1..5) {
+        if ([Input32]::GetForegroundWindow() -eq $window) { return }
+        Send-Keys Alt; [void][Input32]::SetForegroundWindow($window); Start-Sleep -Milliseconds 400
+    }
+    throw 'the application does not come to the front'
+}
+
 function Set-AppSize([int]$Width, [int]$Height) {
     (Get-AppWindow).GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize($Width, $Height)
     $size = (Get-AppWindow).Current.BoundingRectangle; "window: $($size.Width)x$($size.Height)"
@@ -55,7 +64,7 @@ function Set-AppSize([int]$Width, [int]$Height) {
 
 # Opens one page after the other and takes a picture of each.
 function Save-Pages([string]$Name) {
-    foreach ($page in 'Dashboard', 'Desktop', 'Settings', 'Diagnostics') {
+    foreach ($page in 'Dashboard', 'Desktop', 'Wallpaper', 'Settings', 'Diagnostics') {
         Invoke-Element $page
         Start-Sleep 2
         Save-Screen "$Name-$($page.ToLowerInvariant())"
@@ -155,6 +164,12 @@ function Save-ToFile([string]$Path, [int]$Seconds = 60) {
 function Get-AllText {
     $isText = [System.Windows.Automation.PropertyCondition]::new($Automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
     (Get-AppWindow).FindAll([System.Windows.Automation.TreeScope]::Descendants, $isText) | ForEach-Object { $_.Current.Name } | Where-Object { $_ }
+}
+
+# How many lines of the application's log match.
+function Get-LogCount([string]$Pattern) {
+    $log = Get-ChildItem "$env:LOCALAPPDATA\PixelDesktopBridge\logs" | Sort-Object LastWriteTime | Select-Object -Last 1
+    @(Select-String -LiteralPath $log.FullName -Pattern $Pattern).Count
 }
 
 # What the application wrote down, whatever happened to it.

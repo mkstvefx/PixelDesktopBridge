@@ -115,8 +115,22 @@ public sealed class DesktopGeometryTests
     [InlineData(VideoQuality.Balanced, DesktopResolution.UltraHd2160, 60, 80)]
     [InlineData(VideoQuality.Best, DesktopResolution.UltraHd2160, 60, 120)]
     [InlineData(VideoQuality.Economical, DesktopResolution.Hd720, 30, 4)]
+    [InlineData(VideoQuality.Balanced, DesktopResolution.FullHd1080, 120, 30)]
     public void Bit_rate_grows_with_the_picture(VideoQuality quality, DesktopResolution resolution, int fps, int expected) =>
-        Assert.Equal(expected, Arrange(new AppSettings { Quality = quality, Resolution = resolution, FramesPerSecond = fps }).Client.MegabitsPerSecond);
+        Assert.Equal(expected, Arrange(new AppSettings { Quality = quality, Resolution = resolution, FrameRate = fps }).Client.MegabitsPerSecond);
+
+    [Theory]
+    [InlineData(AppSettings.AutomaticFrameRate, 60, 60)]
+    [InlineData(AppSettings.AutomaticFrameRate, 75, 60)]
+    [InlineData(AppSettings.AutomaticFrameRate, 90, 120)]
+    [InlineData(AppSettings.AutomaticFrameRate, 165, 120)]
+    [InlineData(30, 165, 30)]
+    [InlineData(120, 60, 120)]
+    public void Automatic_frame_rate_follows_the_monitor(int chosen, int monitor, int expected)
+    {
+        var screen = new Screen(new(0, 0, 1920, 1080), new(0, 0, 1920, 1040), 1, monitor);
+        Assert.Equal(expected, DesktopGeometry.Arrange(new AppSettings { FrameRate = chosen }, [screen]).Client.FramesPerSecond);
+    }
 
     [Fact]
     public void Everything_else_is_passed_on()
@@ -125,18 +139,21 @@ public sealed class DesktopGeometryTests
         {
             StartsWithPanelOff = true,
             LocksPhoneAtEnd = true,
+            PowerButtonKeepsDesktop = true,
             ShowsOnScreenKeyboard = true,
             Codec = VideoCodec.H265,
             UseHardwareDecoding = false,
             Audio = AudioTarget.Phone,
+            SmartSound = false,
             SyncClipboard = false,
             KeyboardMode = KeyboardMode.Text,
             PointerMode = PointerMode.Captured,
             ClientKey = ClientKey.LeftAlt,
         });
 
-        Assert.True(options.StartsWithPanelOff && options.LocksPhoneAtEnd && options.ShowsOnScreenKeyboard);
+        Assert.True(options.StartsWithPanelOff && options.LocksPhoneAtEnd && options.PowerButtonKeepsDesktop && options.ShowsOnScreenKeyboard);
         ClientOptions client = options.Client;
+        Assert.False(client.SmartSound);
         Assert.Equal((VideoCodec.H265, false, AudioTarget.Phone, false), (client.Codec, client.UseHardwareDecoding, client.Audio, client.SyncClipboard));
         Assert.Equal((KeyboardMode.Text, PointerMode.Captured, ClientKey.LeftAlt), (client.KeyboardMode, client.PointerMode, client.ClientKey));
     }

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using PixelDesktopBridge.Core.Client;
 
 namespace PixelDesktopBridge.Core.Settings;
@@ -31,14 +32,23 @@ public sealed record AppSettings
     /// <summary>The scales Android's desktop is usable with.</summary>
     public static IReadOnlyList<int> Scales { get; } = [75, 100, 125, 150, 175, 200, 225, 250, 300];
 
-    /// <summary>Android draws displays of this kind at 60 Hz, more is not available.</summary>
-    public static IReadOnlyList<int> FrameRates { get; } = [30, 60];
+    /// <summary>Value of <see cref="FrameRate"/> that stands for "as many as this computer's monitor shows".</summary>
+    public const int AutomaticFrameRate = 0;
+
+    /// <summary>Pictures per second. The screen of a Pixel shows 120 at most, and Android gives the desktop no more either.</summary>
+    public static IReadOnlyList<int> FrameRates { get; } = [30, 60, 120];
 
     public DesktopResolution Resolution { get; init; } = DesktopResolution.MatchWindow;
 
     public int ScalePercent { get; init; } = AutomaticScale;
 
-    public int FramesPerSecond { get; init; } = 60;
+    public int FrameRate { get; init; } = AutomaticFrameRate;
+
+    /// <summary>
+    /// What <see cref="FrameRate"/> was called up to version 1.0.1, when 60 was the default as well as the maximum. Only read.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? FramesPerSecond { get; init; }
 
     public VideoQuality Quality { get; init; } = VideoQuality.Balanced;
 
@@ -47,6 +57,9 @@ public sealed record AppSettings
     public bool UseHardwareDecoding { get; init; } = true;
 
     public AudioTarget Audio { get; init; } = AudioTarget.Computer;
+
+    /// <summary>With <see cref="AudioTarget.Computer"/>: headphones and speakers of the phone come first, unless a call uses them.</summary>
+    public bool SmartSound { get; init; } = true;
 
     public bool SyncClipboard { get; init; } = true;
 
@@ -70,6 +83,12 @@ public sealed record AppSettings
 
     public bool LocksPhoneAtEnd { get; init; }
 
+    /// <summary>
+    /// The phone's power button switches only its screen off and on while a desktop is open. Without this it puts the phone to sleep,
+    /// and Android hides the taskbar. The button then does not lock the phone, which the settings and the documentation say.
+    /// </summary>
+    public bool PowerButtonKeepsDesktop { get; init; } = true;
+
     /// <summary>Ask GitHub once a day whether there is a newer version.</summary>
     public bool LooksForUpdates { get; init; } = true;
 
@@ -87,7 +106,8 @@ public sealed record AppSettings
         {
             Resolution = Valid(Resolution, defaults.Resolution),
             ScalePercent = Scales.Contains(ScalePercent) ? ScalePercent : AutomaticScale,
-            FramesPerSecond = FrameRates.Contains(FramesPerSecond) ? FramesPerSecond : defaults.FramesPerSecond,
+            FrameRate = FramesPerSecond == 30 ? 30 : FrameRates.Contains(FrameRate) ? FrameRate : defaults.FrameRate,
+            FramesPerSecond = null,
             Quality = Valid(Quality, defaults.Quality),
             Codec = Valid(Codec, defaults.Codec),
             Audio = Valid(Audio, defaults.Audio),

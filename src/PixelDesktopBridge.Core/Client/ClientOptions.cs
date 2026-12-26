@@ -26,6 +26,7 @@ public enum PointerMode
 /// <summary>Where the phone's sound is played.</summary>
 public enum AudioTarget
 {
+    /// <summary>On the computer, see also <see cref="ClientOptions.SmartSound"/>. Calls always stay on the phone.</summary>
     Computer,
 
     /// <summary>On both. Apps may refuse to be recorded this way and are then heard on the phone only.</summary>
@@ -83,6 +84,12 @@ public sealed record ClientOptions
     public bool UseHardwareDecoding { get; init; } = true;
 
     public AudioTarget Audio { get; init; } = AudioTarget.Computer;
+
+    /// <summary>
+    /// With <see cref="AudioTarget.Computer"/>: headphones and speakers that are connected to the phone play the sound instead, unless
+    /// a call uses them. The part on the phone sees to that.
+    /// </summary>
+    public bool SmartSound { get; init; } = true;
 
     public bool SyncClipboard { get; init; } = true;
 

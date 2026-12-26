@@ -134,12 +134,12 @@ public sealed class AcceptanceTest(Bridge bridge, PhoneShell shell, IAcceptanceG
             return Task.FromResult(AcceptanceOutcome.Open);
         }
 
-        if (device.Connection != AdbConnectionType.Usb || details.ApiLevel < Compatibility.MinimumApiLevel)
+        if (device.Connection != AdbConnectionType.Usb || details.Adapter is null)
         {
             return Task.FromResult(AcceptanceOutcome.Failed);
         }
 
-        if (details.DeviceCode != Compatibility.PrimaryDevice)
+        if (details.DeviceCode != KnownPhones.Reference)
         {
             Measured("This is another phone than the one this promise is about.");
             return Task.FromResult(AcceptanceOutcome.Open);

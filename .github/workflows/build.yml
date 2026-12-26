@@ -123,10 +123,14 @@ jobs:
         run: tests/windows/update.ps1
 
   older-android:
-    name: Older Android (API 36)
+    name: Older Android (API ${{ matrix.api }})
     needs: installer
     runs-on: windows-2025
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ["36", "36.1"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -137,10 +141,12 @@ jobs:
         shell: bash
         env:
           PREPARE: "no"
-        run: tests/android/boot-emulator.sh "system-images;android-36;google_apis;x86_64"
+        run: tests/android/boot-emulator.sh "system-images;android-${{ matrix.api }};google_apis;x86_64"
       - name: Look at what the application says
         shell: pwsh
-        run: tests/windows/older-android.ps1
+        env:
+          API: ${{ matrix.api }}
+        run: tests/windows/older-android.ps1 -Api $env:API
 
   end-to-end:
     name: End to end (API ${{ matrix.api }})

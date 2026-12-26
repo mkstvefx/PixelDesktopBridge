@@ -76,6 +76,25 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
         Assert.Equal(["com.example.app"], Phone.AppsOn(2));
     }
 
+    [Fact]
+    public async Task An_app_that_opens_in_fullscreen_gets_a_window_once()
+    {
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+
+        Phone.OpenFullscreen(51, "com.example.app");
+        await UntilAsync(session, s => s.Windows is [{ IsFreeform: true }]);
+
+        // Now somebody chooses fullscreen for it.
+        Phone.OpenFullscreen(51, "com.example.app");
+        await UntilAsync(session, s => s.Windows is [{ IsFullscreen: true }]);
+        await Task.Delay(300, Token);
+        Assert.True(session.State.Windows is [{ IsFullscreen: true }]);
+
+        Assert.True(await session.PutAppsIntoWindowsAsync(Token));
+        await UntilAsync(session, s => s.Windows is [{ IsFreeform: true }]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -112,6 +131,25 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
         Assert.False(state.IsTaskbarMissing);
         Assert.Equal(["com.example.app"], Phone.AppsOn(3));
         Assert.Equal(2, Phone.Clients.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_empty_desktop_without_a_taskbar_is_opened_once_more_instead_of_the_launcher(bool isMissingFromTheStart)
+    {
+        Phone.DesktopsWithoutTaskbar = isMissingFromTheStart ? 1 : 0;
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        await Task.Delay(300, Token);
+        Phone.DesktopsWithoutTaskbar = 1;
+
+        await UntilAsync(session, s => s is { Phase: SessionPhase.Running, Desktop.Id: 3 });
+        await Task.Delay(500, Token);
+
+        Assert.False(session.State.IsTaskbarMissing);
+        Assert.Equal(2, Phone.Clients.Count);
+        Assert.DoesNotContain(Phone.Log, l => l.StartsWith("am force-stop", StringComparison.Ordinal));
     }
 
     [Fact]

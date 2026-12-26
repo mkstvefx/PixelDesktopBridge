@@ -52,6 +52,16 @@ function Find-OnPhone([string]$Text, [string]$Class) {
     }
 }
 
+# The button of the phone itself. Only root may press it, while the application has to work with the usual shell user. So a process
+# waits for requests that belongs to root and not to adbd, which is started again in between.
+function Start-PowerButton {
+    [void](& $Adb root); Start-Sleep 4; [void](& $Adb wait-for-device)
+    & $Adb push "$PSScriptRoot/../android/button.sh" /data/local/tmp/button.sh | Out-Host
+    [void](Invoke-Phone 'setsid nohup sh /data/local/tmp/button.sh > /dev/null 2>&1 < /dev/null &'); Start-Sleep 1
+    [void](& $Adb unroot); Start-Sleep 4; [void](& $Adb wait-for-device)
+}
+function Push-PowerButton { [void](Invoke-Phone 'touch /data/local/tmp/press') }
+
 function Wait-Phone([string]$What, [scriptblock]$Condition, [int]$Seconds = 40) {
     $begin = Get-Date
     do {
@@ -106,15 +116,70 @@ function Test-Picture {
     @($bright).Count -ge 5
 }
 
+# Whether the picture has a certain colour somewhere. The place is a share of the window's size.
+function Test-Color([double]$X, [double]$Y, [scriptblock]$Condition) {
+    $left, $top, $width, $height = [Input32]::ClientArea((Show-Desktop))
+    $shot = [System.Drawing.Bitmap]::new(1, 1); $graphics = [System.Drawing.Graphics]::FromImage($shot)
+    $graphics.CopyFromScreen([int]($left + $X * $width), [int]($top + $Y * $height), 0, 0, $shot.Size)
+    $color = $shot.GetPixel(0, 0); $graphics.Dispose(); $shot.Dispose()
+    $script:lastColor = "$($color.R) $($color.G) $($color.B)"
+    [bool](& $Condition $color)
+}
+
+# Puts a picture of one colour into the phone's gallery, as if it had been taken with the camera.
+function Add-PhonePicture([string]$Name, [string]$Color) {
+    $bitmap = [System.Drawing.Bitmap]::new(2400, 1600); $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.Clear([System.Drawing.Color]::FromName($Color)); $graphics.Dispose()
+    $bitmap.Save("$env:TEMP\$Name", [System.Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose()
+    [void](Invoke-Phone 'mkdir -p /sdcard/DCIM/Camera'); [void](& $Adb push "$env:TEMP\$Name" "/sdcard/DCIM/Camera/$Name" 2>&1)
+    [void](Invoke-Phone 'content call --uri content://media --method scan_volume --arg external_primary'); Start-Sleep 2
+}
+
+# Everything that changes with the wallpaper of the phone.
+function Get-PhoneWallpaper { (Invoke-Phone 'dumpsys wallpaper | grep -E "mId=|: id=|mWallpaperComponent|mCropHint|name=" | sort -u') -join ' ' }
+
 # If the taskbar is missing: what Android and its launcher, which draws it, say about that.
 function Test-Taskbar {
     $desktop = Get-Desktop
     [bool]($desktop -and ((Invoke-Phone 'dumpsys window windows') -join "`n") -match "Window #\d+ Window\{[^\n]* Taskbar\}:\r?\n\s*mDisplayId=$($desktop.Id)\s")
 }
 
+# The same from another side: the desktop as the phone itself sees it, without any video, and through a second client.
+function Write-OtherViews([string]$Name) {
+    $desktop = Get-Desktop
+    "the phone's clock: $(Invoke-Phone 'date +%T; uptime'); this computer's: $(Get-Date -Format HH:mm:ss)" | Out-Host
+    $displays = Invoke-Phone 'dumpsys SurfaceFlinger --displays; dumpsys SurfaceFlinger --display-id' | Where-Object { $_ -match '^\s*(Virtual )?Display \d+' }
+    $displays | Out-Host
+    $id = $displays | Where-Object { $_ -match 'virtual|PixelDesktopBridge' } | ForEach-Object { if ($_ -match 'Display (\d+)') { $Matches[1] } } | Select-Object -First 1
+    if ($id) {
+        Invoke-Phone "screencap -p -d $id /data/local/tmp/view.png" | Out-Host
+        & $Adb pull /data/local/tmp/view.png "$env:TEMP\view.png" 2>&1 | Out-Host; [void](Invoke-Phone 'rm -f /data/local/tmp/view.png')
+        if ((Test-Path "$env:TEMP\view.png") -and (Get-Item "$env:TEMP\view.png").Length) {
+            $view = [System.Drawing.Bitmap]::new("$env:TEMP\view.png"); Write-Image $view "$Name-phone" 900 | Out-Host; $view.Dispose(); Remove-Item "$env:TEMP\view.png"
+        }
+    }
+    "the picture has a taskbar: $(Test-Picture)" | Out-Host
+    $x, $y = ConvertTo-Screen ($desktop.Width / 2) ($desktop.Height / 2); Move-Pointer $x $y; Start-Sleep 1
+    $x, $y = ConvertTo-Screen ($desktop.Width / 3) ($desktop.Height / 3); Move-Pointer $x $y; Start-Sleep 4
+    "after the pointer has moved: $(Test-Picture)" | Out-Host
+    Save-Screen "$Name-pointer" | Out-Host
+    $scrcpy = Join-Path (Split-Path $Adb) 'scrcpy.exe'
+    $env:SCRCPY_SERVER_PATH = Join-Path (Split-Path $Adb) 'pixeldesktopbridge-server'
+    $second = Start-Process $scrcpy "--display-id=$($desktop.Id)", '--no-control', '--no-audio', '--no-cleanup', '--window-title=second', '--always-on-top', '--window-x=700', '--window-y=100', '--window-width=1100' -PassThru -WindowStyle Hidden -RedirectStandardOutput second.txt -RedirectStandardError second-errors.txt
+    Start-Sleep 12; Save-Screen "$Name-second" | Out-Host
+    Stop-Process -Id $second.Id -Force -ErrorAction SilentlyContinue; Get-Content second.txt, second-errors.txt | Out-Host; Start-Sleep 2
+    "after a second client: $(Test-Picture)" | Out-Host
+    [void](Invoke-Phone "am start --display $($desktop.Id) -a android.settings.SETTINGS"); Start-Sleep 10
+    "after an app has opened: $(Test-Picture)" | Out-Host
+    Save-Screen "$Name-app" | Out-Host
+    [void](Invoke-Phone 'am force-stop com.android.settings')
+}
+
 function Write-Taskbar {
     '::group::why is there no taskbar?' | Out-Host
     Invoke-Phone "dumpsys window windows | grep -A3 -E 'Window #.*(Taskbar|Launcher)' | cut -c1-200 | head -40" | Out-Host
+    Invoke-Phone "dumpsys window windows | grep -A32 -E 'Window #.* Taskbar}:' | cut -c1-240" | Out-Host
+    Invoke-Phone "dumpsys activity service TouchInteractionService | grep -iE 'flag_|touchable|alpha|stash|visib' | cut -c1-260 | sort -u | head -120" | Out-Host
     Invoke-Phone "logcat -d | grep -iE 'taskbar|TouchInteractionService|SystemDecorations|FATAL|ANR in' | cut -c1-260 | tail -100" | Out-Host
     Invoke-Phone "dumpsys activity service TouchInteractionService | grep -iE 'taskbar|unlocked|display' | cut -c1-200 | head -60" | Out-Host
     Invoke-Phone "ps -A -o PID,ETIME,S,NAME | grep -E 'nexuslauncher|systemui'; cat /proc/loadavg; dumpsys activity processes | grep nexuslauncher | cut -c1-200 | head -8" | Out-Host

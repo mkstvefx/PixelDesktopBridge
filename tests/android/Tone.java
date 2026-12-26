@@ -17,6 +17,8 @@ public class Tone {
         track.play();
         for (int i = 0; i < Integer.parseInt(args[0]); i++) {
             System.out.println("samples accepted by Android: " + track.write(second, 0, second.length));
+            android.media.AudioDeviceInfo device = track.getRoutedDevice();
+            System.out.println("tone heard on " + (device == null ? "nothing" : device.getType()));
         }
         System.exit(0);
     }

@@ -14,11 +14,16 @@
             Margin="0,20,0,0"
             IsClosable="False"
             IsOpen="{x:Bind Desktop.IsPhoneAsleep, Mode=OneWay}"
-            Message="The phone was put to sleep, probably with its power button."
+            Message="The phone was put to sleep, probably with its power button. Until it is awake and unlocked again, Android hides the taskbar of the desktop."
             Severity="Warning">
           <InfoBar.ActionButton>
             <Button AutomationProperties.AutomationId="Wake" Command="{x:Bind Desktop.WakeCommand}" Content="Wake phone" />
           </InfoBar.ActionButton>
+          <HyperlinkButton
+              Margin="-12,0,0,8"
+              AutomationProperties.AutomationId="KeepDesktop"
+              Command="{x:Bind Desktop.KeepDesktopCommand}"
+              Content="Let the button turn off only the phone's screen from now on" />
         </InfoBar>
         <InfoBar
             Margin="0,20,0,0"
@@ -62,6 +67,22 @@
           <Button AutomationProperties.AutomationId="ShowDesktop" Command="{x:Bind Desktop.ShowDesktopCommand}" Content="Show" />
           <Button AutomationProperties.AutomationId="Fullscreen" Command="{x:Bind Desktop.ToggleFullscreenCommand}" Content="Fullscreen" />
         </StackPanel>
+      </Grid>
+      <Grid Style="{StaticResource Row}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="Apps that fill the desktop" />
+          <TextBlock Style="{StaticResource ExplanationText}" Text="Gives them a window that can be moved, resized and closed." />
+        </StackPanel>
+        <Button
+            Grid.Column="1"
+            VerticalAlignment="Center"
+            AutomationProperties.AutomationId="PutIntoWindows"
+            Command="{x:Bind Desktop.PutAppsIntoWindowsCommand}"
+            Content="Put apps into windows" />
       </Grid>
       <controls:ChoiceRow Setting="{x:Bind Desktop.Resolution}" />
       <controls:ChoiceRow Setting="{x:Bind Desktop.Scale}" />

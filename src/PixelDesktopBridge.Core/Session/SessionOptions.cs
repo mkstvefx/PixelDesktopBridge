@@ -10,6 +10,9 @@ public sealed record SessionOptions
     /// <summary>Switch the phone's own screen off as soon as the desktop is visible on the computer.</summary>
     public bool StartsWithPanelOff { get; init; }
 
+    /// <summary>The phone's power button switches only its screen off and on, so that the desktop goes on.</summary>
+    public bool PowerButtonKeepsDesktop { get; init; }
+
     /// <summary>Lock the phone when the session ends for whatever reason.</summary>
     public bool LocksPhoneAtEnd { get; init; }
 
@@ -49,7 +52,13 @@ public sealed record SessionTimings
     /// <summary>Between two looks at the phone during a session.</summary>
     public TimeSpan Watch { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Between two looks at whether the desktop window has been maximized.</summary>
+    /// <summary>Between two looks at whether a taskbar that was there is still there.</summary>
+    public TimeSpan TaskbarAgain { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>How long the desktop may take to follow its window. The client's own memory for sizes ends after 3 seconds.</summary>
+    public TimeSpan Follow { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Between two looks at the desktop window: how large it is, and whether it has been maximized.</summary>
     public TimeSpan Maximize { get; init; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>Between two looks at the phone while waiting for something to happen.</summary>

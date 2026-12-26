@@ -101,6 +101,13 @@ public sealed class PhoneShell(AdbClient adb)
     public Task SetFreeformSettingAsync(string serial, bool enabled, CancellationToken cancellationToken = default) =>
         RunAsync(serial, enabled ? "settings put global enable_freeform_support 1" : "settings delete global enable_freeform_support", cancellationToken);
 
+    /// <summary>
+    /// Switches Android's developer option "Enable desktop experience features" on or off. It takes effect with the next start of the phone.
+    /// Call this only after the person has agreed.
+    /// </summary>
+    public Task SetDesktopOptionAsync(string serial, bool enabled, CancellationToken cancellationToken = default) =>
+        RunAsync(serial, enabled ? $"settings put global {PhoneDetails.DesktopOption} 1" : $"settings delete global {PhoneDetails.DesktopOption}", cancellationToken);
+
     /// <summary>Restarts the phone. Call this only after the person has agreed.</summary>
     public async Task RestartAsync(string serial, CancellationToken cancellationToken = default)
     {

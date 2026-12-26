@@ -6,6 +6,7 @@
 - [Start and stop the desktop](#start-and-stop-the-desktop)
 - [Switch the phone's screen off](#switch-the-phones-screen-off)
 - [Keyboard, trackpad and shortcuts](#keyboard-trackpad-and-shortcuts)
+- [Wallpaper](#wallpaper)
 - [Clipboard, sound and files](#clipboard-sound-and-files)
 - [Settings](#settings)
 - [Update and uninstall](#update-and-uninstall)
@@ -14,8 +15,9 @@ Something does not work? See [Troubleshooting](TROUBLESHOOTING.md).
 
 ## What you need
 
-- A Google Pixel with **Android 17** or later. PixelDesktopBridge is made for the Pixel 9 Pro XL. Other models may work but are
-  not tested. The bootloader stays locked, and root is neither needed nor used.
+- A Google Pixel whose Android has Desktop Mode: a Pixel 8 or later with **Android 17**, as far as is known. PixelDesktopBridge finds out by
+  asking the phone, and says so if Desktop Mode is not there. Only the Pixel 9 Pro XL has been tried so far; see
+  [Compatibility](COMPATIBILITY.md). The bootloader stays locked, and root is neither needed nor used.
 - A computer with **Windows 11**, or Windows 10 version 1809 or later, 64 bit.
 - A **USB cable that carries data**. Many cables that come with chargers only carry power. The cable of the phone is fine.
   USB 2 is fast enough.
@@ -74,6 +76,14 @@ It comes on again when
 
 To switch it off at every start, choose *Turn the phone screen off at the start* in the settings.
 
+### With the phone's power button
+
+While a desktop is open, each short press switches the phone's screen off or on, and the desktop stays as it is, with its taskbar.
+Holding the button works as always.
+
+**The button does not lock the phone** until the desktop is closed. If you want it to, switch *The phone's power button turns only its
+screen off* off in the settings. Android then hides the taskbar of the desktop until the phone is awake and unlocked again.
+
 > This is not the same as putting the phone to sleep or shutting it down. While the screen is off, the phone is awake **and
 > unlocked**. Whoever presses its power button can use it. Choose *Lock the phone when the desktop is closed* if you want it to
 > be locked afterwards.
@@ -112,11 +122,30 @@ settings. Click into the desktop to use it. It stays there until you press the r
 The right `Ctrl` key belongs to the window and never reaches the phone. You can choose another key, and other shortcuts, in the
 settings. The Windows key and `Alt+Tab` stay with Windows.
 
+## Wallpaper
+
+The desktop has a wallpaper of its own. It has nothing to do with the wallpaper of your phone: you can change either one, and the other
+stays as it is.
+
+1. Open the page *Wallpaper* and click *Show pictures*. You see the pictures on your phone, the newest first.
+2. Click one. An open desktop shows it at once.
+
+PixelDesktopBridge keeps a copy of the picture on your computer. So it is still there after you have pulled the cable or restarted
+anything, and even if you delete the picture on the phone. *Back to the original one* returns to the picture that comes with the application.
+
+The wallpaper fills the desktop; what does not fit is cut off at the edges. Android takes the colours of its menus and buttons from the
+wallpaper of the *phone*, on the desktop as well. If the phone does not accept the wallpaper, the desktop shows the one of the phone, and the
+page says so.
+
 ## Clipboard, sound and files
 
 - **Clipboard:** text that you copy on one side can be pasted on the other, in both directions, while a desktop is open. Android
   shows a short preview when something arrives. Pictures and files are not transferred this way. This can be switched off.
-- **Sound:** the phone's sound is played by the computer. You can choose the phone or both instead. With *On both*, apps that do
+- **Sound:** the phone's sound is played by the computer. If headphones or a speaker are connected to the phone, by Bluetooth or
+  USB, they play it instead, until you disconnect them. **During a call**, the call stays on the phone or the headphones you have
+  chosen for it. Videos and music play on the phone's headphones if the call does not use them and Android lets both play at the same time, and otherwise on
+  the computer. If you
+  want everything except calls on the computer at all times, switch *Smart sound* off. You can choose the phone or both instead. With *On both*, apps that do
   not allow recording are heard on the phone only. Right `Ctrl`+`↑` and
   `↓` change the volume: Android has one of its own for sound that goes to the computer, and remembers it.
 - **Files:** drop files from Windows onto the window of the desktop. They are in the folder *Download* of the phone afterwards.
@@ -134,14 +163,16 @@ wait until you click *Apply now*. Your apps stay open.
 |---|---|
 | Resolution | *Match the window* is the sharpest. 1280 × 720, 1920 × 1080, 2560 × 1440 and 3840 × 2160 are scaled to fit, with their proportions kept. |
 | Scale | Size of text and buttons on Android's desktop. *Automatic* makes them as large as in Windows. In a small window, or with a low resolution, they are smaller than chosen, so that there is room for a desktop. |
-| Pictures per second | 60 or 30. Android draws this kind of display at 60 per second at most. |
+| Pictures per second | *Automatic* chooses 120 if your monitor shows more than 75 per second, otherwise 60. If the picture stutters or the phone gets warm, choose 60 or 30. |
 | Video quality, video format | Lower quality helps if the picture stutters or the phone gets warm. H.264 is the fastest. |
 | Decode video with the graphics card | Switch it off only if the picture shows errors. |
 | Keyboard | *USB keyboard*, or *Text only*, which uses the layout of the computer but lacks some keys. |
 | Trackpad and mouse | The pointer of Windows, which moves in and out freely, or the phone's own, which stays in the desktop until you press the right `Ctrl` key. Some games need the phone's own. |
 | Play the phone's sound | Computer, both, or phone. |
+| Smart sound | Headphones or a speaker connected to the phone come before the computer, unless a call uses them. On from the start. |
 | Open the desktop when the phone is connected | PixelDesktopBridge has to be running. |
 | Maximizing fills the whole screen | Covers the taskbar of Windows as well. |
+| The phone's power button turns only its screen off | While a desktop is open. See [above](#with-the-phones-power-button). |
 | Lock the phone when the desktop is closed | Also when the cable is pulled. |
 | Look for new versions | Asks GitHub once a day while PixelDesktopBridge is open. |
 

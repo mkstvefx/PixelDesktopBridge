@@ -92,6 +92,7 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
     $begin = Get-Date
     do { $result = & $Condition; if ($result) { break }; Start-Sleep -Milliseconds 400 } while (((Get-Date) - $begin).TotalSeconds -lt $Seconds)
     Assert-That "$What ($([int]((Get-Date) - $begin).TotalSeconds) s)" $result
+    if (-not $result) { Show-AppLog 60 | Out-Host } # By the end of the test, this moment is no longer among the last lines.
 }
 
 # What a session may change on the phone.
@@ -99,11 +100,11 @@ function Assert-Soon([string]$What, [scriptblock]$Condition, [int]$Seconds = 15)
 # what the application does about it: after 12 seconds without a taskbar it starts Android's launcher again, which takes as long here.
 function Assert-Picture([string]$What) {
     Assert-Soon $What { $script:hasPicture = Test-Picture; $script:hasPicture } 60
-    if (-not $script:hasPicture) { Save-Screen "no-picture-$($failures.Count)"; Write-Taskbar }
+    if (-not $script:hasPicture) { Save-Screen "no-picture-$($failures.Count)"; Write-Taskbar; try { Write-OtherViews "no-picture-$($failures.Count)" } catch { "no other view: $_" | Out-Host } }
 }
 
 function Get-PhoneSettings {
-    (Invoke-Phone 'for s in "global stay_on_while_plugged_in" "secure mirror_built_in_display" "secure show_ime_with_hard_keyboard" "system screen_off_timeout" "system screen_brightness_mode"; do echo $s: $(settings get $s); done') -join '; '
+    (Invoke-Phone 'for s in "global stay_on_while_plugged_in" "secure mirror_built_in_display" "secure show_ime_with_hard_keyboard" "system screen_off_timeout" "system screen_brightness_mode" "system min_refresh_rate" "system peak_refresh_rate" "global power_button_short_press"; do echo $s: $(settings get $s); done') -join '; '
 }
 
 # What the application takes from this computer.
@@ -154,7 +155,7 @@ $env:PDB_ALLOW_EMULATOR = '1'
 $app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
 try {
     Write-Title 'prepare the phone'
-    Wait-Text Situation '^Prepare ' 120
+    Wait-Text Situation '^Prepare ' 400 # Until then the phone is still starting, which takes an emulator without a graphics card minutes.
     Save-Screen prepare
     Wait-Settled
     Invoke-Element MainAction
@@ -216,11 +217,34 @@ try {
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F11
         Assert-Soon 'and back' { -not (Test-Fullscreen) }
         Start-Sleep 3; Assert-That 'where it stays' (-not (Test-Fullscreen))
+        # A size that arrives late from the phone would undo the next change.
+        Assert-Soon 'and Android has its former size' { $now = Get-Desktop; $now.Width -eq $first.Width -and $now.Height -eq $first.Height } 30
+
+        # The client keeps a change of the window to itself if a picture of the same size has just arrived. So that picture is waited for here,
+        # with the window in the other size, and then the window goes back to it.
+        $small = "$($first.Width)x$($first.Height)"
+        foreach ($case in @{ What = 'a window'; Size = $small; Other = '1920x1080' }, @{ What = 'the full screen'; Size = '1920x1080'; Other = $small }) {
+            Send-Keys Ctrl+Shift+F11
+            Assert-Soon "from $($case.What) to $($case.Other)" { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq $case.Other } 30
+            Start-Sleep 5; $pictures = Get-LogCount "Texture: $($case.Size)$"; $repairs = Get-LogCount 'although its window has another size'
+            Send-Keys Ctrl+Shift+F11
+            Assert-Soon 'back' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq $case.Size } 30
+            Send-Keys Ctrl+Shift+F11
+            $begin = Get-Date; while ((Get-LogCount "Texture: $($case.Size)$") -eq $pictures -and ((Get-Date) - $begin).TotalSeconds -lt 8) { Start-Sleep -Milliseconds 100 }
+            "the picture came after $([int]((Get-Date) - $begin).TotalMilliseconds) ms"
+            Send-Keys Ctrl+Shift+F11; Start-Sleep 4
+            Assert-Soon "the desktop keeps to $($case.What) that changes quickly" { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq $case.Size } 30
+            "told the phone again: $((Get-LogCount 'although its window has another size') - $repairs) times"
+            if ($case.Size -eq $small) { Send-Keys Ctrl+Shift+F11; Assert-Soon 'the full screen again' { (Get-Desktop).Width -eq 1920 } 30; Start-Sleep 4 }
+        }
+        Start-Sleep 4; Send-Keys Ctrl+Shift+F11
+        Assert-Soon 'and a window at the end' { -not (Test-Fullscreen) -and (Get-Desktop).Width -eq $first.Width } 30
 
         # In a small window the desktop stays one, with smaller things on it, and grows again with the window.
         $size = $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
         $before = $window.Current.BoundingRectangle
         $size.Resize(900, 560)
+        "the window after 0 to 6 s: $((0..12 | ForEach-Object { $now = $window.Current.BoundingRectangle; "$($now.Width)x$($now.Height)"; Start-Sleep -Milliseconds 500 } | Get-Unique) -join ', ')"
         Assert-Soon 'a small window makes everything smaller' { $now = Get-Desktop; $now.Width -lt 910 -and $now.Density -eq [Math]::Floor($now.Height * 160 / 600) } 30
         Start-Sleep 5; Save-Screen small; $now = Get-Desktop; "desktop: $($now.Width)x$($now.Height), $($now.Density) dpi"
         Assert-That 'the taskbar is there' ((Invoke-Phone "dumpsys window windows | grep -A 1 ' Taskbar}'") -match "mDisplayId=$($now.Id)\b")
@@ -232,6 +256,48 @@ try {
         Invoke-Element Dashboard
         Wait-Text Situation 'is ready$' 60
         Assert-Soon 'Ctrl+Shift+F12 has closed the desktop' { -not (Get-Desktop) }
+    }
+
+    Test-Part 'an app that opens without a window, and the phone''s power button' {
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        $settings = Get-PhoneSettings; "before: $settings"
+        Start-PowerButton
+        Open-Desktop
+        $desktop = Get-Desktop
+        "during: $(Get-PhoneSettings)"
+        [void](Invoke-Phone "am force-stop com.android.settings; am start --display $($desktop.Id) --windowingMode 1 -a android.settings.SETTINGS")
+        Assert-Soon 'an app that opens in fullscreen gets a window' { (Get-PhoneWindow settings $desktop.Id | Select-Object -First 1).Mode -eq 'FREEFORM' } 60
+        Start-Sleep 4; Save-Screen window
+        $moved = Move-PhoneWindow settings 70 50
+        Assert-That "which can be moved ($($moved.From) -> $($moved.To))" $moved.HasMoved
+
+        [void](Invoke-Phone "dumpsys activity service SystemUIService WMShell desktopmode moveTaskOutOfDesk $((Get-PhoneWindow settings $desktop.Id | Select-Object -First 1).Task)")
+        Start-Sleep 5; "chosen by a person: $((Get-PhoneWindow settings $desktop.Id | Select-Object -First 1).Mode)"
+        Invoke-Element Desktop; Invoke-Element PutIntoWindows
+        Assert-Soon 'the button puts apps into windows' { (Get-PhoneWindow settings $desktop.Id | Select-Object -First 1).Mode -eq 'FREEFORM' } 30
+
+        Push-PowerButton
+        Assert-Soon 'the power button switches the phone''s screen off' { (Get-PanelPower) -eq 'Off' }
+        Start-Sleep 6; [void](Show-Desktop); Save-Screen power-button
+        Assert-That 'the desktop still has its taskbar' ((Test-Taskbar) -and (Test-Picture))
+        Assert-That 'and the phone is not asleep' ((Invoke-Phone 'dumpsys power | grep -m 1 mWakefulness=') -match 'Awake')
+        $moved = Move-PhoneWindow settings -40 30
+        Assert-That "windows can be moved in the dark ($($moved.From) -> $($moved.To))" $moved.HasMoved
+        Push-PowerButton
+        Assert-Soon 'the power button switches it on again' { (Get-PanelPower) -eq 'On' }
+        Assert-That 'the desktop is the same' ((Get-Desktop).Id -eq $desktop.Id)
+
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        Assert-Soon 'the phone has its own settings again' { (Get-PhoneSettings) -eq $settings } 15
+        Assert-That 'nobody listens to its power button any more' (-not (Invoke-Phone "pgrep -f '^dd bs=24'"))
+        Push-PowerButton
+        Assert-Soon 'which puts the phone to sleep, as usual' { (Get-PanelPower) -ne 'On' }
+        Push-PowerButton
+        Assert-Soon 'and wakes it' { (Get-PanelPower) -eq 'On' }
+        [void](Invoke-Phone 'wm dismiss-keyguard')
     }
 
     Test-Part 'another resolution for the open desktop' {
@@ -263,6 +329,39 @@ try {
         [void](Wait-Element ApplySettings); Save-Screen settings
         Invoke-Element ApplySettings
         Assert-Soon 'another frame rate takes a new desktop, after a click on Apply now' { $now = Get-Desktop; $now -and $now.Id -ne $same.Id } 60
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
+    }
+
+    Test-Part 'a wallpaper of its own for the desktop' {
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        Add-PhonePicture red.png Red
+        $phone = Get-PhoneWallpaper; "the phone's: $phone"
+        Open-Desktop; $desktop = Get-Desktop
+        Assert-Soon 'the desktop shows the picture that comes with the application' { Test-Color 0.5 0.3 { param($c) $c.B -gt $c.R + 25 } } 30
+        Save-Screen wallpaper-original
+
+        Invoke-Element Wallpaper; Invoke-Element ShowPictures
+        $picture = Wait-Phone 'showing the pictures of the phone' { Find-Control 'red.png' ([System.Windows.Automation.ControlType]::ListItem) } 60
+        [void](Show-App); $picture.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep 3
+        Save-Screen wallpaper-page
+        $place = $picture.Current.BoundingRectangle; Send-Click ($place.X + $place.Width / 2) ($place.Y + $place.Height / 2)
+        $isRed = { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 }
+        Assert-Soon 'a picture of the phone becomes the wallpaper of the desktop' { Test-Color 0.5 0.3 $isRed } 40
+        Save-Screen wallpaper-chosen
+        Assert-That 'while the desktop stays the same' ((Get-Desktop).Id -eq $desktop.Id)
+        Assert-That 'the phone keeps its own wallpaper' ((Get-PhoneWallpaper) -eq $phone)
+
+        # Once more after a restart, and the other way round: the original one again.
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 6
+        Stop-Process -Id $app.Id -Force; Start-Sleep 3
+        $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
+        Wait-Text Situation 'is ready$' 60
+        Open-Desktop
+        Assert-Soon 'it is still there after the application was started again' { Test-Color 0.5 0.3 $isRed } 40
+        Invoke-Element Wallpaper; Invoke-Element ResetWallpaper
+        Assert-Soon 'and can be reset' { Test-Color 0.5 0.3 { param($c) $c.B -gt $c.R + 25 } } 40
+        Assert-That 'the phone still has its own' ((Get-PhoneWallpaper) -eq $phone)
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
     }
 
@@ -306,6 +405,8 @@ try {
 
     Test-Part 'the application crashes while the desktop is open and the phone''s screen is off' {
         Invoke-Element Dashboard
+        # As if the cable had been pulled in an earlier session at the moment a program was copied.
+        [void](Invoke-Phone 'touch -d 2020-01-01T00:00:00 /data/local/tmp/pixeldesktopbridge-0000000000000000.jar')
         $settings = Get-PhoneSettings; "before: $settings"
         Open-Desktop
         Assert-Picture 'it shows a picture'
@@ -318,6 +419,7 @@ try {
         Assert-Soon 'the desktop is gone' { -not (Get-Desktop) } 30
         Assert-Soon 'the phone has its own settings again' { (Get-PhoneSettings) -eq $settings } 45
         "after:  $(Get-PhoneSettings)"
+        "left on the phone: $((Invoke-Phone 'ls -la /data/local/tmp') -match 'pixeldesktopbridge|scrcpy')"
         Assert-Soon 'nothing of the session is left on the phone' { -not (Invoke-Phone 'ls /data/local/tmp' | Where-Object { $_ -match 'pixeldesktopbridge|scrcpy' }) } 30
         $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
         Wait-Text Situation 'is ready$' 60
@@ -338,6 +440,7 @@ try {
         "exit code $($app.ExitCode)"
         Assert-Soon 'the phone''s screen is on' { $power = Get-PanelPower; Write-Host "power mode: $power"; $power -eq 'On' } 10
         Assert-That 'the desktop is gone' (-not (Get-Desktop))
+        "left on the phone: $((Invoke-Phone 'ls -la /data/local/tmp') -match 'pixeldesktopbridge|scrcpy')"
         Assert-That 'nothing of the session is left on the phone' (-not (Invoke-Phone 'ls /data/local/tmp' | Where-Object { $_ -match 'pixeldesktopbridge|scrcpy' }))
         Assert-That 'no scrcpy is left on this computer' (-not (Get-Process scrcpy -ErrorAction SilentlyContinue))
     }
@@ -345,7 +448,8 @@ try {
 catch { Write-Failure $_ }
 finally {
     '::group::apps that did not answer in time, as Android has recorded it'
-    Invoke-Phone 'for kind in system_server_anr system_app_anr data_app_anr system_server_watchdog; do dumpsys dropbox --print $kind | grep -E "^20..-|^Process:|^Subject:|^Load:|^ +[0-9.]+% (TOTAL|[0-9]+/)" | cut -c1-200 | tail -60; done; uptime'
+    Invoke-Phone 'for kind in system_server_crash system_server_anr system_app_crash SYSTEM_TOMBSTONE system_app_anr data_app_anr system_server_watchdog; do dumpsys dropbox --print $kind | grep -E "^20..-|^Process:|^Subject:|^Load:|^ +[0-9.]+% (TOTAL|[0-9]+/)" | cut -c1-200 | tail -60; done; uptime'
+    'why apps have crashed:'; Invoke-Phone 'dumpsys dropbox --print system_app_crash | grep -E "^Process:|^[a-z]+[.][A-Za-z.]+(Exception|Error)|^Caused by|^[[:space:]]+at " | cut -c1-180 | awk "/^Process/ { n = 0 } n++ < 12" | tail -80'
     '::endgroup::'
     Show-AppLog 400
 }

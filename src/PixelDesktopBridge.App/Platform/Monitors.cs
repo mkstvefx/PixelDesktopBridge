@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using PixelDesktopBridge.Core.Settings;
 
@@ -24,7 +25,7 @@ internal static partial class Monitors
                 {
                     const int Effective = 0;
                     double scale = GetDpiForMonitor(monitor, Effective, out uint dpi, out _) == 0 ? dpi / 96.0 : 1;
-                    monitors.Add((monitor == own, new Screen(info.Monitor.ToArea(), info.Work.ToArea(), scale)));
+                    monitors.Add((monitor == own, new Screen(info.Monitor.ToArea(), info.Work.ToArea(), scale, RefreshRateOf(info))));
                 }
 
                 return true;
@@ -34,6 +35,20 @@ internal static partial class Monitors
             ? [new Screen(new(0, 0, 1920, 1080), new(0, 0, 1920, 1040), 1)] // a session without a monitor, such as a locked one
             : [.. monitors.OrderByDescending(m => m.IsOwn).Select(m => m.Screen)];
     }
+
+    private static int RefreshRateOf(in MonitorInfo monitor)
+    {
+        const int Current = -1;
+        var mode = new Mode { Size = (ushort)Marshal.SizeOf<Mode>() };
+
+        // 0 and 1 stand for "whatever the device does", for example on a remote desktop.
+        return EnumDisplaySettingsW(in monitor.Device[0], Current, ref mode) && mode.Frequency > 1 ? (int)mode.Frequency : 60;
+    }
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumDisplaySettingsW(in ushort device, int number, ref Mode mode);
 
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -71,5 +86,24 @@ internal static partial class Monitors
         public Rect Monitor;
         public Rect Work;
         public uint Flags;
+        public DeviceName Device;
+    }
+
+    /// <summary>UTF-16 with a zero at the end.</summary>
+    [InlineArray(32)]
+    private struct DeviceName
+    {
+        private ushort _first;
+    }
+
+    /// <summary>The two fields of DEVMODEW that matter here.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 220)]
+    private struct Mode
+    {
+        [FieldOffset(68)]
+        public ushort Size;
+
+        [FieldOffset(184)]
+        public uint Frequency;
     }
 }
