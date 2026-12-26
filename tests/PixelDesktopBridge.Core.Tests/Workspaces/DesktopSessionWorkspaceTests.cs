@@ -133,6 +133,20 @@ public class DesktopSessionWorkspaceTests : SessionTest
     }
 
     [Fact]
+    public async Task A_window_that_was_minimized_by_mistake_is_opened_again_and_the_order_stays_the_same()
+    {
+        Phone.Recent.UnionWith([11, 12, 13]);
+        Phone.MinimizesLate = true;
+
+        DesktopSession session = await StartAsync(Options with { Workspace = Yesterday });
+        await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 3 });
+        await UntilSavedAsync(w => w.Count == 3 && w.All(x => x.State != SavedWindowState.Minimized));
+
+        Assert.False(Phone.MinimizesLate);
+        Assert.Equal(["com.a.active", "com.b.film", "com.c.lowest"], (await LoadAsync())!.Windows.Select(w => w.Package));
+    }
+
+    [Fact]
     public async Task An_empty_desktop_opens_even_if_windows_of_an_earlier_one_cannot_be_minimized()
     {
         Phone.OnDesktop = () => Phone.Open(71, "com.old.one");

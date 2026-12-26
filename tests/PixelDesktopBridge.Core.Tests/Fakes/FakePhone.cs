@@ -58,6 +58,9 @@ internal sealed partial class FakePhone
 
     public bool IsLocked { get; set; }
 
+    /// <summary>Android locks the phone again as soon as somebody has seen it unlocked, once.</summary>
+    public bool LocksAgain { get; set; }
+
     /// <summary>Whether the lock screen can only be opened by the person.</summary>
     public bool HasPin { get; set; }
 
@@ -231,6 +234,9 @@ internal sealed partial class FakePhone
 
     /// <summary>How often Android gives a window that comes back a place of its own, and then another one although it was told the right one.</summary>
     public int OwnPlaces { get; set; }
+
+    /// <summary>Android carries out the first request to minimize a window only when the next but one has its place, and then it meets that one.</summary>
+    public bool MinimizesLate { get; set; }
 
     /// <summary>Our own program for workspaces does not work on this phone.</summary>
     public bool RefusesWorkspaces { get; set; }
@@ -558,6 +564,11 @@ internal sealed partial class FakePhone
                         IsMinimized = false,
                     });
                     PutElsewhere();
+                    if (MinimizesLate && ++_placedSince == 2)
+                    {
+                        MinimizesLate = false;
+                        _windows[0] = _windows[0] with { IsMinimized = true };
+                    }
                 }
 
                 answer = $"name {Convert.ToBase64String(Encoding.UTF8.GetBytes("App " + package))}\nok {(isKept ? "kept" : "opened")}\n";
@@ -567,6 +578,8 @@ internal sealed partial class FakePhone
         await send(answer);
         return null;
     }
+
+    private int _placedSince;
 
     private void PutElsewhere()
     {
@@ -839,6 +852,12 @@ internal sealed partial class FakePhone
 
             text.Append(CultureInfo.InvariantCulture, $"#power\n  mWakefulness=Awake\n  powerGroupId: 0\n  current screen policy: {(IsAsleep ? 0 : 3)}\n");
             text.Append(CultureInfo.InvariantCulture, $"#keyguard\n    KeyguardServiceDelegate\n      showing={(IsLocked ? "true" : "false")}\n#windows\n");
+            if (LocksAgain && !IsLocked)
+            {
+                LocksAgain = false;
+                IsLocked = true;
+            }
+
             foreach (int id in _desktop is { } desktop ? new[] { desktop, 0 } : [0])
             {
                 // Android creates no desktop while the phone is locked.

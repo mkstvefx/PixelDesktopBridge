@@ -90,6 +90,24 @@ public sealed class DesktopSessionTests : SessionTest
     }
 
     [Fact]
+    public async Task No_desktop_is_opened_while_the_lock_screen_is_just_going_away()
+    {
+        Phone.IsLocked = Phone.HasPin = true;
+        DesktopSession session = await StartAsync();
+        await UntilAsync(session, s => s.Phase == SessionPhase.WaitingForUnlock);
+
+        Phone.LocksAgain = true;
+        Phone.IsLocked = false;
+        await UntilAsync(() => !Phone.LocksAgain);
+        await UntilAsync(session, s => s is { Phase: SessionPhase.WaitingForUnlock, IsPhoneLocked: true });
+        Assert.Empty(Phone.Clients);
+
+        Phone.IsLocked = false;
+        await UntilAsync(session, s => s.Phase == SessionPhase.Running);
+        Assert.Single(Phone.Clients);
+    }
+
+    [Fact]
     public async Task A_lock_screen_without_protection_is_opened()
     {
         Phone.IsLocked = Phone.IsAsleep = true;

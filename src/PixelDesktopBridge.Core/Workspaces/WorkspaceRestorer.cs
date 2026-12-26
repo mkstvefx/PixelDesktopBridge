@@ -36,8 +36,8 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
 
     private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>The windows that belong to the desktop, by Android's numbers for them.</summary>
-    private readonly Dictionary<int, SavedWindow> _placed = [];
+    /// <summary>The windows that belong to the desktop, by Android's numbers for them, from the lowest to the topmost.</summary>
+    private readonly OrderedDictionary<int, SavedWindow> _placed = [];
 
     /// <param name="workspace">What to restore.</param>
     /// <param name="display">The desktop's display.</param>
@@ -50,6 +50,9 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         PhoneDisplay desktop = await GetDesktopAsync(display, alive).ConfigureAwait(false);
         AppWindow[] strangers = await FindStrangersAsync(workspace.Windows, display, alive).ConfigureAwait(false);
         await using PhoneHelper helper = await StartHelperAsync(alive).ConfigureAwait(false);
+
+        // First of all: a shortcut or a click that comes too late for one of them can then not meet a window that has its place already.
+        await MinimizeAsync(helper, strangers, desktop, alive).ConfigureAwait(false);
 
         // From the lowest to the topmost, so that they end up in the same order and the last one is the active one.
         foreach (SavedWindow saved in workspace.Windows.Reverse())
@@ -73,9 +76,20 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
             }
         }
 
+        await ReopenAsync(helper, display, alive).ConfigureAwait(false);
         await CorrectAsync(display, alive).ConfigureAwait(false);
-        await MinimizeAsync(helper, strangers.Where(s => !_placed.ContainsKey(s.TaskId)), desktop, alive).ConfigureAwait(false);
         return failed;
+    }
+
+    /// <summary>Opens windows once more that were minimized by mistake, and those above them, so that the order stays the same.</summary>
+    private async Task ReopenAsync(PhoneHelper helper, int display, CancellationToken alive)
+    {
+        HashSet<int> minimized = [.. (await GetWindowsAsync(display, alive).ConfigureAwait(false)).Where(w => w.IsMinimized).Select(w => w.TaskId)];
+        foreach ((int task, SavedWindow window) in _placed.Where(p => p.Value.State != SavedWindowState.Minimized).SkipWhile(p => !minimized.Contains(p.Key)).ToArray())
+        {
+            LogReopened(window.Package);
+            await PlaceAsync(helper, window with { Task = task }, display, alive).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -304,6 +318,9 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
 
     [LoggerMessage(LogLevel.Warning, "Android did not minimize {Package}. Its window stays open.")]
     private partial void LogNotMinimized(string package);
+
+    [LoggerMessage(LogLevel.Information, "Opening {Package} once more, so that every window is where it was.")]
+    private partial void LogReopened(string package);
 
     [LoggerMessage(LogLevel.Information, "Android has put {Package} onto the desktop, which does not belong to it. Minimizing it.")]
     private partial void LogStranger(string package);

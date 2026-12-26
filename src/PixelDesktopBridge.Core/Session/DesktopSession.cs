@@ -574,21 +574,30 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Android creates no desktop on a display that is connected while the phone is locked.</summary>
+    /// <summary>
+    /// Android creates no desktop on a display that is connected while the phone is locked. And if one is connected while the lock screen is just
+    /// going away, Android's own interface can crash, which locks the phone again. So it has to be unlocked twice in a row.
+    /// </summary>
     private async Task WaitForUnlockAsync(Guardian guardian, CancellationToken stop)
     {
         bool hasAsked = false;
+        bool isSettled = true;
         while (true)
         {
             int switches = CountPanelSwitches();
             PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, stop).ConfigureAwait(false);
             Observe(status, null, switches);
-            if (!status.IsLocked)
+            if (!status.IsLocked && isSettled)
             {
                 break;
             }
 
-            if (!hasAsked)
+            isSettled = !status.IsLocked;
+            if (isSettled)
+            {
+                // Just unlocked: only wait and look again.
+            }
+            else if (!hasAsked)
             {
                 // Removes a lock screen without protection, and brings up the PIN pad of one with protection.
                 hasAsked = true;

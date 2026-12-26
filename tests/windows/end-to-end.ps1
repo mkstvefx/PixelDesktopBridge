@@ -483,13 +483,8 @@ try {
         Assert-Soon 'the saved desktop can be deleted' { -not (Invoke-Phone "ls $file 2>/dev/null") }
     }
 
-    Test-Part 'a locked phone' {
-        Invoke-Element Dashboard
-        Wait-Text Situation 'is ready$' 60
-        [void](Invoke-Phone 'locksettings set-pin 2468'); [void](Invoke-Phone 'input keyevent 223'); Start-Sleep 3
-        Invoke-Element MainAction
-        Wait-Text Situation '^Unlock ' 60
-        Save-Screen locked
+    # Types the PIN into the window with the phone's lock screen.
+    function Unlock-FromHere {
         Invoke-Element MainAction
         $lockScreen = Wait-Phone 'showing the lock screen' { Get-Process scrcpy -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'Phone screen' } 60
         Start-Sleep 5; Send-Keys Alt; [void][Input32]::SetForegroundWindow($lockScreen.MainWindowHandle); Start-Sleep 1; Save-Screen lock-screen
@@ -497,7 +492,28 @@ try {
         Send-Drag ($left + $width / 2) ($top + $height * 0.8) ($left + $width / 2) ($top + $height * 0.2) 10
         Start-Sleep 3; Save-Screen pin
         Send-Text '2468'; Send-Keys Enter
-        Wait-Text Situation 'The desktop is open' 90
+    }
+
+    Test-Part 'a locked phone' {
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$' 60
+        [void](Invoke-Phone 'locksettings set-pin 2468'); [void](Invoke-Phone 'input keyevent 223'); Start-Sleep 3
+        Invoke-Element MainAction
+        Wait-Text Situation '^Unlock ' 60
+        Save-Screen locked
+        $countCrashes = { [int](Invoke-Phone 'dumpsys dropbox --print system_app_crash | grep -c "^Process: com.android.systemui"') }
+        $crashes = & $countCrashes
+        Unlock-FromHere
+        try { Wait-Text Situation 'The desktop is open' 60 }
+        catch {
+            # If Android's own interface has crashed in the meantime, the phone is locked again. Then a person has to unlock it again, and nothing else excuses this.
+            if ((& $countCrashes) -le $crashes -or (Get-Text Situation) -notmatch '^Unlock ') { throw }
+            'Android''s own interface has crashed and locked the phone again:'
+            Invoke-Phone 'dumpsys dropbox --print system_app_crash | grep -A12 "^Process: com.android.systemui" | tail -14'
+            Save-Screen locked-again
+            Unlock-FromHere
+            Wait-Text Situation 'The desktop is open' 60
+        }
         Assert-Soon 'the window with the lock screen has closed by itself' { -not (Get-Process scrcpy | Where-Object MainWindowTitle -eq 'Phone screen') }
         [void](Invoke-Phone 'locksettings clear --old 2468')
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
