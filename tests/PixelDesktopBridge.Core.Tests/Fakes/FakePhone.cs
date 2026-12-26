@@ -304,6 +304,7 @@ internal sealed partial class FakePhone
         await client.Gone;
         RemoveDesktop();
         Log.Enqueue("client gone");
+        client.SetLogged();
     }
 
     private void RemoveDesktop()
@@ -360,6 +361,13 @@ internal sealed partial class FakePhone
             OnClosed = () => End("by itself"),
             OnLine = async (line, send) =>
             {
+                if (line == "end")
+                {
+                    // The news that a client has ended comes over another connection and can be a moment behind. One that has not ended at all
+                    // is not waited for any longer than that.
+                    await Task.WhenAny(Task.WhenAll(Clients.Where(c => !c.IsForPhoneScreen).Select(c => c.Logged)), Task.Delay(1000));
+                }
+
                 if (line != "ping")
                 {
                     Log.Enqueue(line);
