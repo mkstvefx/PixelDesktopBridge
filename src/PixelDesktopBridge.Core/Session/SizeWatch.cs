@@ -28,12 +28,19 @@ internal sealed class SizeWatch(TimeSpan patience, TimeProvider time)
                 _window = window;
                 _since = time.GetTimestamp();
             }
+
+            // Somebody has changed the size since. If the same mistake happens again, it has to be repaired again. The pixel by which the window
+            // changes to repeat its size does not count.
+            if (_reported is { } reported && window is { } now && !IsAbout(now, reported.Window))
+            {
+                _reported = null;
+            }
         }
     }
 
     /// <summary>
-    /// Whether the desktop has another size than its window, although the window has not changed for a while. True only once for the same two
-    /// sizes: a phone that insists on its own is not asked again and again.
+    /// Whether the desktop has another size than its window, although the window has not changed for a while. True only once until the
+    /// window changes: a phone that insists on its own is not asked again and again.
     /// </summary>
     /// <param name="desktop">What the phone has answered.</param>
     /// <param name="asked">When it was asked.</param>
@@ -46,7 +53,7 @@ internal sealed class SizeWatch(TimeSpan patience, TimeProvider time)
                 return false;
             }
 
-            if (Math.Abs(window.Width - desktop.Width) < Rounding && Math.Abs(window.Height - desktop.Height) < Rounding)
+            if (IsAbout(window, (desktop.Width, desktop.Height)))
             {
                 _reported = null;
                 return false;
@@ -62,4 +69,7 @@ internal sealed class SizeWatch(TimeSpan patience, TimeProvider time)
             return true;
         }
     }
+
+    private static bool IsAbout((int Width, int Height) one, (int Width, int Height) other) =>
+        Math.Abs(one.Width - other.Width) < Rounding && Math.Abs(one.Height - other.Height) < Rounding;
 }

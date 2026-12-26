@@ -19,6 +19,7 @@ after the [tests with a real phone](docs/HARDWARE_TESTS.md).
 
 - **Windows could be open but invisible, or the desktop's own wallpaper could disappear.** To show the wallpaper, 1.0.2 took over a layer that Android's system UI
   uses as well. In the emulator this went wrong now and then after a restart of the phone. The wallpaper now has a place that nothing else uses.
+- **Switching the full screen on and off quickly, twice in a row, could leave the desktop at the wrong size.** The repair for this worked only the first time.
 
 ## 1.0.2
 

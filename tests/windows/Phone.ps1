@@ -163,6 +163,19 @@ function Test-Color([double]$X, [double]$Y, [scriptblock]$Condition) {
     [bool](& $Condition $color)
 }
 
+# A place on the desktop where no window is, nor its shadow, as fractions of the desktop's size. Leaves out the status bar and the taskbar.
+function Find-FreePlace {
+    $desktop = Get-Desktop
+    $places = @(Get-Layout $desktop.Id | Where-Object { -not $_.IsMinimized } | ForEach-Object { , [int[]]($_.Place -split ',') })
+    foreach ($x in 0.01, 0.99, 0.04, 0.96, 0.1, 0.9, 0.3, 0.5, 0.7) {
+        foreach ($y in 0.5, 0.15, 0.85) {
+            $left = $x * $desktop.Width; $top = $y * $desktop.Height
+            if (-not ($places | Where-Object { $left -gt $_[0] - 12 -and $left -lt $_[2] + 12 -and $top -gt $_[1] - 12 -and $top -lt $_[3] + 12 })) { return $x, $y }
+        }
+    }
+    throw 'The windows cover all of the desktop.'
+}
+
 # Puts a picture of one colour into the phone's gallery, as if it had been taken with the camera.
 function Add-PhonePicture([string]$Name, [string]$Color) {
     $bitmap = [System.Drawing.Bitmap]::new(2400, 1600); $graphics = [System.Drawing.Graphics]::FromImage($bitmap)

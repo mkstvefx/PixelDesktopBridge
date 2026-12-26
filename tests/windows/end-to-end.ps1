@@ -503,9 +503,10 @@ try {
             Resume-Desktop $before "it comes back after the phone was restarted$(if ($round -gt 1) { ", round $round" })"
         }
 
-        # Without the window that covers all of it, the picture can be seen left of the others.
+        # Without the window that covers all of it, the picture can be seen beside the others.
         Push-TitleButton contacts 146; Start-Sleep 4
-        Assert-Soon 'and shows the wallpaper that was chosen' { Test-Color 0.03 0.5 { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 } } 20
+        $x, $y = Find-FreePlace; "beside the windows: $x, $y"
+        Assert-Soon 'and shows the wallpaper that was chosen' { Test-Color $x $y { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 } } 20
         Save-Screen session-wallpaper
 
         # A new one leaves the saved one alone until there is something on it.

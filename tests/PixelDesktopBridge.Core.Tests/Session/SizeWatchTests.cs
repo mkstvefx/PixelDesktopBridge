@@ -35,6 +35,36 @@ public class SizeWatchTests
     }
 
     [Fact]
+    public void The_same_mistake_is_noticed_again_after_the_window_has_changed()
+    {
+        // As it happened: the full screen, a window for a moment, the full screen, and the desktop had missed the last change both times.
+        _watch.See((1920, 1080));
+        _clock.Pass(4);
+        Assert.True(Look(1666, 898));
+
+        _watch.See((1650, 860));
+        _clock.Pass(1);
+        _watch.See((1920, 1080));
+        _clock.Pass(4);
+
+        Assert.True(Look(1666, 898));
+    }
+
+    [Fact]
+    public void Repeating_the_size_is_not_a_change_of_the_window()
+    {
+        _watch.See((1650, 860));
+        _clock.Pass(4);
+        Assert.True(Look(1920, 1080));
+
+        _watch.See((1650, 859));
+        _watch.See((1650, 860));
+        _clock.Pass(4);
+
+        Assert.False(Look(1920, 1080));
+    }
+
+    [Fact]
     public void A_window_that_is_being_resized_is_left_alone()
     {
         for (int width = 1600; width > 1000; width -= 100)
