@@ -60,10 +60,11 @@ Where the test asks what a person sees, the script answers with what Android rep
 | 16 | Reconnection | *End to end*, *keep*: the same windows are back | passed | yes |
 | 17 | Recovery after a crash | *End to end*: the application is killed while the phone's screen is off; *panel*, *killed*, guardian test | passed: screen, settings and desktop were as before within a second | yes |
 | 18 | Orderly end | *End to end*: nothing is left on the phone or the computer | passed | yes |
+| 19 | Saved desktop | *End to end*: windows, places, order, minimized and maximized windows and wallpaper come back after the application was closed, on a computer that knows nothing, and after the phone was restarted; *workspace* | passed, also in [five restarts in a row](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51943205622) on each release | **all of it**, steps A to L |
 
 *Tests*, *Installer*, *Older Android* and *End to end* are jobs of the workflow [Build](../.github/workflows/build.yml), the others of
 [Android 17 validation](../.github/workflows/android17-validation.yml), which runs with both releases of Android 17:
-[last complete run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51865488904).
+[last complete run](https://github.com/mkstvefx/PixelDesktopBridge/actions/runs/51950003378).
 
 The jobs of *Build* judge: they fail if something is not as expected. The scenarios of the validation only record what Android
 reports. That such a job is green means that it came to its end. The results above were read from the logs.
