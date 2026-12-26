@@ -696,8 +696,8 @@ simulated() {
 helper() { # name, class, arguments...
     local name=$1; shift
     "$ADB" push "$SCRCPY_SERVER_PATH" "/data/local/tmp/pdb-$name.jar" > /dev/null
-    rm -f "$OUT/$name.in"; mkfifo "$OUT/$name.in"
-    "$ADB" shell -T "CLASSPATH=/data/local/tmp/pdb-$name.jar app_process / com.genymobile.scrcpy.$*" < "$OUT/$name.in" > "$OUT/$name.log" 2>&1 & HELPER=$!
+    rm -f "$OUT/$name.in"; mkfifo "$OUT/$name.in"; : > "$OUT/$name.log"
+    "$ADB" shell -T "CLASSPATH=/data/local/tmp/pdb-$name.jar app_process / com.genymobile.scrcpy.$*" < "$OUT/$name.in" >> "$OUT/$name.log" 2>&1 & HELPER=$!
 }
 said() { # name, pattern: waits for it
     for _ in $(seq 1 60); do grep -qE "$2" "$OUT/$1.log" && break; sleep 0.5; done
@@ -755,7 +755,10 @@ workspace() {
     title "workspace"
     local settings clock line
     settings=com.android.settings; clock=com.google.android.deskclock
-    place() { : > "$OUT/workspace.log"; echo "place $VD_ID $*" >&8; said workspace '^(ok|error)' | cut -c1-160; sleep 5; windows | awk -v d="$VD_ID" '$2 == d'; }
+    place() { : > "$OUT/workspace.log"; echo "place $VD_ID $*" >&8; said workspace '^(ok|error)' | cut -c1-160; sleep 5; windows | awk -v d="$VD_ID" '$2 == d'
+        [ -n "$(task_of "$2")" ] && return
+        echo "$2 is not there:"; windows | awk -v d="$VD_ID" '$2 != d'
+        "$ADB" logcat -d -t 3000 | grep -E "$2|START u0|ActivityTaskManager|AndroidRuntime|ShellDesktopMode" | cut -c1-330 | tail -40; }
     task_of() { windows | awk -v d="$VD_ID" -v app="$1" '$2 == d && $3 == "task" && index($0, app) { print $4; exit }'; }
     start_scrcpy workspace $DESKTOP; launch "$VD_ID" -a android.settings.SETTINGS; sleep 5; launch "$VD_ID" -a android.intent.action.SHOW_ALARMS; sleep 5; windows
     settings_task=$(task_of $settings); clock_task=$(task_of $clock); stop_scrcpy; sleep 3
