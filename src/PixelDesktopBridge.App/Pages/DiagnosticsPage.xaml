@@ -40,6 +40,12 @@
             Command="{x:Bind Diagnostics.UndoPreparationCommand}"
             Content="Take the preparation back"
             Visibility="{x:Bind Diagnostics.CanUndoPreparation, Mode=OneWay}" />
+        <Button
+            Margin="0,12,0,0"
+            AutomationProperties.AutomationId="ForgetDesktop"
+            Command="{x:Bind Diagnostics.ForgetDesktopCommand}"
+            Content="Delete the saved desktop from the phone"
+            Visibility="{x:Bind Diagnostics.HasSavedDesktop, Mode=OneWay}" />
       </StackPanel>
 
       <controls:HardwareTestPanel Test="{x:Bind Diagnostics.HardwareTest}" />

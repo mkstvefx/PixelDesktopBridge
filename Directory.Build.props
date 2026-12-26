@@ -16,7 +16,7 @@
 
   <PropertyGroup>
     <!-- Single source of the product version. The installer and the About page read it from the built binary. -->
-    <VersionPrefix>1.0.2</VersionPrefix>
+    <VersionPrefix>1.1.0</VersionPrefix>
     <Product>PixelDesktopBridge</Product>
     <Company>mkstvefx</Company>
     <Authors>mkstvefx</Authors>

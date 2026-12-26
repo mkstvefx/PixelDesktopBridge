@@ -5,6 +5,7 @@ using PixelDesktopBridge.Core.Adb;
 using PixelDesktopBridge.Core.Client;
 using PixelDesktopBridge.Core.Phone;
 using PixelDesktopBridge.Core.Wallpapers;
+using PixelDesktopBridge.Core.Workspaces;
 
 namespace PixelDesktopBridge.Core.Session;
 
@@ -20,6 +21,9 @@ public sealed record SessionServices(
 
     /// <summary>The wallpaper of the desktop. Without one it shows Android's.</summary>
     public WallpaperStore? Wallpaper { get; init; }
+
+    /// <summary>Where the phone keeps the workspace. Without it nothing is saved.</summary>
+    public WorkspaceStorage? Workspaces { get; init; }
 }
 
 /// <summary>
@@ -57,10 +61,25 @@ public sealed partial class DesktopSession : IAsyncDisposable
     private ClientProcess? _client;
 
     // Used by the session's own flow only.
-    private IReadOnlyList<AppWindow> _windowsToBringBack = [];
+    /// <summary>What to bring back when the desktop opens, and otherwise the last look at it.</summary>
+    private SavedWorkspace? _workspace;
 
     /// <summary>Apps that have had a window with a title bar during this session.</summary>
     private readonly HashSet<int> _hasHadWindow = [];
+
+    // Guarded by _saving.
+    private readonly SemaphoreSlim _saving = new(1, 1);
+    private SavedWorkspace? _saved;
+    private IReadOnlyList<SavedWindow> _notRestored = [];
+
+    /// <summary>The wallpaper that the phone keeps with the workspace, and since when it is the one of the desktop.</summary>
+    private (string? Checksum, DateTimeOffset? ChangedAt)? _keptWallpaper;
+
+    /// <summary>Whether it is settled which wallpaper this desktop has, that on this computer or that of the saved workspace.</summary>
+    private volatile bool _hasWallpaper;
+
+    /// <summary>Until everything is back, what is on the desktop is not what the person wants to keep.</summary>
+    private bool _isComplete;
 
     /// <summary>Whether the desktop was opened once more because the taskbar was missing.</summary>
     private bool _hasReplacedForTaskbar;
@@ -81,6 +100,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         _serial = device.Serial;
         _options = options;
         _wantsPanelOff = options.StartsWithPanelOff;
+        _workspace = options.Workspace;
         _placement = options.Client.Placement;
         _isFullscreen = options.Client.Fullscreen;
         _logger = services.Loggers.CreateLogger<DesktopSession>();
@@ -103,6 +123,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     /// <summary>Completes when the session has ended and the phone is back to normal. Never fails.</summary>
     public Task Completion => _run;
+
+    /// <summary>What the phone has confirmed to have saved of this desktop, or null if that has not happened yet.</summary>
+    public SavedWorkspace? Saved => Volatile.Read(ref _saved);
 
     /// <summary>Where the desktop window is or was, for opening the next one in the same place.</summary>
     public WindowPlacement? Placement
@@ -143,6 +166,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
     public async Task StopAsync()
     {
         SetPhase(SessionPhase.Stopping);
+        await SaveAtEndAsync().ConfigureAwait(false);
         await _stop.CancelAsync().ConfigureAwait(false);
         await _run.ConfigureAwait(false);
     }
@@ -330,6 +354,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
     {
         await StopAsync().ConfigureAwait(false);
         _stop.Dispose();
+        _saving.Dispose();
         _phoneScreenLock.Dispose();
     }
 
@@ -356,7 +381,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 SessionError problem;
                 try
                 {
-                    await RunOnceAsync(isReconnection: failures > 0, _stop.Token).ConfigureAwait(false);
+                    await RunOnceAsync(_stop.Token).ConfigureAwait(false);
                     return;
                 }
                 catch (AdbException e)
@@ -411,9 +436,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
     /// From a connected phone to a restored one. Returns when the person has closed the window; everything else that ends it is
     /// an exception.
     /// </summary>
-    private async Task RunOnceAsync(bool isReconnection, CancellationToken stop)
+    private async Task RunOnceAsync(CancellationToken stop)
     {
-        await WaitForPhoneAsync(isReconnection, stop).ConfigureAwait(false);
+        await WaitForPhoneAsync(stop).ConfigureAwait(false);
         await using Guardian guardian = await Guardian
             .StartAsync(_services.Adb, _serial, _services.Loggers.CreateLogger<Guardian>(), stop).ConfigureAwait(false);
         guardian.Reported += OnGuardianReported;
@@ -464,7 +489,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
     }
 
-    private async Task WaitForPhoneAsync(bool isReconnection, CancellationToken stop)
+    private async Task WaitForPhoneAsync(CancellationToken stop)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
         deadline.CancelAfter(_timings.Reconnect);
@@ -480,11 +505,6 @@ public sealed partial class DesktopSession : IAsyncDisposable
                     // It is restarting, or the cable is still being plugged in.
                     await Task.Delay(_timings.Wait, deadline.Token).ConfigureAwait(false);
                 }
-            }
-
-            if (isReconnection && details.BootCount != _bootCount)
-            {
-                _windowsToBringBack = [];
             }
 
             _bootCount = details.BootCount;
@@ -630,7 +650,6 @@ public sealed partial class DesktopSession : IAsyncDisposable
             int display = await WaitAsync(client.Display, _timings.Display, "The phone did not create a display in time.", alive.Token).ConfigureAwait(false);
             int desk = await WaitForDesktopAsync(display, alive.Token).ConfigureAwait(false);
             papering = ShowWallpaperAsync(display, alive.Token);
-            await BringWindowsBackAsync(display, desk, alive.Token).ConfigureAwait(false);
             await WaitAsync(FirstPictureAsync(client), _timings.Display, "The phone did not send a picture in time.", alive.Token).ConfigureAwait(false);
             SetPhase(SessionPhase.Running);
             Update(s => s with { RunningSince = s.RunningSince ?? DateTimeOffset.Now });
@@ -646,6 +665,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 await SwitchPanelAsync(guardian, on: false, alive.Token).ConfigureAwait(false);
             }
 
+            await RestoreWorkspaceAsync(display, desk, alive.Token).ConfigureAwait(false);
             var sizes = new SizeWatch(_timings.Follow, TimeProvider.System);
             Task filling = FillScreenAsync(sizes, alive.Token);
             await WatchAsync(display, options.FollowsWindow ? sizes : null, optionsChanged, alive.Token).ConfigureAwait(false);
@@ -693,6 +713,63 @@ public sealed partial class DesktopSession : IAsyncDisposable
     }
 
     /// <summary>
+    /// A saved desktop brings its wallpaper along, unless somebody has chosen another one on this computer since. That matters when the phone
+    /// is connected to another computer, or to one that was set up anew.
+    /// </summary>
+    private async Task TakeWallpaperAsync(WallpaperStore store, CancellationToken alive)
+    {
+        if (_hasWallpaper)
+        {
+            return;
+        }
+
+        try
+        {
+            if (GetOptions().Workspace is { } workspace && _services.Workspaces is { } storage && !(store.ChangedAt > workspace.SavedAt) && store.Checksum != workspace.Wallpaper)
+            {
+                if (workspace.Wallpaper is not { } checksum)
+                {
+                    store.Reset();
+                }
+                else if (await storage.LoadWallpaperAsync(_serial, checksum, cancellationToken: alive).ConfigureAwait(false) is { } picture)
+                {
+                    store.Choose(picture);
+                }
+            }
+
+            _hasWallpaper = true;
+        }
+        catch (Exception e) when (e is AdbException or IOException or UnauthorizedAccessException)
+        {
+            LogNoWallpaper(e.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            // The desktop is closing, and the next one tries again.
+        }
+    }
+
+    /// <summary>Puts a copy of the wallpaper next to the workspace, if it is another one than the last time.</summary>
+    private async Task<string?> KeepWallpaperAsync(WorkspaceStorage storage, CancellationToken cancellationToken)
+    {
+        if (_services.Wallpaper is not { } store || !_hasWallpaper)
+        {
+            return _workspace?.Wallpaper;
+        }
+
+        DateTimeOffset? changedAt = store.ChangedAt;
+        if (_keptWallpaper is not { } kept || kept.ChangedAt != changedAt)
+        {
+            string? checksum = store.IsChosen
+                ? await storage.SaveWallpaperAsync(_serial, store.Read(), cancellationToken: cancellationToken).ConfigureAwait(false)
+                : null;
+            _keptWallpaper = kept = (checksum, changedAt);
+        }
+
+        return kept.Checksum;
+    }
+
+    /// <summary>
     /// Shows the desktop's own wallpaper for as long as the desktop is there, and another one when somebody has chosen it. A desktop
     /// with the wrong wallpaper is better than none, so nothing here ends the session.
     /// </summary>
@@ -703,6 +780,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
             return;
         }
 
+        await TakeWallpaperAsync(store, alive).ConfigureAwait(false);
         using var changes = new SemaphoreSlim(1);
         void OnChanged(object? sender, EventArgs e) => changes.Release();
         store.Changed += OnChanged;
@@ -871,34 +949,125 @@ public sealed partial class DesktopSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Android has moved the apps of the last desktop to the phone's own screen, where they went on running. Moves those that are
-    /// still there back.
+    /// Brings the apps of the saved workspace, or of the desktop before an interruption, back into their windows. Apps that still run
+    /// on the phone's own screen are not started anew. A desktop without some of them is better than none, so only the end of the connection ends this.
     /// </summary>
-    private async Task BringWindowsBackAsync(int display, int desk, CancellationToken alive)
+    private async Task RestoreWorkspaceAsync(int display, int desk, CancellationToken alive)
     {
-        if (_windowsToBringBack.Count == 0)
+        _isComplete = false;
+        if (_workspace is { Windows.Count: > 0 } workspace)
+        {
+            LogRestoring(workspace.Windows.Count);
+            Update(s => s with { Restoring = workspace.Windows.Count, Restored = [] });
+            try
+            {
+                var restorer = new WorkspaceRestorer(_services, _serial, _logger);
+                _notRestored = await restorer
+                    .RestoreAsync(workspace, display, app => Update(s => s with { Restored = [.. s.Restored, app] }), alive).ConfigureAwait(false);
+            }
+            catch (AdbException e) when (e.Failure != AdbFailure.DeviceGone)
+            {
+                LogNotRestored(e.Message);
+                _notRestored = [.. workspace.Windows.Select(w => w with { IsActive = false, IsWaiting = true })];
+                await MoveRunningAppsAsync(workspace, display, desk, alive).ConfigureAwait(false);
+            }
+            finally
+            {
+                Update(s => s with { Restoring = null });
+            }
+
+            // What was in fullscreen is there because somebody wanted it to be.
+            PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
+            _hasHadWindow.UnionWith(status.FindWindows(display)?.Windows.Where(w => w.IsFullscreen).Select(w => w.TaskId) ?? []);
+        }
+
+        _isComplete = true;
+    }
+
+    /// <summary>The simple way, for a phone on which our own program does not work.</summary>
+    private async Task MoveRunningAppsAsync(SavedWorkspace workspace, int display, int desk, CancellationToken alive)
+    {
+        PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
+        HashSet<int> elsewhere = [.. status.Windows.Where(d => d.DisplayId != display).SelectMany(d => d.Windows).Select(w => w.TaskId)];
+        foreach (SavedWindow window in workspace.Windows.Reverse().Where(w => elsewhere.Contains(w.Task)))
+        {
+            await MoveToDeskAsync(window.Task, display, desk, alive).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Remembers what is on the desktop, and saves it on the phone if anything has changed. A desktop that has not had a window yet does not
+    /// replace the one that was saved before.
+    /// </summary>
+    private async Task CheckpointAsync(PhoneStatus status, int display, CancellationToken cancellationToken)
+    {
+        if (!_isComplete || status.IsLocked || status.FindWindows(display) is not { IsDesktop: true } windows || status.FindDisplay(display) is not { Width: > 0, Height: > 0 } desktop)
         {
             return;
         }
 
-        PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
-        var elsewhere = status.Windows.Where(d => d.DisplayId != display).SelectMany(d => d.Windows).Select(w => w.TaskId).ToHashSet();
-
-        // From the lowest to the topmost, so that they end up in the same order.
-        AppWindow[] windows = [.. _windowsToBringBack.Reverse().Where(w => elsewhere.Contains(w.TaskId))];
-        LogBringingBack(windows.Length);
-        int moved = 0;
-        foreach (AppWindow window in windows)
+        await _saving.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (await MoveToDeskAsync(window.TaskId, display, desk, alive).ConfigureAwait(false))
+            SavedWorkspace now = SavedWorkspace.Capture(windows, desktop);
+            _notRestored = [.. _notRestored.Where(w => now.Windows.All(n => n.Package != w.Package))];
+            SessionOptions options = GetOptions();
+            now = now with
             {
-                moved++;
+                SavedAt = DateTimeOffset.Now,
+                BootCount = _bootCount,
+                Resolution = options.Resolution,
+                ScalePercent = options.ScalePercent,
+                Windows = [.. now.Windows.Concat(_notRestored).Take(SavedWorkspace.MostWindows)],
+            };
+            _workspace = now with { Wallpaper = _workspace?.Wallpaper };
+            if (_services.Workspaces is not { } storage || (_saved is null && now.Windows.Count == 0))
+            {
+                return;
+            }
+
+            try
+            {
+                _workspace = now = now with { Wallpaper = await KeepWallpaperAsync(storage, cancellationToken).ConfigureAwait(false) };
+                if (_saved?.IsSameAs(now) == true)
+                {
+                    return;
+                }
+
+                await storage.SaveAsync(_serial, now, cancellationToken: cancellationToken).ConfigureAwait(false);
+                _saved = now;
+                Update(s => s with { WorkspaceSavedAt = now.SavedAt, IsWorkspaceUnsaved = false });
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or AdbException { Failure: not AdbFailure.DeviceGone })
+            {
+                LogNotSaved(e.Message);
+                Update(s => s with { IsWorkspaceUnsaved = true });
             }
         }
-
-        if (moved < windows.Length)
+        finally
         {
-            LogNotMoved(windows.Length - moved);
+            _saving.Release();
+        }
+    }
+
+    /// <summary>One more look before the desktop is closed. A phone that does not answer does not keep anybody from closing it.</summary>
+    private async Task SaveAtEndAsync()
+    {
+        if (State.Desktop is not { } desktop)
+        {
+            return;
+        }
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        deadline.CancelAfter(_timings.Close);
+        try
+        {
+            PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, deadline.Token).ConfigureAwait(false);
+            await CheckpointAsync(status, desktop.Id, deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is AdbException or OperationCanceledException)
+        {
+            LogNotSaved(e.Message);
         }
     }
 
@@ -989,7 +1158,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
                 }
 
                 DisplayWindows? windows = status.FindWindows(display);
-                _windowsToBringBack = windows?.Windows ?? [];
+                await CheckpointAsync(status, display, alive).ConfigureAwait(false);
                 bool isMoving = await FindLostWindowsAsync(windows, lost, alive).ConfigureAwait(false);
                 await CorrectDensityAsync(status.FindDisplay(display), alive).ConfigureAwait(false);
                 pause = await IsStillUnlockingAsync(status).ConfigureAwait(false) || isMoving ? _timings.Wait : _timings.Watch;
@@ -1083,7 +1252,7 @@ public sealed partial class DesktopSession : IAsyncDisposable
         try
         {
             PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
-            _windowsToBringBack = status.FindWindows(display)?.Windows ?? _windowsToBringBack;
+            await CheckpointAsync(status, display, alive).ConfigureAwait(false);
         }
         catch (AdbException e) when (e.Failure is AdbFailure.Timeout or AdbFailure.Protocol)
         {
@@ -1368,11 +1537,14 @@ public sealed partial class DesktopSession : IAsyncDisposable
     [LoggerMessage(LogLevel.Warning, "Android did not turn the display into a desktop. Trying once more with a new display. {Details}")]
     private partial void LogOverlooked(string details);
 
-    [LoggerMessage(LogLevel.Information, "Open apps that are moved back to the desktop: {Count}.")]
-    private partial void LogBringingBack(int count);
+    [LoggerMessage(LogLevel.Information, "Bringing {Count} apps back to the desktop.")]
+    private partial void LogRestoring(int count);
 
-    [LoggerMessage(LogLevel.Warning, "Apps that Android did not move back: {Count}. They are still open on the phone.")]
-    private partial void LogNotMoved(int count);
+    [LoggerMessage(LogLevel.Warning, "The phone could not restore the workspace: {Reason}")]
+    private partial void LogNotRestored(string reason);
+
+    [LoggerMessage(LogLevel.Warning, "The workspace could not be saved on the phone: {Reason}")]
+    private partial void LogNotSaved(string reason);
 
     [LoggerMessage(LogLevel.Warning, "The desktop has no taskbar. It had one before: {HasHadOne}. Starting Android's launcher again.")]
     private partial void LogRestartingLauncher(bool hasHadOne);

@@ -42,6 +42,9 @@ public sealed record AppSettings
 
     public int ScalePercent { get; init; } = AutomaticScale;
 
+    /// <summary>When the person last chose one of the two. A desktop saved on the phone before that takes the new choice.</summary>
+    public DateTimeOffset? DesktopSizeChosenAt { get; init; }
+
     public int FrameRate { get; init; } = AutomaticFrameRate;
 
     /// <summary>

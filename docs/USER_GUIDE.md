@@ -57,11 +57,34 @@ bottom, move and resize them, switch between them: everything works as Android i
   grows.
 - **For fullscreen** maximize the window or press `F11`. `F11` also brings the window back. If you prefer to keep the taskbar of Windows
   next to a maximized window, switch *Maximizing fills the whole screen* off in the settings.
-- **To stop**, close the window of the desktop or click *Stop desktop*. Your apps stay open on the phone.
+- **To stop**, close the window of the desktop or click *Stop desktop*. Your apps stay open on the phone, and the desktop is saved there.
 - **If the cable comes loose**, the phone returns to normal by itself, at once. PixelDesktopBridge waits two minutes. If the
   phone is back by then, the desktop opens again with the same windows.
 
 The phone does not have to be within reach, and it charges while it is connected.
+
+## Carry on where you stopped
+
+The phone remembers your desktop: which apps were open, where their windows were and how large, which were minimized, maximized or in
+fullscreen, what lay on top, the wallpaper, the resolution and the scale. It is saved by itself a few seconds after every change. You can
+stop, pull the cable, restart Windows or the phone, or connect the phone to another computer that has PixelDesktopBridge.
+
+When there is a saved desktop, the start page says how many apps it has and from when it is:
+
+- **Resume previous session** opens the apps again in their old windows. This takes a few seconds for each app.
+- **Start new session** opens an empty desktop. The saved one stays until something is open on the new one.
+
+What to expect:
+
+- **Whether an app shows the same page as before is up to the app.** Android keeps the windows of apps it has ended, and hands them back
+  with what the app itself had stored. A browser usually has its tabs, and an editor its document. A game may begin at the start. If
+  Android no longer knows a window, the app is opened anew, and PixelDesktopBridge names it.
+- **Text that an app had not saved is lost** when the phone restarts or Android ends the app. Nothing can bring it back from outside.
+- An app that is no longer installed is named and left out. The rest of the desktop comes back.
+- A maximized window comes back maximized. How large it was before is something Android tells nobody, so *restore* gives it the size Android chooses.
+- If you choose another resolution or scale before you resume, the windows are fitted to it.
+
+*Delete the saved desktop from the phone*, under *Diagnostics*, removes everything of it.
 
 ## Switch the phone's screen off
 
@@ -184,6 +207,9 @@ time, or switch this off. Opening a new installer by hand works as well. Setting
 
 **Uninstall:** *Settings*, *Apps*, *Installed apps*, *PixelDesktopBridge*. You are asked whether settings and logs are to be
 removed as well.
+
+The saved desktop stays on the phone, so that another computer can use it. Click *Delete the saved desktop from the phone* under
+*Diagnostics* before you uninstall if you do not want that.
 
 On the phone nothing is installed. Two things that you have switched on remain, and can be switched off in *Developer options*:
 

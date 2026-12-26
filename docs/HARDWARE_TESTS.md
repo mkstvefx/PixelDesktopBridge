@@ -79,6 +79,19 @@ Please note for each whether it behaved as described.
     Choose a picture on the page *Wallpaper*. *Only the desktop shows it. The phone's home screen and lock screen stay as they are.*
 15. Work for half an hour. *The phone gets warm at most, and its battery does not lose charge.*
 
+**Carry on where you stopped**
+
+Version 1.1.0 counts as finished only when these have been done with a real Pixel. Please note for every step what was different from before.
+
+* **A** Open four apps on the desktop, among them a browser with two tabs and one app of another maker.
+* **B** Move and resize them. **C** Minimize one. **D** Maximize another. **E** Choose a picture on the page *Wallpaper*. Take a photo.
+* **F** Click *Stop desktop*. **G** Pull the cable, wait a minute. **H** Connect it again. *The start page offers "Resume previous session" and names the number of apps.*
+* **I** Click it. **J** Compare with the photo. *The same windows at the same places, one minimized, one maximized, the same wallpaper. The browser has its tabs.*
+* **K** Stop the desktop, restart Windows, open PixelDesktopBridge and resume. *As in J.*
+* **L** Stop the desktop, restart the phone, unlock it and resume. *As in J. Apps may have lost what they had not saved.*
+* Pull the cable in the middle of resuming, connect it again and resume. *Nothing is missing.*
+* Click *Start new session*, close the empty desktop at once. *The saved one is still offered.*
+
 **Preparation**
 
 16. When the phone was connected for the first time, did PixelDesktopBridge ask to prepare it? *It may or may not: this tells

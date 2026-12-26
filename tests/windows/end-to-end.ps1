@@ -125,6 +125,22 @@ function Open-Desktop {
     Wait-Text Situation 'The desktop is open' 120
 }
 
+# Clicks "Resume previous session" and compares the desktop with the one before.
+function Resume-Desktop([string]$Before, [string]$What) {
+    Invoke-Element Dashboard
+    Wait-Text Situation 'is ready$|^The desktop was closed$' 60
+    Assert-That 'the button says so' ((Get-Text MainAction) -eq 'Resume previous session')
+    Invoke-Element MainAction
+    Wait-Text Situation 'The desktop is open' 180
+    Assert-Soon $What { $script:now = Format-Layout (Get-Layout (Get-Desktop).Id); $script:now -eq $Before } 60
+    "before: $Before"; "now:    $script:now"; "the application says: $(Get-Text SituationText)"
+    # Exactly the picture that was chosen, by its checksum: the one the phone keeps, and the one the application shows now.
+    $kept = (Invoke-Phone "grep -o '\`"wallpaper\`":\`"[0-9a-f]*' /data/user_de/0/com.android.shell/files/pixeldesktopbridge/default/session.json") -replace '.*"'
+    $shown = (Get-ChildItem "$env:LOCALAPPDATA\PixelDesktopBridge" -Recurse -Filter 'wallpaper*' -File | Get-FileHash).Hash
+    Assert-That "with its wallpaper ($kept)" ($kept.Length -eq 64 -and $kept -eq $script:wallpaper -and $shown -eq $kept)
+    Start-Sleep 3; [void](Show-Desktop); Save-Screen "session-$($What -replace '[^a-z]+', '-')"
+}
+
 function Test-Fullscreen {
     $left, $top, $width, $height = [Input32]::ClientArea((Show-Desktop))
     "$left,$top ${width}x$height" -eq '0,0 1920x1080'
@@ -220,19 +236,18 @@ try {
         # A size that arrives late from the phone would undo the next change.
         Assert-Soon 'and Android has its former size' { $now = Get-Desktop; $now.Width -eq $first.Width -and $now.Height -eq $first.Height } 30
 
-        # The client keeps a change of the window to itself if a picture of the same size has just arrived. So that picture is waited for here,
-        # with the window in the other size, and then the window goes back to it.
+        # For three seconds after a picture of a new size has arrived, the client keeps a change of the window to that size to itself. So the window
+        # gets the other size right after such a picture, and comes back.
         $small = "$($first.Width)x$($first.Height)"
         foreach ($case in @{ What = 'a window'; Size = $small; Other = '1920x1080' }, @{ What = 'the full screen'; Size = '1920x1080'; Other = $small }) {
             Send-Keys Ctrl+Shift+F11
             Assert-Soon "from $($case.What) to $($case.Other)" { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq $case.Other } 30
             Start-Sleep 5; $pictures = Get-LogCount "Texture: $($case.Size)$"; $repairs = Get-LogCount 'although its window has another size'
             Send-Keys Ctrl+Shift+F11
-            Assert-Soon 'back' { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq $case.Size } 30
-            Send-Keys Ctrl+Shift+F11
-            $begin = Get-Date; while ((Get-LogCount "Texture: $($case.Size)$") -eq $pictures -and ((Get-Date) - $begin).TotalSeconds -lt 8) { Start-Sleep -Milliseconds 100 }
-            "the picture came after $([int]((Get-Date) - $begin).TotalMilliseconds) ms"
-            Send-Keys Ctrl+Shift+F11; Start-Sleep 4
+            $begin = Get-Date; while ((Get-LogCount "Texture: $($case.Size)$") -eq $pictures -and ((Get-Date) - $begin).TotalSeconds -lt 15) { Start-Sleep -Milliseconds 50 }
+            $picture = Get-Date; "the picture came after $([int]($picture - $begin).TotalMilliseconds) ms"
+            Send-Keys Ctrl+Shift+F11; Start-Sleep -Milliseconds 700; Send-Keys Ctrl+Shift+F11
+            "there and back within $([int]((Get-Date) - $picture).TotalMilliseconds) ms"; Start-Sleep 4
             Assert-Soon "the desktop keeps to $($case.What) that changes quickly" { $now = Get-Desktop; "$($now.Width)x$($now.Height)" -eq $case.Size } 30
             "told the phone again: $((Get-LogCount 'although its window has another size') - $repairs) times"
             if ($case.Size -eq $small) { Send-Keys Ctrl+Shift+F11; Assert-Soon 'the full screen again' { (Get-Desktop).Width -eq 1920 } 30; Start-Sleep 4 }
@@ -363,6 +378,86 @@ try {
         Assert-Soon 'and can be reset' { Test-Color 0.5 0.3 { param($c) $c.B -gt $c.R + 25 } } 40
         Assert-That 'the phone still has its own' ((Get-PhoneWallpaper) -eq $phone)
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 5
+    }
+
+    # The way of a person: arrange a desktop, stop it, take everything away, and expect it back. Letters as in docs/HARDWARE_TESTS.md.
+    Test-Part 'a desktop that comes back' {
+        $file = '/data/user_de/0/com.android.shell/files/pixeldesktopbridge/default/session.json'
+        Invoke-Element Dashboard
+        Wait-Text Situation 'is ready$|^The desktop was closed$' 60
+        if (Find-Element StartNew) { Invoke-Element StartNew } else { Invoke-Element MainAction }
+        Wait-Text Situation 'The desktop is open' 120
+        Assert-Picture 'a new desktop'
+        $desktop = Get-Desktop
+        Assert-That 'which is empty' (-not (Get-Layout $desktop.Id))
+
+        # A and B: three apps, each at a place of its own.
+        foreach ($intent in '-a android.settings.SETTINGS', '-a android.intent.action.MAIN -c android.intent.category.APP_FILES', '-a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS') {
+            [void](Invoke-Phone "am start --display $($desktop.Id) $intent"); Start-Sleep 7
+        }
+        $moved = Move-PhoneWindow contacts -90 60; Assert-That "a window is moved ($($moved.From) -> $($moved.To))" $moved.HasMoved
+        # D and C: the one that is now on top is maximized, the next one minimized. The first keeps its place.
+        Push-TitleButton contacts 89
+        Assert-Soon 'one is maximized' { (Get-Layout $desktop.Id | Where-Object App -like '*contacts*').Place -match "^0,\d+,$($desktop.Width)," }
+        [void](Invoke-Phone "am start --display $($desktop.Id) -a android.intent.action.MAIN -c android.intent.category.APP_FILES"); Start-Sleep 5
+        Push-TitleButton documentsui 146
+        Assert-Soon 'and one minimized' { (Get-Layout $desktop.Id | Where-Object App -like '*documentsui*').IsMinimized }
+        # E
+        Invoke-Element Wallpaper; Invoke-Element ShowPictures
+        $picture = Wait-Phone 'showing the pictures of the phone' { Find-Control 'red.png' ([System.Windows.Automation.ControlType]::ListItem) } 60
+        [void](Show-App); $picture.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep 3
+        $place = $picture.Current.BoundingRectangle; Send-Click ($place.X + $place.Width / 2) ($place.Y + $place.Height / 2)
+        Start-Sleep 12; [void](Show-Desktop); Save-Screen session-before
+        $before = Format-Layout (Get-Layout $desktop.Id); "arranged: $before"
+        Assert-That 'the phone has saved it while it is open' ((Invoke-Phone "cat $file") -match '"minimized"|"Minimized"')
+
+        # F and G. The end of the ADB server is what comes closest to a pulled cable here.
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12
+        Invoke-Element Dashboard
+        Wait-Text Situation '^The desktop was closed$|is ready$' 60
+        $saved = Invoke-Phone "cat $file"; "saved on the phone: $saved"
+        $script:wallpaper = ("$saved" | ConvertFrom-Json).wallpaper
+        Assert-That 'only the shell of the phone can read the file' ((Invoke-Phone "stat -c '%a %U' $file") -eq '600 shell')
+        [void](& $Adb kill-server); Start-Sleep 3
+
+        # H to J.
+        Wait-Text Situation 'is ready$' 90
+        Assert-That 'the application offers it' ((Get-Text SituationText) -match 'saved on the phone')
+        Save-Screen session-offer
+        Resume-Desktop $before 'it comes back'
+
+        # K: nothing of it is on this computer. The settings go as well, with the wallpaper that was chosen.
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 6
+        Stop-Process -Id $app.Id -Force; Start-Sleep 3
+        Move-Item "$env:LOCALAPPDATA\PixelDesktopBridge" "$env:TEMP\settings-before"
+        $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
+        Wait-Text Situation 'is ready$' 90
+        Resume-Desktop $before 'an application that knows nothing brings it back from the phone'
+
+        # L
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 6
+        [void](& $Adb reboot); Start-Sleep 20
+        Wait-Text Situation 'is ready$' 400
+        Wait-Settled
+        Resume-Desktop $before 'it comes back after the phone was restarted'
+
+        # Without the window that covers it, the picture can be seen.
+        Push-TitleButton contacts 146; Start-Sleep 4
+        Push-TitleButton settings 146; Start-Sleep 4
+        Assert-Soon 'and shows the wallpaper that was chosen' { Test-Color 0.5 0.3 { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 } } 20
+        Save-Screen session-wallpaper
+
+        # A new one leaves the saved one alone until there is something on it.
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12
+        Invoke-Element Dashboard
+        Wait-Text Situation '^The desktop was closed$|is ready$' 60
+        Invoke-Element StartNew
+        Wait-Text Situation 'The desktop is open' 120; Start-Sleep 8
+        Assert-That 'a new session is empty' (-not (Get-Layout (Get-Desktop).Id))
+        Assert-That 'and the saved one still there' ((Invoke-Phone "cat $file") -match 'contacts')
+        [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 6
+        Invoke-Element Diagnostics; Invoke-Element ForgetDesktop
+        Assert-Soon 'the saved desktop can be deleted' { -not (Invoke-Phone "ls $file 2>/dev/null") }
     }
 
     Test-Part 'a locked phone' {

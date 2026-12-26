@@ -56,7 +56,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public UpdateViewModel Updates { get; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(DoMainActionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DoMainActionCommand), nameof(StartNewCommand))]
     public partial Situation Situation { get; private set; }
 
     /// <summary>Why the last action did not work. Null when there is nothing to say.</summary>
@@ -98,6 +98,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     internal CancellationToken Closing { get; }
 
     internal DesktopSession? Session => _engine.Bridge.Session;
+
+    private bool CanStartNew => Situation.CanStartNew;
 
     private bool HasMainAction => Situation.Action != MainAction.None;
 
@@ -154,12 +156,16 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand(CanExecute = nameof(HasMainAction))]
     private Task DoMainActionAsync() => Situation.Action switch
     {
-        MainAction.Start => TryAsync(StartAsync),
+        MainAction.Start => TryAsync(() => StartAsync(isNew: false)),
         MainAction.Stop => StopDesktopAsync(),
         MainAction.Prepare => TryAsync(PrepareAsync),
         MainAction.Unlock => TryAsync(() => Session?.ShowPhoneScreenAsync() ?? Task.CompletedTask),
         _ => Task.CompletedTask,
     };
+
+    /// <summary>An empty desktop, although one is saved.</summary>
+    [RelayCommand(CanExecute = nameof(CanStartNew))]
+    private Task StartNewAsync() => TryAsync(() => StartAsync(isNew: true));
 
     [RelayCommand(CanExecute = nameof(CanStop))]
     private Task StopDesktopAsync() => TryAsync(_engine.Bridge.StopDesktopAsync);
@@ -167,9 +173,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private Task ApplySettingsAsync() => TryAsync(() => _engine.Bridge.ApplySettingsAsync());
 
-    private Task StartAsync()
+    private Task StartAsync(bool isNew)
     {
-        _engine.Bridge.StartDesktop();
+        _engine.Bridge.StartDesktop(isNew);
         return Task.CompletedTask;
     }
 

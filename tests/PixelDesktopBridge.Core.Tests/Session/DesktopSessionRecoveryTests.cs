@@ -27,12 +27,13 @@ public sealed class DesktopSessionRecoveryTests : SessionTest
 
         Assert.Equal((3, 1), (again.Desktop?.Id, again.Reconnections));
         Assert.Equal(["com.example.upper", "com.example.lower"], Phone.AppsOn(3));
-        Assert.Contains($"moveTaskToDesk 51 {FakePhone.DeskOf(3)}", Phone.Log.First(l => l.Contains("moveTaskToDesk", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Equal(["place 3 51 com.example.lower 5 10 20 810 620", "place 3 52 com.example.upper 5 10 20 810 620"], Phone.Placed);
     }
 
     [Fact]
-    public async Task A_window_that_Android_did_not_move_back_is_moved_again()
+    public async Task Apps_that_still_run_come_back_even_if_our_own_program_does_not_work()
     {
+        Phone.RefusesWorkspaces = true;
         DesktopSession session = await StartAsync();
         await UntilAsync(session, s => s.Phase == SessionPhase.Running);
         Phone.Open(51, "com.example.lower");

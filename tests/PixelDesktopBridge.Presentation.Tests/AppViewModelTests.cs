@@ -37,6 +37,42 @@ public sealed class AppViewModelTests : AppTest
     }
 
     [Fact]
+    public async Task The_last_desktop_is_offered_and_what_became_of_it_is_said()
+    {
+        await Ui;
+        Phone.MissingApps.Add("com.example.gone");
+        await ConnectAsync();
+        Assert.False(App.StartNewCommand.CanExecute(null));
+        await App.DoMainActionCommand.ExecuteAsync(null);
+        await UntilTitleAsync("The desktop is open");
+        Phone.Open(51, "com.example.app");
+        Phone.Open(52, "com.example.gone");
+        await UntilAsync(() => App.State.Session?.Windows.Count == 2);
+        await App.StopDesktopCommand.ExecuteAsync(null);
+        await UntilTitleAsync("Pixel 9 Pro XL is ready");
+        Assert.Equal((MainAction.Start, "Resume previous session"), (App.Situation.Action, App.Situation.ActionText));
+        Assert.StartsWith("Your last desktop is saved on the phone, with 2 apps, from today", App.Situation.Text, StringComparison.Ordinal);
+        Assert.True(App.StartNewCommand.CanExecute(null));
+
+        Phone.CloseAll(); // Android has ended them
+        await App.DoMainActionCommand.ExecuteAsync(null);
+        await UntilTitleAsync("The desktop is open");
+        await UntilAsync(() => App.Situation.Text.Contains("tried again the next time", StringComparison.Ordinal));
+        Assert.Contains("Android no longer had what was open in App com.example.app", App.Situation.Text, StringComparison.Ordinal);
+        Assert.False(App.StartNewCommand.CanExecute(null));
+
+        await App.StopDesktopCommand.ExecuteAsync(null);
+        await UntilTitleAsync("Pixel 9 Pro XL is ready");
+        await App.StartNewCommand.ExecuteAsync(null);
+        await UntilTitleAsync("The desktop is open");
+        await App.StopDesktopCommand.ExecuteAsync(null);
+        await UntilAsync(() => App.Diagnostics.HasSavedDesktop);
+        Platform.Agrees = true;
+        await App.Diagnostics.ForgetDesktopCommand.ExecuteAsync(null);
+        await UntilAsync(() => App.Situation.ActionText == "Start desktop");
+    }
+
+    [Fact]
     public async Task A_phone_without_USB_debugging_is_recognised()
     {
         await Ui;

@@ -30,6 +30,68 @@ public sealed class BridgeSessionTests : BridgeTest
     }
 
     [Fact]
+    public async Task The_next_desktop_is_the_last_one_or_a_new_one()
+    {
+        await OpenDesktopAsync();
+        Phone.Open(51, "com.example.app");
+        await Bridge.StopDesktopAsync();
+        await UntilAsync(BridgeStage.Ready);
+        Assert.Equal("com.example.app", Assert.Single(Bridge.State.Phone!.Workspace!.Windows).Package);
+
+        Bridge.StartDesktop();
+        await UntilAsync(() => Bridge.State.Session is { Phase: SessionPhase.Running, Restored.Count: 1, Restoring: null });
+        Assert.Equal(["com.example.app"], Phone.AppsOn(3));
+        await Bridge.StopDesktopAsync();
+        await UntilAsync(BridgeStage.Ready);
+
+        Bridge.StartDesktop(isNew: true);
+        await UntilAsync(SessionPhase.Running);
+        await Task.Delay(200, Token);
+        Assert.Empty(Phone.AppsOn(4));
+        await Bridge.StopDesktopAsync();
+        await UntilAsync(BridgeStage.Ready);
+        Assert.Single(Bridge.State.Phone!.Workspace!.Windows); // nothing was on the new one, so the old one is still there
+
+        await Bridge.ForgetWorkspaceAsync(Token);
+        Assert.Null(Bridge.State.Phone!.Workspace);
+        Assert.Empty(Phone.Files);
+    }
+
+    [Fact]
+    public async Task Another_computer_finds_the_desktop_on_the_phone_with_its_size()
+    {
+        Settings.Update(s => s with { Resolution = DesktopResolution.QuadHd1440, ScalePercent = 150 });
+        await OpenDesktopAsync();
+        Phone.Open(51, "com.example.app");
+        await Bridge.StopDesktopAsync();
+        await UntilAsync(BridgeStage.Ready);
+
+        // Settings of a computer that has never seen this phone, or that was set up anew.
+        Settings.Update(_ => new AppSettings());
+        Settings.Update(s => s with { DesktopSizeChosenAt = null });
+        Bridge.StartDesktop();
+        await UntilAsync(() => Bridge.State.Session is { Phase: SessionPhase.Running, Restored.Count: 1 });
+
+        Assert.Equal((DesktopResolution.QuadHd1440, 150), (Settings.Current.Resolution, Settings.Current.ScalePercent));
+        Assert.False(Bridge.State.HasSettingsToApply);
+    }
+
+    [Fact]
+    public async Task A_size_that_was_chosen_after_the_desktop_was_saved_counts()
+    {
+        await OpenDesktopAsync();
+        Phone.Open(51, "com.example.app");
+        await Bridge.StopDesktopAsync();
+        await UntilAsync(BridgeStage.Ready);
+
+        Settings.Update(s => s with { Resolution = DesktopResolution.FullHd1080 });
+        Bridge.StartDesktop();
+        await UntilAsync(() => Bridge.State.Session is { Phase: SessionPhase.Running, Restored.Count: 1 });
+
+        Assert.Equal(DesktopResolution.FullHd1080, Settings.Current.Resolution);
+    }
+
+    [Fact]
     public async Task A_desktop_that_fails_says_why()
     {
         Phone.MakesDesktops = false;

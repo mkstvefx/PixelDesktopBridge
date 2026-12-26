@@ -55,10 +55,10 @@ because the connection broke.
 |---|---|---|
 | Preparing | Waits for the phone, starts the guardian, changes the settings in the table below, wakes the phone. | everything is acknowledged |
 | Waiting for unlock | Only if the phone is locked: Android creates no desktop then. The person unlocks it by hand or in a small window on the computer. | the lock screen is gone |
-| Starting | Starts scrcpy, which creates the display. Then asks Android's window manager until it lists the display as a desktop with floating windows. A display that only shows a picture does not count. After an interruption the apps that were open are moved back. | the first picture is there |
-| Running | Looks at the phone every five seconds: display, windows, panel, lock. | the window is closed, or the connection is gone |
+| Starting | Starts scrcpy, which creates the display. Then asks Android's window manager until it lists the display as a desktop with floating windows. A display that only shows a picture does not count. After an interruption the apps that were open are moved back. If a saved desktop was asked for, it is built up again. | the first picture is there |
+| Running | Looks at the phone every five seconds: display, windows, panel, lock. Saves the desktop on the phone if it has changed. | the window is closed, or the connection is gone |
 | Reconnecting | The phone has already restored itself. Waits up to two minutes for it, then starts again from the top. | the phone is back |
-| Stopping | Closes the window, then the guardian restores the phone and confirms it. | the phone says `restored` |
+| Stopping | Saves the desktop once more and waits until the phone confirms it. Closes the window, then the guardian restores the phone and confirms it. | the phone says `restored` |
 
 Three failures in a row, each within 20 seconds of the start, end the session with an explanation.
 
@@ -139,8 +139,21 @@ the desktop, and one for the lock screen. Setting another one through Android wo
 interface for wallpapers, and a test makes sure of that. Instead, `DesktopWallpaper` runs on the phone during a session and puts a layer with
 the picture between Android's wallpaper and the windows of the desktop, on that display only. It gets the place for it from Android's
 window manager, which offers it to the shell user (`DisplayAreaOrganizer`). When the program ends, for whatever reason, Android takes the
-layer away. The picture is kept on the computer (`WallpaperStore`) and sent each time; it is never stored on the phone. `Gallery` reads the phone's pictures through Android's
+layer away. The picture is kept on the computer (`WallpaperStore`) and sent each time. A copy lies next to the saved desktop on the phone, a file
+that Android does not know as a wallpaper. `Gallery` reads the phone's pictures through Android's
 media library and changes nothing. Both classes are part of the file with scrcpy's server, see `packaging/scrcpy/additions`.
+
+**The saved desktop is on the phone, and only there.** `WorkspaceStorage` keeps it in the private folder of Android's shell, one folder for each
+workspace. There is one so far, named `default`; more need only a name and a way to choose. A new version is written next to the old one, flushed, compared with its
+checksum, and only then renamed. The one before stays as `previous.json`. So at every moment one of the two is complete, whatever is pulled or ends. The format has a
+version number, and a file that does not pass every check is not used. Nothing is written while nothing changes.
+
+**Resuming uses Android's own tasks.** `Workspace`, a class on the phone, asks the activity manager to start a window again *from the recent apps*
+(`startActivityFromRecents`), at the old place and in the old windowing mode. That is what happens when a person taps on an app there: Android starts the app if necessary and
+hands it the state that it had saved. It works after a restart of the phone as well. Only if Android does not know the window any more, or says so and nothing
+appears, the app is started anew. The person is told which of the two it was. `WorkspaceRestorer` goes from the lowest window to the topmost, so that the order is right in
+the end, and looks after each one whether it is really there. Until it has finished, nothing is saved. Windows that could not be brought back stay in the
+file, so a failed attempt never costs anything. Android has no command for minimizing, so that is done with its shortcut, or with a click on the button in the title bar.
 
 **Updates come from GitHub's releases.** `UpdateSource` reads `SHA256SUMS.txt` of the newest release, a file that every release has
 anyway. That takes no key, no server and no limit on requests. When the person agrees, the installer is downloaded and compared with

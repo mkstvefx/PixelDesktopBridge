@@ -750,6 +750,30 @@ wallpaper() {
     echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"; stop_scrcpy
 }
 
+# Puts windows back with the part of the application that does it, before and after a restart of the phone.
+workspace() {
+    title "workspace"
+    local settings clock line
+    settings=com.android.settings; clock=com.google.android.deskclock
+    place() { : > "$OUT/workspace.log"; echo "place $VD_ID $*" >&8; said workspace '^(ok|error)' | cut -c1-160; sleep 5; windows | awk -v d="$VD_ID" '$2 == d'; }
+    task_of() { windows | awk -v d="$VD_ID" -v app="$1" '$2 == d && $3 == "task" && index($0, app) { print $4; exit }'; }
+    start_scrcpy workspace $DESKTOP; launch "$VD_ID" -a android.settings.SETTINGS; sleep 5; launch "$VD_ID" -a android.intent.action.SHOW_ALARMS; sleep 5; windows
+    settings_task=$(task_of $settings); clock_task=$(task_of $clock); stop_scrcpy; sleep 3
+    for round in "a new desktop" "the phone was restarted"; do
+        title "$round"
+        if [ "$round" = "the phone was restarted" ]; then stop_scrcpy; restart_phone; fi
+        start_scrcpy workspace $DESKTOP; helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
+        echo "-- Settings, 200,120 to 1100,820"; place "$settings_task" $settings 5 200 120 1100 820
+        echo "-- Clock, 700,200 to 1500,900"; place "$clock_task" $clock 5 700 200 1500 900
+        echo "-- Settings once more, as if its task were gone"; place 999999 $settings 5 300 150 1300 850
+        echo "-- an app that is not installed"; place 0 com.example.missing 5 0 0 500 500
+        for line in "place" "place 0 0 $settings 5 0 0 1 x" "delete everything"; do : > "$OUT/workspace.log"; echo "$line" >&8; said workspace '^(ok|error)'; done
+        shot "workspace-${round##* }"; exec 8>&-; wait "$HELPER"; echo "the helper has ended with $?"
+        echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"
+    done
+    stop_scrcpy
+}
+
 record() { # name: records what the computer plays for 5 s
     timeout 5 parec --device=probe.monitor --format=s16le --rate=48000 --channels=1 > "$OUT/$1.raw"
     python3 -I "$HERE/loudness.py" "$OUT/$1.raw" 2>&1; rm -f "$OUT/$1.raw"
@@ -1132,7 +1156,7 @@ wait_quiet() { for job in $(jobs -rp); do [ "$job" = "$SCRCPY_PID" ] || wait "$j
 
 for scenario in "${@:-device}"; do
     case $scenario in
-        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
+        device|flags|desktop|edit|pair|taskbar|relaunch|churn|flex|small|aligned|sizes|sound|wallpaper|workspace|older|simulated|keep|panel|killed|lock|overlay|foreign|button|dark|pace|seen|seen_app|skipped) "$scenario" ;;
         input|power) "${scenario}_" ;;
         *) echo "unknown scenario $scenario" >&2; exit 2 ;;
     esac

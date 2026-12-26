@@ -63,8 +63,8 @@ internal sealed class PhoneHelper : IAsyncDisposable
         }
     }
 
-    /// <summary>Sends a command and waits for its "ok". Everything before is handed on.</summary>
-    public async Task AskAsync(string command, TimeSpan timeout, Action<string>? onLine, CancellationToken cancellationToken)
+    /// <summary>Sends a command and waits for its "ok", which is returned. Everything before is handed on.</summary>
+    public async Task<string> AskAsync(string command, TimeSpan timeout, Action<string>? onLine, CancellationToken cancellationToken)
     {
         await _shell.WriteLineAsync(command, cancellationToken).ConfigureAwait(false);
         string answer = await ReadAnswerAsync(timeout, onLine, cancellationToken).ConfigureAwait(false);
@@ -72,6 +72,8 @@ internal sealed class PhoneHelper : IAsyncDisposable
         {
             throw new AdbException(AdbFailure.Rejected, Explain(answer));
         }
+
+        return answer;
     }
 
     public async ValueTask DisposeAsync()

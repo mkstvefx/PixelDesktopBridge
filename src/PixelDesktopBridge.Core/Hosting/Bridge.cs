@@ -5,6 +5,7 @@ using PixelDesktopBridge.Core.Diagnostics;
 using PixelDesktopBridge.Core.Phone;
 using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Settings;
+using PixelDesktopBridge.Core.Workspaces;
 
 namespace PixelDesktopBridge.Core.Hosting;
 
@@ -193,8 +194,22 @@ public sealed partial class Bridge : IAsyncDisposable
     }
 
     /// <summary>Opens the desktop if the phone is ready. Everything else follows from <see cref="State"/>.</summary>
-    public void StartDesktop()
+    /// <param name="isNew">
+    /// An empty desktop instead of the one that is saved on the phone. The saved one is replaced as soon as there is something on the new one.
+    /// </param>
+    public void StartDesktop(bool isNew = false)
     {
+        SavedWorkspace? workspace;
+        lock (_lock)
+        {
+            workspace = !isNew && _state is { Stage: BridgeStage.Ready, Phone.Workspace: { } saved } && _session is null ? saved : null;
+        }
+
+        if (workspace is not null)
+        {
+            TakeSizeFrom(workspace);
+        }
+
         lock (_lock)
         {
             if (_state is not { Stage: BridgeStage.Ready, Phone: { } phone } || _session is not null || _stop.IsCancellationRequested)
@@ -203,13 +218,29 @@ public sealed partial class Bridge : IAsyncDisposable
             }
 
             AppSettings settings = _settings.Current;
-            SessionOptions options = DesktopGeometry.Arrange(settings, _getScreens());
+            SessionOptions options = DesktopGeometry.Arrange(settings, _getScreens()) with { Workspace = workspace };
             var session = DesktopSession.Start(_services, phone.Device, options);
             session.Changed += OnSessionChanged;
             _session = new RunningSession(session, phone.Device.Serial, settings, options, WatchAsync(session, phone.Device.Serial));
         }
 
         Publish();
+    }
+
+    /// <summary>Removes the saved desktop from the phone. Nothing happens to the apps.</summary>
+    public async Task ForgetWorkspaceAsync(CancellationToken cancellationToken = default)
+    {
+        if (State is { Stage: not BridgeStage.InSession, Phone: { IsConnected: true } phone } && _services.Workspaces is { } storage)
+        {
+            await storage.RemoveAllAsync(phone.Device.Serial, cancellationToken).ConfigureAwait(false);
+            lock (_lock)
+            {
+                _phones = [.. _phones.Select(p => p.Device.Serial == phone.Device.Serial ? p with { Workspace = null } : p)];
+            }
+
+            LogForgotten();
+            Publish();
+        }
     }
 
     /// <summary>Closes the desktop. Completes when the phone is back to normal.</summary>
@@ -284,6 +315,16 @@ public sealed partial class Bridge : IAsyncDisposable
 
     private static readonly HotkeySettings _noHotkeys = new();
 
+    /// <summary>The size and scale of a saved desktop belong to it, unless somebody has chosen others on this computer since.</summary>
+    private void TakeSizeFrom(SavedWorkspace workspace)
+    {
+        if (Enum.TryParse(workspace.Resolution, out DesktopResolution resolution) && Enum.IsDefined(resolution) && workspace.ScalePercent is { } scale
+            && (scale == AppSettings.AutomaticScale || AppSettings.Scales.Contains(scale)))
+        {
+            _settings.Update(s => s.DesktopSizeChosenAt > workspace.SavedAt ? s : s with { Resolution = resolution, ScalePercent = scale });
+        }
+    }
+
     private void OnSettingsChanged(object? sender, EventArgs e) => Publish();
 
     private void OnSessionChanged(object? sender, EventArgs e) => Publish();
@@ -311,7 +352,7 @@ public sealed partial class Bridge : IAsyncDisposable
                     toRead.Add(device.Serial);
                 }
 
-                phones.Add(new ConnectedPhone(device) { Details = known?.Details });
+                phones.Add(new ConnectedPhone(device) { Details = known?.Details, Workspace = known?.Workspace });
             }
 
             foreach (ConnectedPhone gone in _phones.Where(p => phones.All(q => q.Device.Serial != p.Device.Serial)))
@@ -360,7 +401,10 @@ public sealed partial class Bridge : IAsyncDisposable
                         await RepairAsync(serial).ConfigureAwait(false);
                     }
 
-                    if (Take(serial, details))
+                    SavedWorkspace? workspace = details.IsStarted && _services.Workspaces is { } storage
+                        ? await storage.LoadAsync(serial, cancellationToken: _stop.Token).ConfigureAwait(false)
+                        : null;
+                    if (Take(serial, details, workspace))
                     {
                         return;
                     }
@@ -428,13 +472,13 @@ public sealed partial class Bridge : IAsyncDisposable
     }
 
     /// <summary>Returns false if the phone has to be asked again.</summary>
-    private bool Take(string serial, PhoneDetails details)
+    private bool Take(string serial, PhoneDetails details, SavedWorkspace? workspace)
     {
         bool isDone;
         lock (_lock)
         {
             details = Remember(serial, details);
-            _phones = [.. _phones.Select(p => p.Device.Serial == serial ? p with { Details = details } : p)];
+            _phones = [.. _phones.Select(p => p.Device.Serial == serial ? p with { Details = details, Workspace = details.IsStarted ? workspace : p.Workspace } : p)];
             if (details.IsStarted && _restart?.Serial == serial && _restart.BootCount != details.BootCount)
             {
                 _restart = null;
@@ -505,6 +549,11 @@ public sealed partial class Bridge : IAsyncDisposable
         {
             _session = null;
             _lastSession = (serial, session.State);
+            if (session.Saved is { } saved)
+            {
+                _phones = [.. _phones.Select(p => p.Device.Serial == serial ? p with { Workspace = saved } : p)];
+            }
+
             if (session.State.Error is { Kind: SessionFailure.NoDesktop or SessionFailure.NoDesktopDisplays } error && _phones.FirstOrDefault(p => p.Device.Serial == serial)?.Details is { } refused)
             {
                 _refusals[serial] = new Refusal(
@@ -613,6 +662,9 @@ public sealed partial class Bridge : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Information, "What was prepared is switched off with the next restart of the phone.")]
     private partial void LogUnprepared();
+
+    [LoggerMessage(LogLevel.Information, "The saved desktop was removed from the phone.")]
+    private partial void LogForgotten();
 
     [LoggerMessage(LogLevel.Information, "Restarting the phone.")]
     private partial void LogRestarting();

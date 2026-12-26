@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 
 namespace PixelDesktopBridge.Core.Wallpapers;
@@ -20,6 +21,19 @@ public sealed partial class WallpaperStore(string path, ILogger<WallpaperStore> 
     /// <summary>Whether somebody has chosen a picture. Otherwise it is the one that comes with the application.</summary>
     public bool IsChosen => TryRead() is not null;
 
+    /// <summary>When somebody last chose a picture here or went back to the usual one. Null if that has never happened on this computer.</summary>
+    public DateTimeOffset? ChangedAt
+    {
+        get
+        {
+            var file = new FileInfo(path);
+            return file.Exists ? new DateTimeOffset(file.LastWriteTimeUtc) : null;
+        }
+    }
+
+    /// <summary>The checksum of the chosen picture, or null for the one that comes with the application.</summary>
+    public string? Checksum => TryRead() is { } picture ? ChecksumOf(picture) : null;
+
     /// <summary>The picture as a JPEG file.</summary>
     public byte[] Read() => TryRead() ?? ReadDefault();
 
@@ -33,12 +47,7 @@ public sealed partial class WallpaperStore(string path, ILogger<WallpaperStore> 
 
         lock (_lock)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-
-            // Written to the side first, so that a crash or a full disk leaves the old picture intact.
-            string temporary = path + ".new";
-            File.WriteAllBytes(temporary, picture);
-            File.Move(temporary, path, overwrite: true);
+            Write(picture);
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
@@ -49,11 +58,14 @@ public sealed partial class WallpaperStore(string path, ILogger<WallpaperStore> 
     {
         lock (_lock)
         {
-            File.Delete(path);
+            // An empty file says that this was wanted, and since when.
+            Write([]);
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
     }
+
+    internal static string ChecksumOf(byte[] picture) => Convert.ToHexStringLower(SHA256.HashData(picture));
 
     internal static byte[] ReadDefault()
     {
@@ -67,6 +79,16 @@ public sealed partial class WallpaperStore(string path, ILogger<WallpaperStore> 
     internal static bool IsPicture(ReadOnlySpan<byte> data) =>
         data.Length is > 100 and <= LargestFile && data.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) && data.EndsWith((ReadOnlySpan<byte>)[0xFF, 0xD9]);
 
+    private void Write(byte[] content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+
+        // Written to the side first, so that a crash or a full disk leaves the old picture intact.
+        string temporary = path + ".new";
+        File.WriteAllBytes(temporary, content);
+        File.Move(temporary, path, overwrite: true);
+    }
+
     private byte[]? TryRead()
     {
         try
@@ -74,7 +96,7 @@ public sealed partial class WallpaperStore(string path, ILogger<WallpaperStore> 
             lock (_lock)
             {
                 var file = new FileInfo(path);
-                if (!file.Exists)
+                if (!file.Exists || file.Length == 0)
                 {
                     return null;
                 }

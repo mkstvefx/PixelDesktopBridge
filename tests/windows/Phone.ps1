@@ -21,6 +21,43 @@ function Get-PhoneWindow([string]$App = '', [int]$Display = -1) {
     }
 }
 
+# The windows of the desktop from the topmost to the lowest, and whether each is minimized: Android keeps those below a root of their own.
+# Read here from Android itself and not by the application, whose own reading is what this checks.
+function Get-Layout([int]$Display) {
+    $on = -1; $root = $null; $rootIndent = 0; $task = $null
+    foreach ($line in Invoke-Phone 'dumpsys activity containers') {
+        if ($line -match 'Display (\d+) name=') { $on = [int]$Matches[1]; $root = $task = $null; continue }
+        if ($on -ne $Display) { continue }
+        if ($line -match '^(\W*)Task=(\d+)(?:\(([^)]*)\))? type=(\S+) .* bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]') {
+            $found = $Matches
+            if ($root -and $found[1].Length -le $rootIndent) { $root = $null }
+            if ($found[3] -match '^(Minimized)?Desk') { $root = $found[3]; $rootIndent = $found[1].Length; $task = $null; continue }
+            $task = $found
+        }
+        elseif ($task -and $line -match 'ActivityRecord\{\S+ u\d+ ([^/ ]+)/(\S+)') {
+            if ($task[4] -eq 'standard' -and $Matches[2] -notmatch 'DesktopWallpaperActivity$') {
+                [pscustomobject]@{ App = $Matches[1]; Task = [int]$task[2]; IsMinimized = "$root" -like 'Minimized*'; Place = "$($task[5]),$($task[6]),$($task[7]),$($task[8])" }
+            }
+            $task = $null
+        }
+    }
+}
+
+# One line for each window, to compare a desktop with an earlier one. Minimized windows have no order.
+function Format-Layout($Windows) {
+    $open = @($Windows | Where-Object { -not $_.IsMinimized } | ForEach-Object { "$($_.App) at $($_.Place)" })
+    $minimized = @($Windows | Where-Object IsMinimized | ForEach-Object { "$($_.App) minimized" } | Sort-Object)
+    ($open + $minimized) -join '; '
+}
+
+# Clicks a button in the title bar of the topmost window: 146 units from its right edge is minimize, 89 is maximize.
+function Push-TitleButton([string]$App, [int]$FromRight) {
+    $desktop = Get-Desktop; $scale = $desktop.Density / 160
+    $window = Get-PhoneWindow $App $desktop.Id | Select-Object -First 1
+    $x, $y = ConvertTo-Screen ($window.Right - $FromRight * $scale) ($window.Top + 22 * $scale)
+    Send-Click $x $y
+}
+
 # The display of the desktop, as Android lists it.
 function Get-Desktop {
     foreach ($line in Invoke-Phone 'cmd display get-displays') {

@@ -1,4 +1,5 @@
 using PixelDesktopBridge.Core.Phone;
+using PixelDesktopBridge.Core.Workspaces;
 
 namespace PixelDesktopBridge.Core.Session;
 
@@ -71,6 +72,18 @@ public sealed record SessionState
 
     /// <summary>True if the desktop has no taskbar, because Android's launcher has not drawn it or has taken it away.</summary>
     public bool IsTaskbarMissing { get; init; }
+
+    /// <summary>What became of the apps of the saved workspace, as far as that is known. Empty if there was nothing to restore.</summary>
+    public IReadOnlyList<RestoredApp> Restored { get; init; } = [];
+
+    /// <summary>How many apps are to be restored while that is going on.</summary>
+    public int? Restoring { get; init; }
+
+    /// <summary>When the phone last confirmed that it has saved the workspace.</summary>
+    public DateTimeOffset? WorkspaceSavedAt { get; init; }
+
+    /// <summary>True if the last change could not be saved on the phone.</summary>
+    public bool IsWorkspaceUnsaved { get; init; }
 
     /// <summary>True if the phone does not show the desktop's own wallpaper. Then Android's is seen.</summary>
     public bool IsWallpaperMissing { get; init; }

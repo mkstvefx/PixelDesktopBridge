@@ -41,7 +41,9 @@ public sealed class SettingsStoreTests : IDisposable
 
         store.Update(_ => changed);
 
-        Assert.Equal(changed, Open().Current);
+        Assert.NotNull(store.Current.DesktopSizeChosenAt);
+        Assert.Equal(store.Current, Open().Current);
+        Assert.Equal(changed, store.Current with { DesktopSizeChosenAt = null });
         string text = System.IO.File.ReadAllText(File);
         Assert.Contains("\"resolution\": \"QuadHd1440\"", text, StringComparison.Ordinal);
         Assert.Contains("\"toggleFullscreen\": \"Ctrl\\u002BShift\\u002BF11\"", text, StringComparison.Ordinal);

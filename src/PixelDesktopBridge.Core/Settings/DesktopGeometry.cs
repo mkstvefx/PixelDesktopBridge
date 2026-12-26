@@ -69,6 +69,8 @@ public static class DesktopGeometry
             PowerButtonKeepsDesktop = settings.PowerButtonKeepsDesktop,
             ShowsOnScreenKeyboard = settings.ShowsOnScreenKeyboard,
             MaximizesToFullscreen = settings.MaximizesToFullscreen,
+            Resolution = settings.Resolution.ToString(),
+            ScalePercent = settings.ScalePercent,
             Client = new ClientOptions
             {
                 Width = width,

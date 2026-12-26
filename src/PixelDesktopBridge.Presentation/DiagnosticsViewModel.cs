@@ -56,6 +56,11 @@ public sealed partial class DiagnosticsViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(UndoPreparationCommand))]
     public partial bool CanUndoPreparation { get; private set; }
 
+    /// <summary>A desktop is saved on the phone, and none is open.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ForgetDesktopCommand))]
+    public partial bool HasSavedDesktop { get; private set; }
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ReadDisplaysCommand))]
     public partial bool HasPhone { get; private set; }
@@ -71,6 +76,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject, IDisposable
     {
         HasPhone = state.Phone is { IsConnected: true, Device.IsOnline: true };
         CanUndoPreparation = HasPhone && state.Phone!.Details is { FreeformSettingEnabled: true } or { DesktopOptionEnabled: true };
+        HasSavedDesktop = HasPhone && state is { Stage: not BridgeStage.InSession, Phone.Workspace: not null };
         SetIfChanged(Checks, [.. (state.Phone?.Checks ?? []).Select(ToFact)], v => Checks = v);
         SetIfChanged(Facts, Describe(state), v => Facts = v);
         HardwareTest.Update(state);
@@ -181,6 +187,20 @@ public sealed partial class DiagnosticsViewModel : ObservableObject, IDisposable
         if (await _platform.AskAsync(question))
         {
             await _engine.Bridge.UndoPreparationAsync();
+        }
+    });
+
+    [RelayCommand(CanExecute = nameof(HasSavedDesktop))]
+    private Task ForgetDesktopAsync() => _app.TryAsync(async () =>
+    {
+        var question = new Question(
+            "Delete the saved desktop from the phone?",
+            "The phone forgets which apps were on the desktop and where their windows were. The apps and what is in them stay as they are.",
+            "Delete",
+            "Cancel");
+        if (await _platform.AskAsync(question))
+        {
+            await _engine.Bridge.ForgetWorkspaceAsync();
         }
     });
 

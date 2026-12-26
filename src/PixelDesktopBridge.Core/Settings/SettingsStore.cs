@@ -35,6 +35,11 @@ public sealed partial class SettingsStore
                 return;
             }
 
+            if (next.Resolution != Current.Resolution || next.ScalePercent != Current.ScalePercent)
+            {
+                next = next with { DesktopSizeChosenAt = DateTimeOffset.Now };
+            }
+
             Current = next;
             Save(next);
         }

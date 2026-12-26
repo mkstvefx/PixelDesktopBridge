@@ -1,0 +1,187 @@
+using System.Globalization;
+using System.Text;
+using Microsoft.Extensions.Logging;
+using PixelDesktopBridge.Core.Adb;
+using PixelDesktopBridge.Core.Phone;
+using PixelDesktopBridge.Core.Session;
+using PixelDesktopBridge.Core.Wallpapers;
+
+namespace PixelDesktopBridge.Core.Workspaces;
+
+public enum RestoredHow
+{
+    /// <summary>Android still knew the app's window, and the app got the state back that it had saved with Android.</summary>
+    Kept,
+
+    /// <summary>The app had to be opened anew. It may not show what was open in it.</summary>
+    OpenedAnew,
+
+    /// <summary>The app is not on the desktop.</summary>
+    Failed,
+}
+
+/// <param name="App">Its name as the phone shows it.</param>
+/// <param name="How">What became of it.</param>
+/// <param name="Reason">Why it is not there, for the log.</param>
+public sealed record RestoredApp(string App, RestoredHow How, string? Reason = null);
+
+/// <summary>Builds a saved workspace up again: opens its apps in its windows, in the order in which they lay on top of each other.</summary>
+internal sealed partial class WorkspaceRestorer(SessionServices services, string serial, ILogger logger)
+{
+    private const int Fullscreen = 1;
+    private const int Freeform = 5;
+
+    private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(15);
+
+    /// <param name="workspace">What to restore.</param>
+    /// <param name="display">The desktop's display.</param>
+    /// <param name="onApp">Told about every app as soon as it is clear what became of it.</param>
+    /// <param name="alive">Ends when the desktop is closed or the phone is gone. Then the saved workspace is as it was.</param>
+    /// <returns>The windows that could not be brought back.</returns>
+    public async Task<IReadOnlyList<SavedWindow>> RestoreAsync(SavedWorkspace workspace, int display, Action<RestoredApp> onApp, CancellationToken alive)
+    {
+        var failed = new List<SavedWindow>();
+        PhoneStatus status = await services.Shell.GetStatusAsync(serial, alive).ConfigureAwait(false);
+        if (status.FindDisplay(display) is not { Width: > 0, Height: > 0, Density: > 0 } desktop)
+        {
+            throw new AdbException(AdbFailure.Rejected, "The desktop is not there.");
+        }
+
+        await using PhoneHelper helper = await PhoneHelper
+            .StartAsync(services.Adb, serial, services.Installation.ServerPath, "Workspace", null, alive).ConfigureAwait(false);
+
+        // From the lowest to the topmost, so that they end up in the same order and the last one is the active one.
+        foreach (SavedWindow saved in workspace.Windows.Reverse())
+        {
+            SavedWindow window = workspace.Fit(saved, desktop);
+            RestoredApp app = await PlaceAsync(helper, window, display, alive).ConfigureAwait(false);
+            if (app.How != RestoredHow.Failed && window.State == SavedWindowState.Minimized && !await MinimizeAsync(window, desktop, alive).ConfigureAwait(false))
+            {
+                LogNotMinimized(window.Package);
+            }
+
+            LogApp(window.Package, app.How, app.Reason);
+            onApp(app);
+            if (app.How == RestoredHow.Failed)
+            {
+                failed.Insert(0, saved with { IsActive = false, IsWaiting = true });
+            }
+        }
+
+        return failed;
+    }
+
+    private async Task<RestoredApp> PlaceAsync(PhoneHelper helper, SavedWindow window, int display, CancellationToken alive)
+    {
+        string name = window.Package;
+        string reason = "it did not appear on the desktop";
+
+        // Some apps leave behind a window that Android opens and that closes at once. Those are opened like from the list of apps.
+        foreach (int task in window.Task > 0 ? new[] { window.Task, 0 } : [0])
+        {
+            HashSet<int> before = [.. (await GetWindowsAsync(display, alive).ConfigureAwait(false)).Select(w => w.TaskId)];
+            string answer;
+            try
+            {
+                int mode = window.State == SavedWindowState.Fullscreen ? Fullscreen : Freeform;
+                answer = await helper.AskAsync(
+                    string.Create(CultureInfo.InvariantCulture, $"place {display} {task} {window.Package} {mode} {window.Left} {window.Top} {window.Right} {window.Bottom}"),
+                    OpenTimeout,
+                    line => name = ReadName(line) ?? name,
+                    alive).ConfigureAwait(false);
+            }
+            catch (AdbException e) when (e.Failure == AdbFailure.Rejected)
+            {
+                return new RestoredApp(name, RestoredHow.Failed, e.Message);
+            }
+
+            bool isKept = answer == "ok kept";
+            if (await AppearsAsync(window, isKept ? task : null, before, display, alive).ConfigureAwait(false))
+            {
+                return new RestoredApp(name, isKept ? RestoredHow.Kept : RestoredHow.OpenedAnew);
+            }
+
+            if (!isKept)
+            {
+                break;
+            }
+        }
+
+        return new RestoredApp(name, RestoredHow.Failed, reason);
+    }
+
+    /// <summary>What Android answers says little about whether there is a window, so this looks.</summary>
+    private async Task<bool> AppearsAsync(SavedWindow window, int? task, HashSet<int> before, int display, CancellationToken alive)
+    {
+        long since = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (true)
+        {
+            IReadOnlyList<AppWindow> windows = await GetWindowsAsync(display, alive).ConfigureAwait(false);
+            if (windows.Any(w => task is { } known ? w.TaskId == known : w.Package == window.Package && !before.Contains(w.TaskId)))
+            {
+                return true;
+            }
+
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(since) >= services.Timings.Move)
+            {
+                return false;
+            }
+
+            await Task.Delay(services.Timings.Wait / 4, alive).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Android has no command for this, so it is done as a person would do it: with Android's own shortcut, and if that does nothing with a click
+    /// on the button. The window has just been opened, so it is the topmost and the one that the shortcut is for.
+    /// </summary>
+    private async Task<bool> MinimizeAsync(SavedWindow window, PhoneDisplay desktop, CancellationToken alive)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (await GetTopAsync().ConfigureAwait(false) is not { } top)
+            {
+                return true;
+            }
+
+            await (attempt == 0
+                ? services.Shell.PressMinimizeAsync(serial, desktop.Id, alive)
+                : services.Shell.ClickAsync(serial, desktop.Id, top.Right - Units(146), top.Top + Units(22), alive)).ConfigureAwait(false);
+            long since = System.Diagnostics.Stopwatch.GetTimestamp();
+            do
+            {
+                await Task.Delay(services.Timings.Wait / 4, alive).ConfigureAwait(false);
+                if (await GetTopAsync().ConfigureAwait(false) is null)
+                {
+                    return true;
+                }
+            }
+            while (System.Diagnostics.Stopwatch.GetElapsedTime(since) < services.Timings.Move);
+        }
+
+        return false;
+
+        int Units(int units) => units * desktop.Density / 160;
+
+        async Task<AppWindow?> GetTopAsync() =>
+            (await GetWindowsAsync(desktop.Id, alive).ConfigureAwait(false)).FirstOrDefault(w => !w.IsMinimized) is { IsFreeform: true } first && first.Package == window.Package ? first : null;
+    }
+
+    private async Task<IReadOnlyList<AppWindow>> GetWindowsAsync(int display, CancellationToken alive) =>
+        (await services.Shell.GetStatusAsync(serial, alive).ConfigureAwait(false)).FindWindows(display)?.Windows ?? [];
+
+    private static string? ReadName(string line)
+    {
+        const string Prefix = "name ";
+        byte[] data = new byte[line.Length];
+        return line.StartsWith(Prefix, StringComparison.Ordinal) && Convert.TryFromBase64String(line[Prefix.Length..], data, out int length) && length > 0
+            ? Encoding.UTF8.GetString(data, 0, length)
+            : null;
+    }
+
+    [LoggerMessage(LogLevel.Warning, "Android did not minimize {Package}. Its window stays open.")]
+    private partial void LogNotMinimized(string package);
+
+    [LoggerMessage(LogLevel.Information, "Restoring {Package}: {How} {Reason}")]
+    private partial void LogApp(string package, RestoredHow how, string? reason);
+}

@@ -1,6 +1,8 @@
+using System.Globalization;
 using PixelDesktopBridge.Core.Hosting;
 using PixelDesktopBridge.Core.Phone;
 using PixelDesktopBridge.Core.Session;
+using PixelDesktopBridge.Core.Workspaces;
 
 namespace PixelDesktopBridge.Presentation;
 
@@ -29,6 +31,9 @@ public sealed record Situation(string Title, string Text, Tone Tone = Tone.Neutr
 {
     /// <summary>Lines that may explain a problem. They come from the phone or from scrcpy.</summary>
     public IReadOnlyList<string> Details { get; init; } = [];
+
+    /// <summary>The saved desktop is opened by the large button, and an empty one by another.</summary>
+    public bool CanStartNew { get; init; }
 
     public static Situation Describe(BridgeState state, bool seesPhoneOnUsb = false)
     {
@@ -82,7 +87,13 @@ public sealed record Situation(string Title, string Text, Tone Tone = Tone.Neutr
                 error.Message,
                 Tone.Problem,
                 MainAction.Start,
-                "Start desktop") { Details = error.Details },
+                Saved(state) is null ? "Start desktop" : Resume) { Details = error.Details, CanStartNew = Saved(state) is not null },
+            BridgeStage.Ready when Saved(state) is { } saved => new(
+                $"{name} is ready",
+                $"Your last desktop is saved on the phone, with {Count(saved.Windows.Count)}, from {When(saved.SavedAt)}.",
+                Tone.Good,
+                MainAction.Start,
+                Resume) { CanStartNew = true },
             BridgeStage.Ready => new(
                 $"{name} is ready",
                 "Its apps open in windows on this computer. They keep running on the phone.",
@@ -93,6 +104,34 @@ public sealed record Situation(string Title, string Text, Tone Tone = Tone.Neutr
         };
     }
 
+    private const string Resume = "Resume previous session";
+
+    private static SavedWorkspace? Saved(BridgeState state) => state.Phone?.Workspace is { Windows.Count: > 0 } saved ? saved : null;
+
+    private static string Count(int apps) => apps == 1 ? "1 app" : string.Create(CultureInfo.InvariantCulture, $"{apps} apps");
+
+    private static string When(DateTimeOffset time)
+    {
+        DateTime local = time.LocalDateTime;
+        return local.Date == DateTime.Today ? $"today, {local:t}" : $"{local:d}, {local:t}";
+    }
+
+    /// <summary>Nobody should think that everything is as it was when it is not.</summary>
+    private static IEnumerable<string> DescribeRestored(IReadOnlyList<RestoredApp> apps)
+    {
+        string[] anew = [.. apps.Where(a => a.How == RestoredHow.OpenedAnew).Select(a => a.App).Distinct()];
+        string[] failed = [.. apps.Where(a => a.How == RestoredHow.Failed).Select(a => a.App).Distinct()];
+        if (anew.Length > 0)
+        {
+            yield return $"Android no longer had what was open in {string.Join(", ", anew)}, so there you begin anew.";
+        }
+
+        if (failed.Length > 0)
+        {
+            yield return $"Could not be opened: {string.Join(", ", failed)}. This is tried again the next time.";
+        }
+    }
+
     private static Situation DescribeSession(SessionState session, string name) => session.Phase switch
     {
         SessionPhase.WaitingForUnlock => new(
@@ -101,9 +140,16 @@ public sealed record Situation(string Title, string Text, Tone Tone = Tone.Neutr
             Tone.Attention,
             MainAction.Unlock,
             "Unlock from here"),
+        SessionPhase.Running when session.Restoring is { } apps => new(
+            "Bringing your desktop back",
+            $"{session.Restored.Count} of {Count(apps)} so far.",
+            Tone.Good,
+            MainAction.Stop,
+            "Stop desktop",
+            IsBusy: true),
         SessionPhase.Running => new(
             "The desktop is open",
-            session.IsPanelOff ? $"The screen of {name} is off." : $"The screen of {name} is on.",
+            string.Join(' ', (string[])[session.IsPanelOff ? $"The screen of {name} is off." : $"The screen of {name} is on.", .. DescribeRestored(session.Restored)]),
             Tone.Good,
             MainAction.Stop,
             "Stop desktop"),

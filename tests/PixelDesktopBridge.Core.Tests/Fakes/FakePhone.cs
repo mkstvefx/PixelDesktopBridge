@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using PixelDesktopBridge.Core.Phone;
 using PixelDesktopBridge.Core.Wallpapers;
+using PixelDesktopBridge.Core.Workspaces;
 
 namespace PixelDesktopBridge.Core.Tests.Fakes;
 
@@ -18,6 +19,7 @@ internal sealed partial class FakePhone
     private readonly FakeAdbServer _server;
     private readonly Lock _lock = new();
     private readonly List<Window> _windows = [];
+    private int _lastTask = 1000;
     private readonly List<Func<string, Task>> _guardians = [];
     private int _nextDisplay = 2;
     private int _nextTask = 900;
@@ -111,6 +113,15 @@ internal sealed partial class FakePhone
     /// <summary>What a new scrcpy does instead of showing a desktop.</summary>
     public Func<FakeClient, Task>? ClientScript { get; set; }
 
+    /// <summary>What this application keeps on the phone, by folder and name.</summary>
+    public Dictionary<string, byte[]> Files { get; } = [];
+
+    /// <summary>How often a workspace was saved.</summary>
+    public int Saves { get; private set; }
+
+    /// <summary>Nothing more can be saved.</summary>
+    public bool IsFull { get; set; }
+
     /// <summary>False for an Android that opens its desktop only on real monitors.</summary>
     public bool KnowsDesktopDisplays { get; set; } = true;
 
@@ -137,6 +148,7 @@ internal sealed partial class FakePhone
     {
         lock (_lock)
         {
+            Recent.UnionWith(_windows.Select(w => w.TaskId));
             _windows.Clear();
         }
 
@@ -202,11 +214,40 @@ internal sealed partial class FakePhone
     /// <summary>How many of the next requests to move a window Android skips.</summary>
     public int SkippedMoves { get; set; }
 
+    /// <summary>Windows that Android remembers although the app no longer runs.</summary>
+    public HashSet<int> Recent { get; } = [];
+
+    /// <summary>Apps that are not installed any more.</summary>
+    public HashSet<string> MissingApps { get; } = [];
+
+    /// <summary>Apps whose remembered window closes at once.</summary>
+    public HashSet<string> Fleeting { get; } = [];
+
+    /// <summary>Our own program for workspaces does not work on this phone.</summary>
+    public bool RefusesWorkspaces { get; set; }
+
+    /// <summary>Android takes no notice of its shortcuts when they come from the computer.</summary>
+    public bool IgnoresShortcuts { get; set; }
+
+    /// <summary>Runs before an app gets its window back.</summary>
+    public Func<string, Task>? OnPlace { get; set; }
+
+    /// <summary>The requests to put an app into a window.</summary>
+    public ConcurrentQueue<string> Placed { get; } = [];
     /// <summary>Our own programs that lie on the phone, with their size.</summary>
     public ConcurrentDictionary<string, long> HelperFiles { get; } = [];
 
     /// <summary>Runs when such a file has arrived.</summary>
     public Action? OnHelperFile { get; set; }
+
+    /// <summary>Android ends all apps and forgets their windows.</summary>
+    public void CloseAll()
+    {
+        lock (_lock)
+        {
+            _windows.Clear();
+        }
+    }
 
     /// <summary>Called between the moment that a status describes and its arrival at the computer.</summary>
     public Action? OnStatusTaken { get; set; }
@@ -429,6 +470,12 @@ internal sealed partial class FakePhone
             };
         }
 
+        if (command.StartsWith($"umask 077; cat > {WorkspaceStorage.Root}/", StringComparison.Ordinal))
+        {
+            string file = command.Split(' ')[4][(WorkspaceStorage.Root.Length + 1)..];
+            return new InteractiveShell { OnContent = data => { lock (_lock) { Files[file] = data; } }, OnFile = length => $"{length}\n" };
+        }
+
         if (command.StartsWith("CLASSPATH=", StringComparison.Ordinal))
         {
             HelperFiles.TryRemove(command.Split(' ')[0]["CLASSPATH=".Length..], out _); // The program deletes its file as soon as it runs.
@@ -437,6 +484,11 @@ internal sealed partial class FakePhone
         if (command.Contains("com.genymobile.scrcpy.Gallery;", StringComparison.Ordinal))
         {
             return new InteractiveShell { OnStart = send => send("ready\n"), OnLine = AnswerGalleryAsync };
+        }
+
+        if (command.Contains("com.genymobile.scrcpy.Workspace;", StringComparison.Ordinal))
+        {
+            return new InteractiveShell { OnStart = send => send(RefusesWorkspaces ? "error java.lang.NoSuchMethodException\n" : "ready\n"), OnLine = PlaceAsync };
         }
 
         if (!command.Contains($"com.genymobile.scrcpy.DesktopWallpaper {_desktop};", StringComparison.Ordinal))
@@ -455,6 +507,54 @@ internal sealed partial class FakePhone
                 return null;
             },
         };
+    }
+
+    private async Task<int?> PlaceAsync(string line, Func<string, Task> send)
+    {
+        string[] words = line.Split(' ');
+        int[] numbers = [.. words.Skip(4).Select(w => int.Parse(w, CultureInfo.InvariantCulture))];
+        int task = int.Parse(words[2], CultureInfo.InvariantCulture);
+        string package = words[3];
+        Placed.Enqueue(line);
+        if (OnPlace is { } script)
+        {
+            await script(package);
+        }
+
+        string answer;
+        lock (_lock)
+        {
+            if (MissingApps.Contains(package))
+            {
+                answer = $"error java.lang.IllegalStateException: not installed: {package}\n";
+            }
+            else
+            {
+                Window? known = _windows.FirstOrDefault(w => w.TaskId == task) ?? (Recent.Contains(task) ? new Window(task, package, 0) : null);
+                bool isKept = known is not null;
+                known ??= new Window(++_lastTask, package, 0);
+                _windows.Remove(known);
+                if (!isKept || !Fleeting.Contains(package))
+                {
+                    _windows.Insert(0, known with
+                    {
+                        Display = int.Parse(words[1], CultureInfo.InvariantCulture),
+                        Left = numbers[1],
+                        Top = numbers[2],
+                        Width = numbers[3] - numbers[1],
+                        Height = numbers[4] - numbers[2],
+                        IsFullscreen = numbers[0] == 1,
+                        IsLost = false,
+                        IsMinimized = false,
+                    });
+                }
+
+                answer = $"name {Convert.ToBase64String(Encoding.UTF8.GetBytes("App " + package))}\nok {(isKept ? "kept" : "opened")}\n";
+            }
+        }
+
+        await send(answer);
+        return null;
     }
 
     private async Task<int?> AnswerGalleryAsync(string line, Func<string, Task> send)
@@ -529,6 +629,11 @@ internal sealed partial class FakePhone
             return new ShellReply(0, status);
         }
 
+        if (command.Contains(WorkspaceStorage.Root, StringComparison.Ordinal))
+        {
+            return AnswerStorage(command);
+        }
+
         if (command == PhoneSecurity.Command)
         {
             return new ShellReply(0, "2000\ngreen\n1\n");
@@ -561,6 +666,16 @@ internal sealed partial class FakePhone
         else if (command == "am force-stop com.google.android.apps.nexuslauncher")
         {
             IsLauncherStuck = false;
+        }
+        else if ((command.StartsWith("input keyboard -d ", StringComparison.Ordinal) && !IgnoresShortcuts) || command.StartsWith("input mouse -d ", StringComparison.Ordinal))
+        {
+            lock (_lock)
+            {
+                if (_windows.FindIndex(w => w.Display == _desktop && !w.IsMinimized) is >= 0 and int top)
+                {
+                    _windows[top] = _windows[top] with { IsMinimized = true };
+                }
+            }
         }
         else if (command == "input keyevent 224")
         {
@@ -619,6 +734,66 @@ internal sealed partial class FakePhone
         return new ShellReply(0, "");
     }
 
+    private ShellReply AnswerStorage(string command)
+    {
+        string folder = FolderCommand().Match(command).Groups["name"].Value;
+        lock (_lock)
+        {
+            if (command.StartsWith("rm -rf ", StringComparison.Ordinal))
+            {
+                Files.Clear();
+                return new ShellReply(0, "");
+            }
+
+            if (command.StartsWith("base64 -w 0 ", StringComparison.Ordinal))
+            {
+                string file = command.Split(' ')[3][(WorkspaceStorage.Root.Length + 1)..];
+                return Files.TryGetValue(file, out byte[]? picture) ? new ShellReply(0, Convert.ToBase64String(picture)) : new ShellReply(1, "");
+            }
+
+            if (command.StartsWith("mv -f ", StringComparison.Ordinal))
+            {
+                string[] files = [.. command.Split(' ').Skip(2).Take(2).Select(f => f[(WorkspaceStorage.Root.Length + 1)..])];
+                Files.Remove(files[0], out byte[]? picture);
+                Files[files[1]] = picture!;
+                return new ShellReply(0, "saved\n");
+            }
+
+            if (command.Contains("for f in wallpaper-*.jpg", StringComparison.Ordinal))
+            {
+                string wanted = command.Split("[ $f = ")[1].Split(' ')[0];
+                string saved = string.Concat(Files.Where(f => f.Key.EndsWith(".json", StringComparison.Ordinal)).Select(f => Encoding.UTF8.GetString(f.Value)));
+                foreach (string old in Files.Keys.Where(f => f.EndsWith(".jpg", StringComparison.Ordinal) && !f.EndsWith(wanted, StringComparison.Ordinal)
+                    && !saved.Contains(f[^68..^4], StringComparison.Ordinal)).ToArray())
+                {
+                    Files.Remove(old);
+                }
+
+                return new ShellReply(0, Files.ContainsKey($"{folder}/{wanted}") ? "there\ndone\n" : "done\n");
+            }
+
+            if (command.StartsWith("for f in session previous;", StringComparison.Ordinal))
+            {
+                string Read(string file) => Files.TryGetValue($"{folder}/{file}.json", out byte[]? data) ? Convert.ToBase64String(data) : "-";
+                return new ShellReply(0, $"{Read("session")}\n{Read("previous")}\n");
+            }
+
+            if (IsFull)
+            {
+                return new ShellReply(1, "sh: write error: No space left on device\n");
+            }
+
+            if (Files.Remove($"{folder}/session.json", out byte[]? last))
+            {
+                Files[$"{folder}/previous.json"] = last;
+            }
+
+            Files[$"{folder}/session.json"] = Convert.FromBase64String(SaveCommand().Match(command).Groups["data"].Value);
+            Saves++;
+            return new ShellReply(0, "saved\n");
+        }
+    }
+
     private string DescribeStatus()
     {
         var text = new StringBuilder("Displays:\n");
@@ -646,10 +821,15 @@ internal sealed partial class FakePhone
                     text.Append(CultureInfo.InvariantCulture, $"   │     │  ├─ Task={DeskOf(id)}(Desk) type=standard mode=FREEFORM override-mode=FREEFORM bounds=[0,0][1920,1080]\n");
                 }
 
-                foreach (Window window in _windows.Where(w => w.Display == id).OrderBy(w => w.IsLost))
+                foreach (Window window in _windows.Where(w => w.Display == id && !w.IsMinimized).OrderBy(w => w.IsLost).Concat(_windows.Where(w => w.Display == id && w.IsMinimized)))
                 {
                     string own = window.IsFullscreen ? "fullscreen" : mode;
-                    text.Append(CultureInfo.InvariantCulture, $"   │     │  {(window.IsLost ? "" : "│  ")}├─ Task={window.TaskId} type=standard mode={own} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + 800},{window.Top + 600}]\n");
+                    if (window.IsMinimized)
+                    {
+                        text.Append(CultureInfo.InvariantCulture, $"   │     │  ├─ Task={DeskOf(id) + 1000}(MinimizedDesk_{DeskOf(id)}) type=undefined mode=FREEFORM override-mode=FREEFORM bounds=[0,0][1920,1080]\n");
+                    }
+
+                    text.Append(CultureInfo.InvariantCulture, $"   │     │  {(window.IsLost ? "" : "│  ")}├─ Task={window.TaskId} type=standard mode={own} override-mode=undefined bounds=[{window.Left},{window.Top}][{window.Left + window.Width},{window.Top + window.Height}]\n");
                     text.Append(CultureInfo.InvariantCulture, $$"""   │     │  │  │  └─ ActivityRecord{1 u0 {{window.Package}}/.Main t{{window.TaskId}}} type=standard{{"\n"}}""");
                 }
             }
@@ -658,11 +838,17 @@ internal sealed partial class FakePhone
         return text.ToString();
     }
 
+    [GeneratedRegex("/pixeldesktopbridge/(?<name>[a-z0-9-]+)", RegexOptions.CultureInvariant)]
+    private static partial Regex FolderCommand();
+
+    [GeneratedRegex(@"&& echo (?<data>[A-Za-z0-9+/=]+) \| base64 -d > new\.json", RegexOptions.CultureInvariant)]
+    private static partial Regex SaveCommand();
+
     [GeneratedRegex(@"desktopmode moveTaskToDesk (?<task>\d+) (?<desk>\d+)$", RegexOptions.CultureInvariant)]
     private static partial Regex MoveCommand();
 
     [GeneratedRegex(@"\[\^""\]\*(?<word>[^']+)'", RegexOptions.CultureInvariant)]
     private static partial Regex WordCommand();
 
-    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20, bool IsLost = false, bool IsFullscreen = false);
+    private sealed record Window(int TaskId, string Package, int Display, int Left = 10, int Top = 20, int Width = 800, int Height = 600, bool IsLost = false, bool IsFullscreen = false, bool IsMinimized = false);
 }

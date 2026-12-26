@@ -1,6 +1,7 @@
 using PixelDesktopBridge.Core.Adb;
 using PixelDesktopBridge.Core.Phone;
 using PixelDesktopBridge.Core.Session;
+using PixelDesktopBridge.Core.Workspaces;
 
 namespace PixelDesktopBridge.Core.Hosting;
 
@@ -48,6 +49,9 @@ public sealed record ConnectedPhone(AdbDevice Device)
 {
     /// <summary>Null until the phone has answered.</summary>
     public PhoneDetails? Details { get; init; }
+
+    /// <summary>The desktop that is saved on it, if there is one.</summary>
+    public SavedWorkspace? Workspace { get; init; }
 
     /// <summary>False for a phone that is expected back: it restarts, or its cable was pulled during a session.</summary>
     public bool IsConnected { get; init; } = true;

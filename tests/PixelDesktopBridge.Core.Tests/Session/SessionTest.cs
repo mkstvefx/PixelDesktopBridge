@@ -3,6 +3,7 @@ using PixelDesktopBridge.Core.Client;
 using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Tests.Fakes;
 using PixelDesktopBridge.Core.Wallpapers;
+using PixelDesktopBridge.Core.Workspaces;
 using Xunit;
 
 namespace PixelDesktopBridge.Core.Tests.Session;
@@ -21,6 +22,10 @@ public abstract class SessionTest : IAsyncLifetime
     }
 
     protected WallpaperStore Wallpaper { get; }
+
+    protected void ForgetWallpaper() => File.Delete(Path.Combine(_folder, "wallpaper.jpg"));
+
+    protected WorkspaceStorage Workspaces => _engine.Workspaces;
 
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 

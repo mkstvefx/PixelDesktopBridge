@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0
+
+The desktop comes back as you left it. Tested with Android 17 emulators, and **not yet confirmed with a real Pixel**. This feature counts as finished only
+after the [tests with a real phone](docs/HARDWARE_TESTS.md).
+
+**New**
+
+- **Resume previous session.** The phone remembers which apps were open, where their windows were and how large, which were minimized, maximized or in fullscreen, their
+  order, the wallpaper, the resolution and the scale. Stop the desktop, pull the cable, restart Windows or the phone: one click brings it back, also on another
+  computer. It is saved by itself after every change.
+- **Start new session** opens an empty desktop. The saved one stays until something is open on the new one.
+- PixelDesktopBridge says which apps came back with the state they had saved, which had to be opened anew, and which are missing. What an app shows
+  again is up to the app; see the [user guide](docs/USER_GUIDE.md#carry-on-where-you-stopped).
+- *Diagnostics* can delete the saved desktop from the phone. It contains names of apps and places of windows, never their contents, and other apps cannot read it.
+
 ## 1.0.2
 
 Repairs what the owner found with a real Pixel 9 Pro XL, and adds a wallpaper of its own and smart sound. Tested with Android 17

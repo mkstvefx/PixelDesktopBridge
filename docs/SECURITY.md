@@ -50,9 +50,22 @@ unlocked phone on a cable has the access described above. If the computer is los
   [scrcpy 5.2](https://github.com/Genymobile/scrcpy), built from source with six small
   [patches](../packaging/scrcpy) for mouse, modifier keys, small windows, pictures per second, sound and older versions of Android.
 - The same file once more under a name with random letters, for the [wallpaper](ARCHITECTURE.md#decisions) of the desktop, and for a moment when you look at the phone's
-  pictures. It deletes itself as soon as it has started. The picture itself is not stored on the phone.
+  pictures or a saved desktop is brought back. It deletes itself as soon as it has started.
 - The guardian, a script that is passed to the phone's shell and is not stored. It notes the original settings in
   `/data/local/tmp/pixeldesktopbridge.state`, and deletes the file when they are restored.
+
+## What stays on the phone
+
+The saved desktop, so that you can [carry on where you stopped](USER_GUIDE.md#carry-on-where-you-stopped). It is in the private folder that Android gives to its shell,
+`/data/user_de/0/com.android.shell/files/pixeldesktopbridge`. Other apps cannot read it; a computer that you have allowed to use USB debugging can.
+
+- **In it:** the names of the packages that were open, the number Android gave to each window, places, sizes, states and order of the windows, size and scale of the
+  desktop, the time, and a copy of the desktop's wallpaper.
+- **Not in it:** titles of windows, what the apps show, accounts, passwords, or anything from the storage of an app. PixelDesktopBridge does not read these.
+- It is sent nowhere. The log on the computer names packages, but no contents.
+- What comes back from the phone is checked before it is used: known version, valid names of packages, sensible numbers, the checksum of the picture. Apps are
+  opened through Android's activity manager, with the rights of the shell and nothing more.
+- *Diagnostics*, *Delete the saved desktop from the phone* removes the folder.
 
 ## What is read from the phone's gallery
 

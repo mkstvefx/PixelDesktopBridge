@@ -3,6 +3,7 @@ using PixelDesktopBridge.Core.Client;
 using PixelDesktopBridge.Core.Phone;
 using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Wallpapers;
+using PixelDesktopBridge.Core.Workspaces;
 using Xunit;
 
 namespace PixelDesktopBridge.Core.Tests.Fakes;
@@ -44,6 +45,8 @@ internal sealed class FakeEngine : IAsyncDisposable
 
     public WallpaperStore? Wallpaper { get; init; }
 
+    public WorkspaceStorage Workspaces => new(Adb, new LoggerFor<WorkspaceStorage>(Log));
+
     public static async Task UntilAsync(Func<bool> condition)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -55,7 +58,7 @@ internal sealed class FakeEngine : IAsyncDisposable
     }
 
     public SessionServices Services(ClientInstallation? installation = null, SessionTimings? timings = null) =>
-        new(Adb, Monitor, new PhoneShell(Adb), installation ?? FakeClient.Installation, Log) { Timings = timings ?? Fast, Wallpaper = Wallpaper };
+        new(Adb, Monitor, new PhoneShell(Adb), installation ?? FakeClient.Installation, Log) { Timings = timings ?? Fast, Wallpaper = Wallpaper, Workspaces = Workspaces };
 
     public async ValueTask DisposeAsync()
     {

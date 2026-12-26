@@ -6,6 +6,7 @@ using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Settings;
 using PixelDesktopBridge.Core.Updates;
 using PixelDesktopBridge.Core.Wallpapers;
+using PixelDesktopBridge.Core.Workspaces;
 
 namespace PixelDesktopBridge.Core.Hosting;
 
@@ -52,7 +53,7 @@ public sealed class Engine : IAsyncDisposable
         GetScreens = options.GetScreens;
         Updates = new UpdateSource(Path.Combine(options.DataFolder, "update"), Logger<UpdateSource>(), options.Web);
         Bridge = new Bridge(
-            new SessionServices(Adb, Monitor, Shell, Installation, Log) { Timings = options.Timings, Wallpaper = Wallpaper },
+            new SessionServices(Adb, Monitor, Shell, Installation, Log) { Timings = options.Timings, Wallpaper = Wallpaper, Workspaces = new WorkspaceStorage(Adb, Logger<WorkspaceStorage>()) },
             Settings,
             Redactor,
             options.GetScreens)

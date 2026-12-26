@@ -1,4 +1,5 @@
 using PixelDesktopBridge.Core.Client;
+using PixelDesktopBridge.Core.Workspaces;
 
 namespace PixelDesktopBridge.Core.Session;
 
@@ -18,6 +19,15 @@ public sealed record SessionOptions
 
     /// <summary>Show Android's keyboard on the desktop although there is a real one.</summary>
     public bool ShowsOnScreenKeyboard { get; init; }
+
+    /// <summary>What the person has chosen for the size of the desktop, for the saved workspace.</summary>
+    public string? Resolution { get; init; }
+
+    /// <summary>The same for the scale.</summary>
+    public int? ScalePercent { get; init; }
+
+    /// <summary>The apps and windows to begin with. Null for an empty desktop.</summary>
+    public SavedWorkspace? Workspace { get; init; }
 
     /// <summary>A desktop window that is maximized covers the taskbar of Windows as well.</summary>
     public bool MaximizesToFullscreen { get; init; }

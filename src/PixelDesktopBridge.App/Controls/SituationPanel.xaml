@@ -25,6 +25,11 @@
           Style="{ThemeResource AccentButtonStyle}"
           Visibility="{x:Bind app:Show.IfThere(App.Situation.ActionText), Mode=OneWay}" />
       <Button
+          AutomationProperties.AutomationId="StartNew"
+          Command="{x:Bind App.StartNewCommand}"
+          Content="Start new session"
+          Visibility="{x:Bind app:Show.When(App.Situation.CanStartNew), Mode=OneWay}" />
+      <Button
           AutomationProperties.AutomationId="PhoneScreen"
           Command="{x:Bind App.Desktop.TogglePhoneScreenCommand}"
           Content="{x:Bind App.Desktop.PhoneScreenAction, Mode=OneWay}"
