@@ -163,6 +163,9 @@ Read in Android's source, then measured. The words in brackets are the scenarios
 - The desktop shows its own picture and the phone keeps its own, also after either of the two is changed. What Android knows about its
   wallpaper is the same before and after. When the program ends, nothing of it is left. Unit tests make sure that no code asks Android to
   set a wallpaper. *(wallpaper)*
+- It lies behind the windows with all four versions tested (API 36, 36.1, 37.0 and 37.2), and stays when Android's system UI is ended and starts again. Before the repair the
+  helper took over an area of the screen that the system UI manages. Android then sometimes left every window invisible, and lost the picture when the system UI
+  restarted. *(wallpaper, End to end)*
 
 **The emulator itself**
 
