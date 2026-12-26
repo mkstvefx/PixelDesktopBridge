@@ -137,17 +137,16 @@ public sealed class PhoneShell(AdbClient adb)
     public Task MoveToDeskAsync(string serial, int taskId, int deskId, CancellationToken cancellationToken = default) =>
         RunAsync(serial, Invariant($"dumpsys activity service SystemUIService WMShell desktopmode moveTaskToDesk {taskId} {deskId}"), cancellationToken);
 
-    /// <summary>Gives a floating window another place and size.</summary>
-    public Task ResizeAsync(string serial, int taskId, int left, int top, int right, int bottom, CancellationToken cancellationToken = default) =>
-        RunAsync(serial, Invariant($"am task resize {taskId} {left} {top} {right} {bottom}"), cancellationToken);
-
     /// <summary>Android's own shortcut for minimizing the active window: Meta and minus, held long enough to be noticed.</summary>
     public Task PressMinimizeAsync(string serial, int displayId, CancellationToken cancellationToken = default) =>
         RunAsync(serial, Invariant($"input keyboard -d {displayId} keycombination -t 300 117 69"), cancellationToken);
 
-    /// <summary>Shows the home screen on the phone itself.</summary>
+    /// <summary>
+    /// Shows the home screen on the phone itself. Not with the home button: if the phone is just saying that an app isn't responding, Android takes
+    /// that button for "Close app", and the app can be its own window shell.
+    /// </summary>
     public Task GoHomeAsync(string serial, CancellationToken cancellationToken = default) =>
-        RunAsync(serial, "input keyboard -d 0 keyevent 3", cancellationToken);
+        RunAsync(serial, "am start --display 0 -a android.intent.action.MAIN -c android.intent.category.HOME", cancellationToken);
 
     /// <summary>
     /// The windows that Android's window shell knows on its desktops. It draws and minimizes only those. Null if this Android does not tell.

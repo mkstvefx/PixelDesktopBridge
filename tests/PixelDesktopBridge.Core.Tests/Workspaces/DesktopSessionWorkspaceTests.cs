@@ -107,7 +107,25 @@ public class DesktopSessionWorkspaceTests : SessionTest
 
         SavedWindow now = (await LoadAsync())!.Windows[0];
         Assert.Equal(succeeds, now == saved.Windows[0]);
-        Assert.InRange(Phone.Log.Count(l => l.StartsWith("am task resize 11 300 200 1100 800", StringComparison.Ordinal)), 1, 3);
+        Assert.InRange(Phone.Resized.Count(l => l == "resize 11 300 200 1100 800"), 1, 3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // Then only the place is lost, and the rest of the desktop still comes back.
+    public async Task A_window_that_reaches_over_the_edge_of_the_desktop_is_put_back(bool refuses)
+    {
+        Phone.Recent.UnionWith([11, 13]);
+        Phone.OwnPlaces = 1;
+        Phone.RefusesResize = refuses;
+        SavedWorkspace saved = Yesterday with { Windows = [Yesterday.Windows[2] with { IsActive = true }, Yesterday.Windows[0] with { Left = -90, Right = 710, IsActive = false }] };
+
+        DesktopSession session = await StartAsync(Options with { Workspace = saved });
+        await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 2 });
+        await UntilSavedAsync(w => w is [{ Task: 13 }, { Task: 11 }]);
+
+        Assert.Equal(!refuses, (await LoadAsync())!.Windows[1] == saved.Windows[1]);
+        Assert.Contains("resize 11 -90 200 710 800", Phone.Resized);
     }
 
     [Theory]
@@ -203,7 +221,8 @@ public class DesktopSessionWorkspaceTests : SessionTest
         Assert.All(state.Restored, r => Assert.Equal(RestoredHow.Kept, r.How));
         Assert.Empty(Phone.Unheard);
         Assert.Contains("com.old.one", Phone.AppsOn(0)); // off the desktop, and still running
-        Assert.Contains("input keyboard -d 0 keyevent 3", Phone.Log);
+        Assert.Contains("am start --display 0 -a android.intent.action.MAIN -c android.intent.category.HOME", Phone.Log);
+        Assert.DoesNotContain(Phone.Log, l => l.EndsWith(" keyevent 3", StringComparison.Ordinal)); // Android would close an app that isn't responding
         await UntilSavedAsync(w => w is [{ Task: 11, Left: 300, Top: 200 }, { Task: 12 }, { Task: 13 }]);
     }
 

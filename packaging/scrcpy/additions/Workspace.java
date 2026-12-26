@@ -32,6 +32,7 @@ import java.util.List;
  *   place DISPLAY TASK PACKAGE MODE LEFT TOP RIGHT BOTTOM   -> name NAME (in Base64), then "ok kept" if Android still knew the task, or "ok opened"
  *                                                              if the app was opened anew. MODE is 1 for fullscreen and 5 for a window
  *   close TASK PACKAGE                                      -> "ok closed", like swiping the app away in the overview
+ *   resize TASK LEFT TOP RIGHT BOTTOM                       -> "ok resized". Android's own command for this refuses places left of the desktop's edge
  *   settle                                                  -> "ok settled" when Android has finished moving windows, or "ok moving" if it takes too long
  * </pre>
  * Anything that fails is answered with "error ...". The process ends with its input.
@@ -40,6 +41,7 @@ import java.util.List;
 public final class Workspace {
 
     private static final int WINDOWING_MODE_FULLSCREEN = 1;
+    private static final int RESIZE_MODE_SYSTEM = 0;
     private static final int MOST_TASKS = 200;
 
     private final Class<?> managerClass = Class.forName("android.app.IActivityTaskManager");
@@ -82,6 +84,10 @@ public final class Workspace {
             }
             return "closed";
         }
+        if (request.length == 6 && request[0].equals("resize")) {
+            managerClass.getMethod("resizeTask", int.class, Rect.class, int.class).invoke(manager, Integer.parseInt(request[1]), readBounds(request, 2), RESIZE_MODE_SYSTEM);
+            return "resized";
+        }
         if (request.length != 9 || !request[0].equals("place")) {
             throw new IllegalArgumentException("unknown command");
         }
@@ -89,7 +95,7 @@ public final class Workspace {
         int task = Integer.parseInt(request[2]);
         String app = request[3];
         int mode = Integer.parseInt(request[4]);
-        Rect bounds = new Rect(Integer.parseInt(request[5]), Integer.parseInt(request[6]), Integer.parseInt(request[7]), Integer.parseInt(request[8]));
+        Rect bounds = readBounds(request, 5);
         tellName(app);
 
         ActivityOptions options = ActivityOptions.makeBasic();
@@ -115,6 +121,10 @@ public final class Workspace {
             throw new IllegalStateException("Android did not open it: " + result);
         }
         return "opened";
+    }
+
+    private static Rect readBounds(String[] request, int first) {
+        return new Rect(Integer.parseInt(request[first]), Integer.parseInt(request[first + 1]), Integer.parseInt(request[first + 2]), Integer.parseInt(request[first + 3]));
     }
 
     private static void tellName(String app) {

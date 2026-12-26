@@ -238,6 +238,12 @@ internal sealed partial class FakePhone
     /// <summary>Android carries out the first request to minimize a window only when the next but one has its place, and then it meets that one.</summary>
     public bool MinimizesLate { get; set; }
 
+    /// <summary>What windows were told about their places after they had been opened.</summary>
+    public ConcurrentQueue<string> Resized { get; } = [];
+
+    /// <summary>Android does not let windows be moved from outside.</summary>
+    public bool RefusesResize { get; set; }
+
     /// <summary>Apps that open a window only to replace it at once by another one, for which Android chooses the place.</summary>
     public HashSet<string> Replacing { get; } = [];
 
@@ -560,6 +566,27 @@ internal sealed partial class FakePhone
             return null;
         }
 
+        if (line.StartsWith("resize ", StringComparison.Ordinal))
+        {
+            Resized.Enqueue(line);
+            if (RefusesResize)
+            {
+                await send("error java.lang.SecurityException: not allowed\n");
+                return null;
+            }
+
+            int[] place = [.. line.Split(' ').Skip(1).Select(w => int.Parse(w, CultureInfo.InvariantCulture))];
+            lock (_lock)
+            {
+                int index = _windows.FindIndex(w => w.TaskId == place[0]);
+                _windows[index] = _windows[index] with { Left = place[1], Top = place[2], Width = place[3] - place[1], Height = place[4] - place[2] };
+                PutElsewhere();
+            }
+
+            await send("ok resized\n");
+            return null;
+        }
+
         PlacedTooEarly += _isSettled ? 0 : 1;
         _isSettled = false;
         string[] words = line.Split(' ');
@@ -774,21 +801,10 @@ internal sealed partial class FakePhone
         {
             lock (_lock)
             {
-                if (_windows.FindIndex(w => w.Display == _desktop && !w.IsMinimized) is >= 0 and int top && !Unheard.Contains(_windows[top].TaskId)
-                    && !command.EndsWith(" keyevent 3", StringComparison.Ordinal))
+                if (_windows.FindIndex(w => w.Display == _desktop && !w.IsMinimized) is >= 0 and int top && !Unheard.Contains(_windows[top].TaskId))
                 {
                     _windows[top] = _windows[top] with { IsMinimized = true };
                 }
-            }
-        }
-        else if (command.StartsWith("am task resize ", StringComparison.Ordinal))
-        {
-            int[] numbers = [.. command.Split(' ').Skip(3).Select(w => int.Parse(w, CultureInfo.InvariantCulture))];
-            lock (_lock)
-            {
-                int index = _windows.FindIndex(w => w.TaskId == numbers[0]);
-                _windows[index] = _windows[index] with { Left = numbers[1], Top = numbers[2], Width = numbers[3] - numbers[1], Height = numbers[4] - numbers[2] };
-                PutElsewhere();
             }
         }
         else if (command == "input keyevent 224")
@@ -806,6 +822,10 @@ internal sealed partial class FakePhone
         else if (command == "wm dismiss-keyguard")
         {
             IsLocked = IsLocked && HasPin;
+        }
+        else if (command.EndsWith(" android.intent.category.HOME", StringComparison.Ordinal))
+        {
+            // The home screen is not a window of the desktop.
         }
         else if (command.StartsWith("am start --display", StringComparison.Ordinal))
         {

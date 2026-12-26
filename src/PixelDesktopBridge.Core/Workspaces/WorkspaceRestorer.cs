@@ -70,7 +70,7 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
             RestoredApp app = await PlaceAsync(helper, window, display, alive).ConfigureAwait(false);
             if (app.How != RestoredHow.Failed && window.State == SavedWindowState.Minimized)
             {
-                await CorrectAsync(display, alive).ConfigureAwait(false);
+                await CorrectAsync(helper, display, alive).ConfigureAwait(false);
                 if (_placed.FirstOrDefault(p => p.Value == window).Key is var task && !await MinimizeAsync(helper, task, desktop, alive).ConfigureAwait(false))
                 {
                     LogNotMinimized(window.Package);
@@ -88,7 +88,7 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         await SettleAsync(helper, alive).ConfigureAwait(false);
         await MinimizeAgainAsync(helper, desktop, alive).ConfigureAwait(false);
         await ReopenAsync(helper, display, alive).ConfigureAwait(false);
-        await CorrectAsync(display, alive).ConfigureAwait(false);
+        await CorrectAsync(helper, display, alive).ConfigureAwait(false);
         return failed;
     }
 
@@ -229,7 +229,7 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
     /// Android sometimes gives a window that it brings back a place of its own, and that only a moment after the window is there. So this looks at
     /// all of them until everyone is where it was.
     /// </summary>
-    private async Task CorrectAsync(int display, CancellationToken alive)
+    private async Task CorrectAsync(PhoneHelper helper, int display, CancellationToken alive)
     {
         for (int round = 0; ; round++)
         {
@@ -248,7 +248,18 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
                 LogElsewhere(wanted.Package, $"{window.Left},{window.Top},{window.Right},{window.Bottom}", $"{wanted.Left},{wanted.Top},{wanted.Right},{wanted.Bottom}");
                 if (round < Corrections)
                 {
-                    await services.Shell.ResizeAsync(serial, window.TaskId, wanted.Left, wanted.Top, wanted.Right, wanted.Bottom, alive).ConfigureAwait(false);
+                    try
+                    {
+                        await helper.AskAsync(
+                            string.Create(CultureInfo.InvariantCulture, $"resize {window.TaskId} {wanted.Left} {wanted.Top} {wanted.Right} {wanted.Bottom}"),
+                            OpenTimeout,
+                            null,
+                            alive).ConfigureAwait(false);
+                    }
+                    catch (AdbException e) when (e.Failure == AdbFailure.Rejected)
+                    {
+                        LogNotMoved(wanted.Package, e.Message);
+                    }
                 }
             }
 
@@ -489,6 +500,9 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
 
     [LoggerMessage(LogLevel.Information, "{Package} is at {Place} and not at {Wanted}.")]
     private partial void LogElsewhere(string package, string place, string wanted);
+
+    [LoggerMessage(LogLevel.Warning, "Android did not put {Package} into its place: {Reason}")]
+    private partial void LogNotMoved(string package, string reason);
 
     [LoggerMessage(LogLevel.Information, "Restoring {Package}: {How} {Reason}")]
     private partial void LogApp(string package, RestoredHow how, string? reason);

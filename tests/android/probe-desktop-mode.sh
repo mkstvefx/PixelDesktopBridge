@@ -788,18 +788,40 @@ workspace() {
         for permission in READ_CONTACTS WRITE_CONTACTS GET_ACCOUNTS READ_PHONE_STATE CALL_PHONE POST_NOTIFICATIONS; do sh_ pm grant com.google.android.contacts "android.permission.$permission" 2>/dev/null || true; done
         shot "workspace-placed-${round##* }"
         launch "$VD_ID" -a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS; sleep 7; contacts=$(task_of com.google.android.contacts); windows | awk -v d="$VD_ID" '$2 == d'
-        "$ADB" shell am task resize "$contacts" 141 151 1329 819; sleep 3; echo "after a resize:"; windows | awk -v d="$VD_ID" '$2 == d'; shot "workspace-resized-${round##* }"
+        resize() { : > "$OUT/workspace.log"; echo "resize $*" >&8; said workspace '^(ok|error)' | cut -c1-160; sleep 3; echo "after a resize to $*:"; windows | awk -v d="$VD_ID" '$2 == d'; }
+        echo "-- over the edge of the desktop, which Android's own command refuses:"; sh_ am task resize "$contacts" -90 151 1098 819; resize "$contacts" -90 151 1098 819
+        resize "$contacts" 141 151 1329 819; echo "after a resize:"; windows | awk -v d="$VD_ID" '$2 == d'; shot "workspace-resized-${round##* }"
         exec 8>&-; wait "$HELPER"; stop_scrcpy; sleep 3; "$ADB" logcat -c
         start_scrcpy workspace $DESKTOP; echo "what Android has put there by itself:"; windows | awk -v d="$VD_ID" '$2 == d'
         helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
         place "$contacts" com.google.android.contacts 5 141 151 1329 819
         "$ADB" logcat -d | grep -E "LaunchParamsModifier|START u0" | grep contacts | cut -c1-1500 | tail -8
-        "$ADB" shell am task resize "$(task_of com.google.android.contacts)" 141 151 1329 819; sleep 3; echo "after a resize:"; windows | awk -v d="$VD_ID" '$2 == d'
+        resize "$(task_of com.google.android.contacts)" 141 151 1329 819
         for line in "place" "place 0 0 $settings 5 0 0 1 x" "delete everything"; do : > "$OUT/workspace.log"; echo "$line" >&8; said workspace '^(ok|error)'; done
         shot "workspace-${round##* }"; exec 8>&-; wait "$HELPER"; echo "the helper has ended with $?"
         echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"
     done
-    stop_scrcpy
+    stop_scrcpy; home_beside_a_question
+}
+
+# While Android says that an app isn't responding, the home button means "Close app". Opening the home screen must not.
+home_beside_a_question() {
+    title "the home screen while an app isn't responding"
+    local app=com.google.android.contacts way before asked
+    for way in "am start --display 0 -a android.intent.action.MAIN -c android.intent.category.HOME" "input keyboard -d 0 keyevent 3"; do
+        sh_ input keyevent 224; sh_ wm dismiss-keyguard; sh_ am force-stop $app; sleep 2
+        sh_ am start --display 0 -a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS > /dev/null; sleep 12
+        before=$(sh_ pidof $app); sh_ su 0 kill -STOP "$before"
+        asked=0
+        for _ in $(seq 1 12); do
+            sh_ input tap 360 640; sleep 5
+            sh_ dumpsys window windows | grep -q 'Application Not Responding' && { asked=1; break; }
+        done
+        sh_ "$way"; sleep 5; sh_ su 0 kill -CONT "$before" 2>/dev/null; sleep 5
+        echo "Android has asked: $asked. After '$way': the app was $before and is $(sh_ pidof $app)"
+        sh_ "logcat -d -b events,system | grep -E 'am_anr|user request after error' | cut -c1-200 | tail -4"
+    done
+    sh_ am force-stop $app
 }
 
 record() { # name: records what the computer plays for 5 s

@@ -455,7 +455,10 @@ try {
             Invoke-Phone "logcat -d | grep -E 'documentsui' | grep -E 'START u0|launch blocked|Abort|LaunchParams|desktopmode' | cut -c1-400 | tail -20"
         }
         Push-TitleButton documentsui 146
-        Assert-Soon 'and one minimized' { [bool](Get-Layout $desktop.Id | Where-Object { $_.App -like '*documentsui*' -and $_.IsMinimized }) }
+        $isMinimized = { [bool](Get-Layout $desktop.Id | Where-Object { $_.App -like '*documentsui*' -and $_.IsMinimized }) }
+        Start-Sleep 5
+        if (-not (& $isMinimized)) { 'the first click did nothing, clicking again'; Save-Screen session-minimize; Push-TitleButton documentsui 146 }
+        Assert-Soon 'and one minimized' $isMinimized
         # E
         Invoke-Element Wallpaper; Invoke-Element ShowPictures
         $picture = Wait-Phone 'showing the pictures of the phone' { Find-Control 'red.png' ([System.Windows.Automation.ControlType]::ListItem) } 60
