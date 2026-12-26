@@ -93,11 +93,12 @@ public sealed class PhoneStatusTests
     }
 
     [Fact]
-    public void A_window_is_named_after_the_activity_on_top()
+    public void A_window_belongs_to_the_app_that_opened_it_whatever_is_on_top()
     {
         DisplayWindows desktop = DisplayWindows.Parse(Sample.Read("containers-37.0.txt"))[0];
 
-        Assert.Equal("com.google.android.permissioncontroller", desktop.Windows[0].Package);
+        Assert.Equal("com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity", desktop.Windows[0].Component);
+        Assert.Equal("com.google.android.contacts", desktop.Windows[0].Package);
         Assert.Equal("com.google.android.deskclock/com.android.deskclock.DeskClock", desktop.Windows[1].Component);
         Assert.Equal(3, desktop.Windows.Count);
     }
