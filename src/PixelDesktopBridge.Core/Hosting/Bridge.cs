@@ -27,6 +27,9 @@ public sealed partial class Bridge : IAsyncDisposable
 
     // Guarded by _lock.
     private readonly HashSet<string> _beingRead = new(StringComparer.Ordinal);
+
+    /// <summary>Phones that somebody wanted to be asked while they were just answering. The answer may be from before the change.</summary>
+    private readonly HashSet<string> _toBeReadAgain = new(StringComparer.Ordinal);
     private readonly HashSet<string> _justConnected = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Refusal> _refusals = new(StringComparer.Ordinal);
     private IReadOnlyList<ConnectedPhone> _phones = [];
@@ -113,9 +116,16 @@ public sealed partial class Bridge : IAsyncDisposable
         string? serial = null;
         lock (_lock)
         {
-            if (_session is null && _state.Phone is { Device.IsOnline: true, IsConnected: true } phone && _beingRead.Add(phone.Device.Serial))
+            if (_session is null && _state.Phone is { Device.IsOnline: true, IsConnected: true } phone)
             {
-                serial = phone.Device.Serial;
+                if (_beingRead.Add(phone.Device.Serial))
+                {
+                    serial = phone.Device.Serial;
+                }
+                else
+                {
+                    _toBeReadAgain.Add(phone.Device.Serial);
+                }
             }
         }
 
@@ -369,6 +379,7 @@ public sealed partial class Bridge : IAsyncDisposable
                         {
                             // When it comes back it is read again.
                             _beingRead.Remove(serial);
+                            _toBeReadAgain.Remove(serial);
                             return;
                         }
                     }
@@ -419,6 +430,7 @@ public sealed partial class Bridge : IAsyncDisposable
     /// <summary>Returns false if the phone has to be asked again.</summary>
     private bool Take(string serial, PhoneDetails details)
     {
+        bool isDone;
         lock (_lock)
         {
             details = Remember(serial, details);
@@ -428,7 +440,8 @@ public sealed partial class Bridge : IAsyncDisposable
                 _restart = null;
             }
 
-            if (details.IsStarted)
+            isDone = details.IsStarted && (!_toBeReadAgain.Remove(serial) || _session is not null);
+            if (isDone)
             {
                 _beingRead.Remove(serial);
             }
@@ -440,7 +453,7 @@ public sealed partial class Bridge : IAsyncDisposable
         }
 
         Publish();
-        return details.IsStarted;
+        return isDone;
     }
 
     /// <summary>Adds what the last session has shown, as long as the phone has not been restarted since. Call this with the lock.</summary>

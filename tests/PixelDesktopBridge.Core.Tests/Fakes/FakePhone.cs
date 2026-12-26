@@ -211,6 +211,9 @@ internal sealed partial class FakePhone
     /// <summary>Called between the moment that a status describes and its arrival at the computer.</summary>
     public Action? OnStatusTaken { get; set; }
 
+    /// <summary>The same for the answer to what the phone is.</summary>
+    public Action? OnDetailsTaken { get; set; }
+
     /// <summary>What happens when the person drags a window.</summary>
     public void Drag(string package, int x, int y)
     {
@@ -486,7 +489,7 @@ internal sealed partial class FakePhone
     {
         if (command == PhoneDetails.Command)
         {
-            return new ShellReply(0, $"""
+            string details = $"""
                 ro.product.manufacturer=Google
                 ro.product.model=Pixel 9 Pro XL
                 ro.product.device={DeviceCode}
@@ -506,7 +509,9 @@ internal sealed partial class FakePhone
                 boot_count={BootCount}
                 uptime={Uptime}
                 {(HasUnfinishedSession || HasGuardian() ? "unfinished=1" : "")}
-                """);
+                """;
+            OnDetailsTaken?.Invoke();
+            return new ShellReply(0, details);
         }
 
         if (command == PhoneStatus.Command)

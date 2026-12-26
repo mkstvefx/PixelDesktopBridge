@@ -67,6 +67,25 @@ public sealed class BridgePhoneTests : BridgeTest
     }
 
     [Fact]
+    public async Task A_request_to_check_again_counts_even_while_the_phone_is_answering()
+    {
+        Phone.HasFreeformFeature = Phone.DrawsTitleBars = false;
+        await Phone.PlugInAsync();
+        Bridge.Start();
+        await UntilAsync(BridgeStage.NeedsPreparation);
+
+        Phone.OnDetailsTaken = () =>
+        {
+            Phone.OnDetailsTaken = null;
+            Phone.HasFreeformFeature = Phone.DrawsTitleBars = true;
+            Bridge.Refresh();
+        };
+        Bridge.Refresh();
+
+        await UntilAsync(BridgeStage.Ready);
+    }
+
+    [Fact]
     public async Task A_window_shell_that_never_answers_takes_a_restart()
     {
         Phone.HasWindowShell = false;

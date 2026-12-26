@@ -19,6 +19,7 @@ settings are kept.
   round, for example with fullscreen. Now it follows a few seconds later.
 - **An empty desktop without a taskbar** is opened once more. Before, Android's launcher was started again, which seldom helps on
   Android 17.2 when no app is open.
+- **Checking the phone again** sometimes did nothing, if PixelDesktopBridge was just asking it. Now it asks once more.
 - **"Restart the phone once" right after that restart.** A phone that is still busy with starting is now asked again.
 
 **New**
