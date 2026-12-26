@@ -772,6 +772,16 @@ workspace() {
         [ -n "$(task_of $clock)" ] || { echo "-- Clock, opened like from the list of apps"; place 0 $clock 5 700 200 1500 900; }
         echo "-- Settings once more, as if its task were gone"; place 999999 $settings 5 300 150 1300 850
         echo "-- an app that is not installed"; place 0 com.example.missing 5 0 0 500 500
+        # Android sometimes gives a window that it brings back a place of its own. Then it has to be told once more.
+        echo "-- Contacts, there and back in another desktop"
+        launch "$VD_ID" -a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS; sleep 7; contacts=$(task_of com.google.android.contacts); windows | awk -v d="$VD_ID" '$2 == d'
+        "$ADB" shell am task resize "$contacts" 141 151 1329 819; sleep 3; echo "after a resize:"; windows | awk -v d="$VD_ID" '$2 == d'; shot "workspace-resized-${round##* }"
+        exec 8>&-; wait "$HELPER"; stop_scrcpy; sleep 3; "$ADB" logcat -c
+        start_scrcpy workspace $DESKTOP; echo "what Android has put there by itself:"; windows | awk -v d="$VD_ID" '$2 == d'
+        helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
+        place "$contacts" com.google.android.contacts 5 141 151 1329 819
+        "$ADB" logcat -d | grep -E "LaunchParamsModifier|START u0" | grep contacts | cut -c1-1500 | tail -8
+        "$ADB" shell am task resize "$(task_of com.google.android.contacts)" 141 151 1329 819; sleep 3; echo "after a resize:"; windows | awk -v d="$VD_ID" '$2 == d'
         for line in "place" "place 0 0 $settings 5 0 0 1 x" "delete everything"; do : > "$OUT/workspace.log"; echo "$line" >&8; said workspace '^(ok|error)'; done
         shot "workspace-${round##* }"; exec 8>&-; wait "$HELPER"; echo "the helper has ended with $?"
         echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"
