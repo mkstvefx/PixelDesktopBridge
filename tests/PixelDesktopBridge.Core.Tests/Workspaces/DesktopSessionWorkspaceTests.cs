@@ -120,13 +120,28 @@ public class DesktopSessionWorkspaceTests : SessionTest
         {
             Phone.Open(71, "com.old.one");
             Phone.Open(72, "com.old.two");
+            Phone.Open(73, "com.a.active"); // an app of the saved desktop, but another window of it
         };
 
         DesktopSession session = await StartAsync(options);
-        await UntilSavedAsync(w => w.Count == (isEmpty ? 2 : 5) && w.Count(x => x.State == SavedWindowState.Minimized) == 2);
+        await UntilSavedAsync(w => w.Count == (isEmpty ? 3 : 6) && w.Count(x => x.State == SavedWindowState.Minimized) == 3);
 
-        Assert.Equal(["com.old.one", "com.old.two"], (await LoadAsync())!.Windows.Where(w => w.State == SavedWindowState.Minimized).Select(w => w.Package).Order());
-        Assert.Equal(isEmpty ? null : "com.a.active", session.State.Windows.FirstOrDefault(w => !w.IsMinimized)?.Package);
+        SavedWorkspace saved = (await LoadAsync())!;
+        Assert.Equal([71, 72, 73], saved.Windows.Where(w => w.State == SavedWindowState.Minimized).Select(w => w.Task).Order());
+        Assert.Equal(isEmpty ? [] : ["com.a.active", "com.b.film", "com.c.lowest"], saved.Windows.Where(w => w.State != SavedWindowState.Minimized).Select(w => w.Package));
+        Assert.NotEqual(SessionPhase.Ended, session.State.Phase);
+    }
+
+    [Fact]
+    public async Task An_empty_desktop_opens_even_if_windows_of_an_earlier_one_cannot_be_minimized()
+    {
+        Phone.OnDesktop = () => Phone.Open(71, "com.old.one");
+        Phone.RefusesWorkspaces = true;
+
+        DesktopSession session = await StartAsync(Options with { StartsEmpty = true });
+        await UntilSavedAsync(w => w is [{ Task: 71, State: SavedWindowState.Normal }]);
+
+        Assert.Equal(SessionPhase.Running, session.State.Phase);
     }
 
     [Fact]

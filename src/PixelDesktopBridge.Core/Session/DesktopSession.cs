@@ -982,7 +982,14 @@ public sealed partial class DesktopSession : IAsyncDisposable
         }
         else if (GetOptions().StartsEmpty)
         {
-            await new WorkspaceRestorer(_services, _serial, _logger).TidyAsync([], display, alive).ConfigureAwait(false);
+            try
+            {
+                await new WorkspaceRestorer(_services, _serial, _logger).TidyAsync(display, alive).ConfigureAwait(false);
+            }
+            catch (AdbException e) when (e.Failure != AdbFailure.DeviceGone)
+            {
+                LogNotEmpty(e.Message);
+            }
         }
 
         _isComplete = true;
@@ -1546,6 +1553,9 @@ public sealed partial class DesktopSession : IAsyncDisposable
 
     [LoggerMessage(LogLevel.Warning, "The phone could not restore the workspace: {Reason}")]
     private partial void LogNotRestored(string reason);
+
+    [LoggerMessage(LogLevel.Warning, "Windows of an earlier desktop may be on the new one: {Reason}")]
+    private partial void LogNotEmpty(string reason);
 
     [LoggerMessage(LogLevel.Warning, "The workspace could not be saved on the phone: {Reason}")]
     private partial void LogNotSaved(string reason);

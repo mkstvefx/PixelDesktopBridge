@@ -48,10 +48,8 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
     {
         var failed = new List<SavedWindow>();
         PhoneDisplay desktop = await GetDesktopAsync(display, alive).ConfigureAwait(false);
-        await TidyAsync(workspace.Windows, desktop, alive).ConfigureAwait(false);
-
-        await using PhoneHelper helper = await PhoneHelper
-            .StartAsync(services.Adb, serial, services.Installation.ServerPath, "Workspace", null, alive).ConfigureAwait(false);
+        AppWindow[] strangers = await FindStrangersAsync(workspace.Windows, display, alive).ConfigureAwait(false);
+        await using PhoneHelper helper = await StartHelperAsync(alive).ConfigureAwait(false);
 
         // From the lowest to the topmost, so that they end up in the same order and the last one is the active one.
         foreach (SavedWindow saved in workspace.Windows.Reverse())
@@ -61,7 +59,7 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
             if (app.How != RestoredHow.Failed && window.State == SavedWindowState.Minimized)
             {
                 await CorrectAsync(display, alive).ConfigureAwait(false);
-                if (_placed.FirstOrDefault(p => p.Value == window).Key is var task && !await MinimizeAsync(task, desktop, alive).ConfigureAwait(false))
+                if (_placed.FirstOrDefault(p => p.Value == window).Key is var task && !await MinimizeAsync(helper, task, desktop, alive).ConfigureAwait(false))
                 {
                     LogNotMinimized(window.Package);
                 }
@@ -76,23 +74,36 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         }
 
         await CorrectAsync(display, alive).ConfigureAwait(false);
+        await MinimizeAsync(helper, strangers.Where(s => !_placed.ContainsKey(s.TaskId)), desktop, alive).ConfigureAwait(false);
         return failed;
     }
 
     /// <summary>
-    /// Minimizes the windows that do not belong to the desktop. After a restart of the phone Android itself puts windows of earlier desktops onto a
-    /// new one. They may hold something that somebody still needs, so none is closed.
+    /// For a desktop that is to be empty: minimizes what Android has put onto it by itself. After a restart of the phone these are windows of earlier
+    /// desktops. They may hold something that somebody still needs, so none is closed.
     /// </summary>
-    public async Task TidyAsync(IReadOnlyList<SavedWindow> belonging, int display, CancellationToken alive) =>
-        await TidyAsync(belonging, await GetDesktopAsync(display, alive).ConfigureAwait(false), alive).ConfigureAwait(false);
-
-    private async Task TidyAsync(IReadOnlyList<SavedWindow> belonging, PhoneDisplay desktop, CancellationToken alive)
+    public async Task TidyAsync(int display, CancellationToken alive)
     {
-        IReadOnlyList<AppWindow> windows = await GetWindowsAsync(desktop.Id, alive).ConfigureAwait(false);
-        foreach (AppWindow stranger in windows.Where(w => w is { IsMinimized: false, IsFreeform: true, IsLost: false } && belonging.All(b => b.Task != w.TaskId && b.Package != w.Package)))
+        AppWindow[] strangers = await FindStrangersAsync([], display, alive).ConfigureAwait(false);
+        if (strangers.Length > 0)
+        {
+            await using PhoneHelper helper = await StartHelperAsync(alive).ConfigureAwait(false);
+            await MinimizeAsync(helper, strangers, await GetDesktopAsync(display, alive).ConfigureAwait(false), alive).ConfigureAwait(false);
+        }
+    }
+
+    private Task<PhoneHelper> StartHelperAsync(CancellationToken alive) =>
+        PhoneHelper.StartAsync(services.Adb, serial, services.Installation.ServerPath, "Workspace", null, alive);
+
+    private async Task<AppWindow[]> FindStrangersAsync(IReadOnlyList<SavedWindow> belonging, int display, CancellationToken alive) =>
+        [.. (await GetWindowsAsync(display, alive).ConfigureAwait(false)).Where(w => w is { IsMinimized: false, IsFreeform: true } && belonging.All(b => b.Task != w.TaskId))];
+
+    private async Task MinimizeAsync(PhoneHelper helper, IEnumerable<AppWindow> strangers, PhoneDisplay desktop, CancellationToken alive)
+    {
+        foreach (AppWindow stranger in strangers)
         {
             LogStranger(stranger.Package);
-            if (!await MinimizeAsync(stranger.TaskId, desktop, alive).ConfigureAwait(false))
+            if (!await MinimizeAsync(helper, stranger.TaskId, desktop, alive).ConfigureAwait(false))
             {
                 LogNotMinimized(stranger.Package);
             }
@@ -208,38 +219,75 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
 
     /// <summary>
     /// Android has no command for this, so it is done as a person would do it: with Android's own shortcut, and if that does nothing with a click
-    /// on the button. Both are for the topmost window. One that is not the topmost needs nothing.
+    /// on the button. Both are for the topmost window, so another one is brought to the front first.
     /// </summary>
-    private async Task<bool> MinimizeAsync(int task, PhoneDisplay desktop, CancellationToken alive)
+    /// <returns>Whether it is minimized, or gone.</returns>
+    private async Task<bool> MinimizeAsync(PhoneHelper helper, int task, PhoneDisplay desktop, CancellationToken alive)
     {
-        for (int attempt = 0; attempt < 2; attempt++)
+        for (int attempt = 0; attempt < 4; attempt++)
         {
-            if (await GetTopAsync().ConfigureAwait(false) is not { } top)
+            if (await FindOpenAsync().ConfigureAwait(false) is not { } window)
             {
                 return true;
             }
 
-            await (attempt == 0
-                ? services.Shell.PressMinimizeAsync(serial, desktop.Id, alive)
-                : services.Shell.ClickAsync(serial, desktop.Id, top.Right - Units(146), top.Top + Units(22), alive)).ConfigureAwait(false);
-            long since = System.Diagnostics.Stopwatch.GetTimestamp();
-            do
+            if (!window.IsTopmost)
             {
-                await Task.Delay(services.Timings.Wait / 4, alive).ConfigureAwait(false);
-                if (await GetTopAsync().ConfigureAwait(false) is null)
+                AppWindow w = window.Window;
+                try
                 {
-                    return true;
+                    await helper.AskAsync(
+                        string.Create(CultureInfo.InvariantCulture, $"place {desktop.Id} {task} {w.Package} {Freeform} {w.Left} {w.Top} {w.Right} {w.Bottom}"),
+                        OpenTimeout,
+                        null,
+                        alive).ConfigureAwait(false);
+                }
+                catch (AdbException e) when (e.Failure == AdbFailure.Rejected)
+                {
+                    return false;
+                }
+
+                if (!await WaitAsync(now => now is null or { IsTopmost: true }).ConfigureAwait(false))
+                {
+                    continue;
                 }
             }
-            while (System.Diagnostics.Stopwatch.GetElapsedTime(since) < services.Timings.Move);
+
+            await (attempt % 2 == 0
+                ? services.Shell.PressMinimizeAsync(serial, desktop.Id, alive)
+                : services.Shell.ClickAsync(serial, desktop.Id, window.Window.Right - Units(146), window.Window.Top + Units(22), alive)).ConfigureAwait(false);
+            if (await WaitAsync(now => now is null).ConfigureAwait(false))
+            {
+                return true;
+            }
         }
 
         return false;
 
         int Units(int units) => units * desktop.Density / 160;
 
-        async Task<AppWindow?> GetTopAsync() =>
-            (await GetWindowsAsync(desktop.Id, alive).ConfigureAwait(false)).FirstOrDefault(w => !w.IsMinimized) is { IsFreeform: true } first && first.TaskId == task ? first : null;
+        async Task<bool> WaitAsync(Func<(AppWindow Window, bool IsTopmost)?, bool> condition)
+        {
+            long since = System.Diagnostics.Stopwatch.GetTimestamp();
+            do
+            {
+                await Task.Delay(services.Timings.Wait / 4, alive).ConfigureAwait(false);
+                if (condition(await FindOpenAsync().ConfigureAwait(false)))
+                {
+                    return true;
+                }
+            }
+            while (System.Diagnostics.Stopwatch.GetElapsedTime(since) < services.Timings.Move);
+            return false;
+        }
+
+        // The window as long as it is not minimized.
+        async Task<(AppWindow Window, bool IsTopmost)?> FindOpenAsync()
+        {
+            AppWindow[] open = [.. (await GetWindowsAsync(desktop.Id, alive).ConfigureAwait(false)).Where(w => !w.IsMinimized)];
+            int place = Array.FindIndex(open, w => w.TaskId == task);
+            return place < 0 ? null : (open[place], place == 0);
+        }
     }
 
     private async Task<IReadOnlyList<AppWindow>> GetWindowsAsync(int display, CancellationToken alive) =>

@@ -159,8 +159,16 @@ function Write-ToPhone([string]$Word) {
     foreach ($permission in 'READ_CONTACTS', 'WRITE_CONTACTS', 'GET_ACCOUNTS', 'READ_PHONE_STATE', 'READ_PHONE_NUMBERS', 'CALL_PHONE', 'POST_NOTIFICATIONS') {
         [void](Invoke-Phone "pm grant com.google.android.contacts android.permission.$permission")
     }
-    [void](Invoke-Phone "am start --display $((Get-Desktop).Id) -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact")
-    $field = Wait-Phone 'opening a form' { Close-NotResponding; Find-OnPhone -Class 'android.widget.EditText' } 180
+    # Now and then Android's own app for contacts crashes in the emulator while it opens. Then the form is opened once more, as a person would.
+    $script:formOpened = [datetime]::MinValue
+    $field = Wait-Phone 'opening a form' {
+        if (((Get-Date) - $script:formOpened).TotalSeconds -gt 60 -and -not (Get-PhoneWindow contacts (Get-Desktop).Id)) {
+            if ($script:formOpened -ne [datetime]::MinValue) { Write-Host 'the form is gone, opening it again:'; Invoke-Phone 'dumpsys dropbox --print system_app_crash | head -20' | Out-Host }
+            [void](Invoke-Phone "am start --display $((Get-Desktop).Id) -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact")
+            $script:formOpened = Get-Date
+        }
+        Close-NotResponding; Find-OnPhone -Class 'android.widget.EditText'
+    } 180
     $x, $y = ConvertTo-Screen $field.X $field.Y
     Send-Click $x $y; Start-Sleep 5
     # If letters are doubled or swapped, this tells where: what has arrived at the phone's kernel, and how often Android did not wait
@@ -360,8 +368,9 @@ try {
         Wait-Text Situation 'is ready$' 60
         Add-PhonePicture red.png Red
         $phone = Get-PhoneWallpaper; "the phone's: $phone"
-        Open-Desktop -New; $desktop = Get-Desktop # without the windows of the last one, which would cover it
+        Open-Desktop -New # without the windows of the last one, which would cover it
         Assert-Soon 'the desktop shows the picture that comes with the application' { Test-Color 0.5 0.3 { param($c) $c.B -gt $c.R + 25 } } 30
+        $desktop = Get-Desktop # Only now: without a sound device, as on this computer, the first one is replaced after a moment.
         Save-Screen wallpaper-original
 
         Invoke-Element Wallpaper; Invoke-Element ShowPictures
@@ -399,7 +408,8 @@ try {
         Assert-That 'which is empty' (-not (Get-Layout $desktop.Id))
 
         # A and B: three apps, each at a place of its own.
-        foreach ($intent in '-a android.settings.SETTINGS', '-a android.intent.action.MAIN -c android.intent.category.APP_FILES', '-a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS') {
+        $files = '-a android.intent.action.VIEW -t vnd.android.document/root -d content://com.android.providers.downloads.documents/root/downloads'
+        foreach ($intent in '-a android.settings.SETTINGS', $files, '-a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS') {
             Invoke-Phone "am start --display $($desktop.Id) $intent"; Start-Sleep 7
         }
         "opened: $(Format-Layout (Get-Layout $desktop.Id))"
@@ -409,7 +419,7 @@ try {
         Push-TitleButton contacts 89; Start-Sleep 5
         if (-not (& $isMaximized)) { 'the first click did nothing, clicking again'; Save-Screen session-maximize; Push-TitleButton contacts 89 }
         Assert-Soon 'one is maximized' $isMaximized
-        Invoke-Phone "am start --display $($desktop.Id) -a android.intent.action.MAIN -c android.intent.category.APP_FILES"; Start-Sleep 5
+        Invoke-Phone "am start --display $($desktop.Id) $files"; Start-Sleep 5
         "opened: $(Format-Layout (Get-Layout $desktop.Id))"
         if (-not (Get-Layout $desktop.Id | Where-Object App -like '*documentsui*')) {
             Invoke-Phone "logcat -d | grep -E 'documentsui' | grep -E 'START u0|launch blocked|Abort|LaunchParams|desktopmode' | cut -c1-400 | tail -20"
