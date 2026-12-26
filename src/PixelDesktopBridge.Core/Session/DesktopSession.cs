@@ -980,6 +980,10 @@ public sealed partial class DesktopSession : IAsyncDisposable
             PhoneStatus status = await _services.Shell.GetStatusAsync(_serial, alive).ConfigureAwait(false);
             _hasHadWindow.UnionWith(status.FindWindows(display)?.Windows.Where(w => w.IsFullscreen).Select(w => w.TaskId) ?? []);
         }
+        else if (GetOptions().StartsEmpty)
+        {
+            await new WorkspaceRestorer(_services, _serial, _logger).TidyAsync([], display, alive).ConfigureAwait(false);
+        }
 
         _isComplete = true;
     }

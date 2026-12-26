@@ -118,10 +118,10 @@ function Measure-App([string]$When, [int]$Seconds = 15) {
 }
 
 # Opens the desktop with the large button and waits for it.
-function Open-Desktop {
+function Open-Desktop([switch]$New) {
     Invoke-Element Dashboard
     Wait-Text Situation 'is ready$|^The desktop was closed$' 60
-    Invoke-Element MainAction
+    if ($New -and (Find-Element StartNew)) { Invoke-Element StartNew } else { Invoke-Element MainAction }
     Wait-Text Situation 'The desktop is open' 120
 }
 
@@ -132,8 +132,16 @@ function Resume-Desktop([string]$Before, [string]$What) {
     Assert-That 'the button says so' ((Get-Text MainAction) -eq 'Resume previous session')
     Invoke-Element MainAction
     Wait-Text Situation 'The desktop is open' 180
-    Assert-Soon $What { $script:now = Format-Layout (Get-Layout (Get-Desktop).Id); $script:now -eq $Before } 60
+    # After a restart of the phone, Android itself puts windows of earlier desktops onto the new one. The application minimizes those.
+    Assert-Soon $What {
+        $script:now = Format-Layout (Get-Layout (Get-Desktop).Id)
+        $expected = $Before -split '; '; $found = $script:now -split '; '
+        $others = @(Compare-Object $expected $found | Where-Object { $_.SideIndicator -eq '<=' -or $_.InputObject -notlike '* minimized' })
+        $others.Count -eq 0 -and (($found | Where-Object { $_ -notlike '* minimized' }) -join '; ') -eq (($expected | Where-Object { $_ -notlike '* minimized' }) -join '; ')
+    } 60
     "before: $Before"; "now:    $script:now"; "the application says: $(Get-Text SituationText)"
+    Assert-Soon 'its windows can be seen' { -not (Test-Color 0.5 0.3 { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 }) } 20
+    if ("$script:lastColor" -like '255 0 0') { Invoke-Phone 'dumpsys activity containers' | Where-Object { $_ -match 'Display \d+ name|Task=|ActivityRecord' } | ForEach-Object { $_.Substring(0, [Math]::Min(230, $_.Length)) } }
     # Exactly the picture that was chosen, by its checksum: the one the phone keeps, and the one the application shows now.
     $kept = (Invoke-Phone "grep -o '\`"wallpaper\`":\`"[0-9a-f]*' /data/user_de/0/com.android.shell/files/pixeldesktopbridge/default/session.json") -replace '.*"'
     $shown = (Get-ChildItem "$env:LOCALAPPDATA\PixelDesktopBridge" -Recurse -Filter 'wallpaper*' -File | Get-FileHash).Hash
@@ -352,7 +360,7 @@ try {
         Wait-Text Situation 'is ready$' 60
         Add-PhonePicture red.png Red
         $phone = Get-PhoneWallpaper; "the phone's: $phone"
-        Open-Desktop; $desktop = Get-Desktop
+        Open-Desktop -New; $desktop = Get-Desktop # without the windows of the last one, which would cover it
         Assert-Soon 'the desktop shows the picture that comes with the application' { Test-Color 0.5 0.3 { param($c) $c.B -gt $c.R + 25 } } 30
         Save-Screen wallpaper-original
 
@@ -372,7 +380,7 @@ try {
         Stop-Process -Id $app.Id -Force; Start-Sleep 3
         $script:app = Start-Process "$folder\PixelDesktopBridge.exe" -PassThru
         Wait-Text Situation 'is ready$' 60
-        Open-Desktop
+        Open-Desktop -New
         Assert-Soon 'it is still there after the application was started again' { Test-Color 0.5 0.3 $isRed } 40
         Invoke-Element Wallpaper; Invoke-Element ResetWallpaper
         Assert-Soon 'and can be reset' { Test-Color 0.5 0.3 { param($c) $c.B -gt $c.R + 25 } } 40
@@ -385,23 +393,29 @@ try {
         $file = '/data/user_de/0/com.android.shell/files/pixeldesktopbridge/default/session.json'
         Invoke-Element Dashboard
         Wait-Text Situation 'is ready$|^The desktop was closed$' 60
-        if (Find-Element StartNew) { Invoke-Element StartNew } else { Invoke-Element MainAction }
-        Wait-Text Situation 'The desktop is open' 120
+        Open-Desktop -New
         Assert-Picture 'a new desktop'
         $desktop = Get-Desktop
         Assert-That 'which is empty' (-not (Get-Layout $desktop.Id))
 
         # A and B: three apps, each at a place of its own.
         foreach ($intent in '-a android.settings.SETTINGS', '-a android.intent.action.MAIN -c android.intent.category.APP_FILES', '-a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS') {
-            [void](Invoke-Phone "am start --display $($desktop.Id) $intent"); Start-Sleep 7
+            Invoke-Phone "am start --display $($desktop.Id) $intent"; Start-Sleep 7
         }
+        "opened: $(Format-Layout (Get-Layout $desktop.Id))"
         $moved = Move-PhoneWindow contacts -90 60; Assert-That "a window is moved ($($moved.From) -> $($moved.To))" $moved.HasMoved
         # D and C: the one that is now on top is maximized, the next one minimized. The first keeps its place.
-        Push-TitleButton contacts 89
-        Assert-Soon 'one is maximized' { (Get-Layout $desktop.Id | Where-Object App -like '*contacts*').Place -match "^0,\d+,$($desktop.Width)," }
-        [void](Invoke-Phone "am start --display $($desktop.Id) -a android.intent.action.MAIN -c android.intent.category.APP_FILES"); Start-Sleep 5
+        $isMaximized = { (Get-Layout $desktop.Id | Where-Object App -like '*contacts*').Place -match "^0,\d+,$($desktop.Width)," }
+        Push-TitleButton contacts 89; Start-Sleep 5
+        if (-not (& $isMaximized)) { 'the first click did nothing, clicking again'; Save-Screen session-maximize; Push-TitleButton contacts 89 }
+        Assert-Soon 'one is maximized' $isMaximized
+        Invoke-Phone "am start --display $($desktop.Id) -a android.intent.action.MAIN -c android.intent.category.APP_FILES"; Start-Sleep 5
+        "opened: $(Format-Layout (Get-Layout $desktop.Id))"
+        if (-not (Get-Layout $desktop.Id | Where-Object App -like '*documentsui*')) {
+            Invoke-Phone "logcat -d | grep -E 'documentsui' | grep -E 'START u0|launch blocked|Abort|LaunchParams|desktopmode' | cut -c1-400 | tail -20"
+        }
         Push-TitleButton documentsui 146
-        Assert-Soon 'and one minimized' { (Get-Layout $desktop.Id | Where-Object App -like '*documentsui*').IsMinimized }
+        Assert-Soon 'and one minimized' { [bool](Get-Layout $desktop.Id | Where-Object { $_.App -like '*documentsui*' -and $_.IsMinimized }) }
         # E
         Invoke-Element Wallpaper; Invoke-Element ShowPictures
         $picture = Wait-Phone 'showing the pictures of the phone' { Find-Control 'red.png' ([System.Windows.Automation.ControlType]::ListItem) } 60
@@ -441,10 +455,9 @@ try {
         Wait-Settled
         Resume-Desktop $before 'it comes back after the phone was restarted'
 
-        # Without the window that covers it, the picture can be seen.
+        # Without the window that covers all of it, the picture can be seen left of the others.
         Push-TitleButton contacts 146; Start-Sleep 4
-        Push-TitleButton settings 146; Start-Sleep 4
-        Assert-Soon 'and shows the wallpaper that was chosen' { Test-Color 0.5 0.3 { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 } } 20
+        Assert-Soon 'and shows the wallpaper that was chosen' { Test-Color 0.03 0.5 { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 } } 20
         Save-Screen session-wallpaper
 
         # A new one leaves the saved one alone until there is something on it.
@@ -456,7 +469,7 @@ try {
         Assert-That 'a new session is empty' (-not (Get-Layout (Get-Desktop).Id))
         Assert-That 'and the saved one still there' ((Invoke-Phone "cat $file") -match 'contacts')
         [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 6
-        Invoke-Element Diagnostics; Invoke-Element ForgetDesktop
+        Invoke-Element Diagnostics; Invoke-Element ForgetDesktop; Start-Sleep 2; Invoke-Element PrimaryButton # "Delete"
         Assert-Soon 'the saved desktop can be deleted' { -not (Invoke-Phone "ls $file 2>/dev/null") }
     }
 

@@ -135,6 +135,10 @@ public sealed class PhoneShell(AdbClient adb)
     public Task MoveToDeskAsync(string serial, int taskId, int deskId, CancellationToken cancellationToken = default) =>
         RunAsync(serial, Invariant($"dumpsys activity service SystemUIService WMShell desktopmode moveTaskToDesk {taskId} {deskId}"), cancellationToken);
 
+    /// <summary>Gives a floating window another place and size.</summary>
+    public Task ResizeAsync(string serial, int taskId, int left, int top, int right, int bottom, CancellationToken cancellationToken = default) =>
+        RunAsync(serial, Invariant($"am task resize {taskId} {left} {top} {right} {bottom}"), cancellationToken);
+
     /// <summary>Android's own shortcut for minimizing the active window: Meta and minus, held long enough to be noticed.</summary>
     public Task PressMinimizeAsync(string serial, int displayId, CancellationToken cancellationToken = default) =>
         RunAsync(serial, Invariant($"input keyboard -d {displayId} keycombination -t 300 117 69"), cancellationToken);

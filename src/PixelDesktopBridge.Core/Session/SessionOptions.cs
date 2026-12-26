@@ -29,6 +29,12 @@ public sealed record SessionOptions
     /// <summary>The apps and windows to begin with. Null for an empty desktop.</summary>
     public SavedWorkspace? Workspace { get; init; }
 
+    /// <summary>
+    /// Somebody asked for an empty desktop. After a restart of the phone Android itself puts windows of earlier desktops onto a new one, which are
+    /// then minimized.
+    /// </summary>
+    public bool StartsEmpty { get; init; }
+
     /// <summary>A desktop window that is maximized covers the taskbar of Windows as well.</summary>
     public bool MaximizesToFullscreen { get; init; }
 }

@@ -218,7 +218,7 @@ public sealed partial class Bridge : IAsyncDisposable
             }
 
             AppSettings settings = _settings.Current;
-            SessionOptions options = DesktopGeometry.Arrange(settings, _getScreens()) with { Workspace = workspace };
+            SessionOptions options = DesktopGeometry.Arrange(settings, _getScreens(), workspace) with { Workspace = workspace, StartsEmpty = isNew };
             var session = DesktopSession.Start(_services, phone.Device, options);
             session.Changed += OnSessionChanged;
             _session = new RunningSession(session, phone.Device.Serial, settings, options, WatchAsync(session, phone.Device.Serial));

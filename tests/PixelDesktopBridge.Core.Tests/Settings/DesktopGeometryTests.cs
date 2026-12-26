@@ -1,6 +1,7 @@
 using PixelDesktopBridge.Core.Client;
 using PixelDesktopBridge.Core.Session;
 using PixelDesktopBridge.Core.Settings;
+using PixelDesktopBridge.Core.Workspaces;
 using Xunit;
 
 namespace PixelDesktopBridge.Core.Tests.Settings;
@@ -156,6 +157,28 @@ public sealed class DesktopGeometryTests
         Assert.False(client.SmartSound);
         Assert.Equal((VideoCodec.H265, false, AudioTarget.Phone, false), (client.Codec, client.UseHardwareDecoding, client.Audio, client.SyncClipboard));
         Assert.Equal((KeyboardMode.Text, PointerMode.Captured, ClientKey.LeftAlt), (client.KeyboardMode, client.PointerMode, client.ClientKey));
+    }
+
+    [Theory]
+    [InlineData(1500, 900, true)]
+    [InlineData(1920, 1200, false)] // was in fullscreen, which is no size for a window
+    [InlineData(3000, 1500, false)] // from a larger monitor
+    [InlineData(200, 100, false)]
+    public void A_desktop_that_comes_back_has_its_former_size_if_there_is_room(int width, int height, bool isTaken)
+    {
+        var saved = new SavedWorkspace { Width = width, Height = height, Density = 200 };
+        var last = new WindowPlacement(500, 200, 1000, 700);
+
+        ClientOptions known = DesktopGeometry.Arrange(new AppSettings { Placement = last }, [_laptop], saved).Client;
+        ClientOptions first = DesktopGeometry.Arrange(new AppSettings(), [_laptop], saved).Client;
+        ClientOptions other = DesktopGeometry.Arrange(new AppSettings { Resolution = DesktopResolution.Hd720 }, [_laptop], saved).Client;
+
+        Assert.Equal(isTaken ? (width, height) : (1000, 700), (known.Width, known.Height));
+        Assert.Equal((known.Width, known.Height), (known.Placement!.Width, known.Placement.Height));
+        AssertVisible(known.Placement, _laptop);
+        Assert.Equal(isTaken, (first.Width, first.Height) == (width, height));
+        AssertVisible(first.Placement!, _laptop);
+        Assert.Equal((1280, 720), (other.Width, other.Height));
     }
 
     private static SessionOptions Arrange(AppSettings settings, params Screen[] screens) =>

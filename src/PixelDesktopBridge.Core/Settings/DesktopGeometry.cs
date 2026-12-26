@@ -1,5 +1,6 @@
 using PixelDesktopBridge.Core.Client;
 using PixelDesktopBridge.Core.Session;
+using PixelDesktopBridge.Core.Workspaces;
 
 namespace PixelDesktopBridge.Core.Settings;
 
@@ -28,9 +29,15 @@ public static class DesktopGeometry
     /// <summary>Share of the monitor a window takes that is opened for the first time.</summary>
     private const double FirstWindowShare = 0.86;
 
+    /// <summary>A saved desktop that is smaller than this in either direction was not one that somebody worked with.</summary>
+    private const int SmallestEdge = 320;
+
     /// <param name="settings">What the person has chosen.</param>
     /// <param name="screens">The monitors of this computer. The first is used unless the last window was on another one.</param>
-    public static SessionOptions Arrange(AppSettings settings, IReadOnlyList<Screen> screens)
+    /// <param name="saved">
+    /// The saved desktop that is to come back. If the size follows the window and there is room, the window gets its size, so that everything is where it was.
+    /// </param>
+    public static SessionOptions Arrange(AppSettings settings, IReadOnlyList<Screen> screens, SavedWorkspace? saved = null)
     {
         WindowPlacement? last = settings.Placement;
         Screen? lastScreen = last is null ? null : screens.FirstOrDefault(s => s.WorkArea.Contains(last.X + (last.Width / 2), last.Y + (last.Height / 2)));
@@ -40,6 +47,13 @@ public static class DesktopGeometry
         WindowPlacement placement = lastScreen is not null
             ? Limit(last!, room)
             : Centre(room, (int)(room.Width * FirstWindowShare), (int)(room.Height * FirstWindowShare));
+
+        if (followsWindow && saved is { Width: >= SmallestEdge, Height: >= SmallestEdge } && saved.Width <= room.Width && saved.Height <= room.Height)
+        {
+            placement = lastScreen is not null
+                ? Limit(placement with { Width = saved.Width, Height = saved.Height }, room)
+                : Centre(room, saved.Width, saved.Height);
+        }
 
         int width;
         int height;

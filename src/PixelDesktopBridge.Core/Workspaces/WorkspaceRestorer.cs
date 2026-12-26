@@ -31,7 +31,13 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
     private const int Fullscreen = 1;
     private const int Freeform = 5;
 
+    /// <summary>How often a window is told its place before the one that Android insists on is accepted.</summary>
+    private const int Corrections = 3;
+
     private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>The windows that belong to the desktop, by Android's numbers for them.</summary>
+    private readonly Dictionary<int, SavedWindow> _placed = [];
 
     /// <param name="workspace">What to restore.</param>
     /// <param name="display">The desktop's display.</param>
@@ -41,11 +47,8 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
     public async Task<IReadOnlyList<SavedWindow>> RestoreAsync(SavedWorkspace workspace, int display, Action<RestoredApp> onApp, CancellationToken alive)
     {
         var failed = new List<SavedWindow>();
-        PhoneStatus status = await services.Shell.GetStatusAsync(serial, alive).ConfigureAwait(false);
-        if (status.FindDisplay(display) is not { Width: > 0, Height: > 0, Density: > 0 } desktop)
-        {
-            throw new AdbException(AdbFailure.Rejected, "The desktop is not there.");
-        }
+        PhoneDisplay desktop = await GetDesktopAsync(display, alive).ConfigureAwait(false);
+        await TidyAsync(workspace.Windows, desktop, alive).ConfigureAwait(false);
 
         await using PhoneHelper helper = await PhoneHelper
             .StartAsync(services.Adb, serial, services.Installation.ServerPath, "Workspace", null, alive).ConfigureAwait(false);
@@ -55,9 +58,13 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         {
             SavedWindow window = workspace.Fit(saved, desktop);
             RestoredApp app = await PlaceAsync(helper, window, display, alive).ConfigureAwait(false);
-            if (app.How != RestoredHow.Failed && window.State == SavedWindowState.Minimized && !await MinimizeAsync(window, desktop, alive).ConfigureAwait(false))
+            if (app.How != RestoredHow.Failed && window.State == SavedWindowState.Minimized)
             {
-                LogNotMinimized(window.Package);
+                await CorrectAsync(display, alive).ConfigureAwait(false);
+                if (_placed.FirstOrDefault(p => p.Value == window).Key is var task && !await MinimizeAsync(task, desktop, alive).ConfigureAwait(false))
+                {
+                    LogNotMinimized(window.Package);
+                }
             }
 
             LogApp(window.Package, app.How, app.Reason);
@@ -68,7 +75,66 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
             }
         }
 
+        await CorrectAsync(display, alive).ConfigureAwait(false);
         return failed;
+    }
+
+    /// <summary>
+    /// Minimizes the windows that do not belong to the desktop. After a restart of the phone Android itself puts windows of earlier desktops onto a
+    /// new one. They may hold something that somebody still needs, so none is closed.
+    /// </summary>
+    public async Task TidyAsync(IReadOnlyList<SavedWindow> belonging, int display, CancellationToken alive) =>
+        await TidyAsync(belonging, await GetDesktopAsync(display, alive).ConfigureAwait(false), alive).ConfigureAwait(false);
+
+    private async Task TidyAsync(IReadOnlyList<SavedWindow> belonging, PhoneDisplay desktop, CancellationToken alive)
+    {
+        IReadOnlyList<AppWindow> windows = await GetWindowsAsync(desktop.Id, alive).ConfigureAwait(false);
+        foreach (AppWindow stranger in windows.Where(w => w is { IsMinimized: false, IsFreeform: true, IsLost: false } && belonging.All(b => b.Task != w.TaskId && b.Package != w.Package)))
+        {
+            LogStranger(stranger.Package);
+            if (!await MinimizeAsync(stranger.TaskId, desktop, alive).ConfigureAwait(false))
+            {
+                LogNotMinimized(stranger.Package);
+            }
+        }
+    }
+
+    private async Task<PhoneDisplay> GetDesktopAsync(int display, CancellationToken alive) =>
+        (await services.Shell.GetStatusAsync(serial, alive).ConfigureAwait(false)).FindDisplay(display) is { Width: > 0, Height: > 0, Density: > 0 } desktop
+            ? desktop
+            : throw new AdbException(AdbFailure.Rejected, "The desktop is not there.");
+
+    /// <summary>
+    /// Android sometimes gives a window that it brings back a place of its own, and that only a moment after the window is there. So this looks at
+    /// all of them until everyone is where it was.
+    /// </summary>
+    private async Task CorrectAsync(int display, CancellationToken alive)
+    {
+        for (int round = 0; ; round++)
+        {
+            await Task.Delay(services.Timings.Wait / 2, alive).ConfigureAwait(false);
+            bool isRight = true;
+            foreach (AppWindow window in await GetWindowsAsync(display, alive).ConfigureAwait(false))
+            {
+                if (window is not { IsFreeform: true, IsMinimized: false } || !_placed.TryGetValue(window.TaskId, out SavedWindow? wanted) || wanted.State == SavedWindowState.Fullscreen
+                    || (window.Left, window.Top, window.Right, window.Bottom) == (wanted.Left, wanted.Top, wanted.Right, wanted.Bottom))
+                {
+                    continue;
+                }
+
+                isRight = false;
+                LogElsewhere(wanted.Package, $"{window.Left},{window.Top},{window.Right},{window.Bottom}", $"{wanted.Left},{wanted.Top},{wanted.Right},{wanted.Bottom}");
+                if (round < Corrections)
+                {
+                    await services.Shell.ResizeAsync(serial, window.TaskId, wanted.Left, wanted.Top, wanted.Right, wanted.Bottom, alive).ConfigureAwait(false);
+                }
+            }
+
+            if (isRight || round == Corrections)
+            {
+                return;
+            }
+        }
     }
 
     private async Task<RestoredApp> PlaceAsync(PhoneHelper helper, SavedWindow window, int display, CancellationToken alive)
@@ -96,8 +162,9 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
             }
 
             bool isKept = answer == "ok kept";
-            if (await AppearsAsync(window, isKept ? task : null, before, display, alive).ConfigureAwait(false))
+            if (await FindAsync(window, isKept ? task : null, before, display, alive).ConfigureAwait(false) is { } shown)
             {
+                _placed[shown.TaskId] = window;
                 return new RestoredApp(name, isKept ? RestoredHow.Kept : RestoredHow.OpenedAnew);
             }
 
@@ -111,20 +178,28 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
     }
 
     /// <summary>What Android answers says little about whether there is a window, so this looks.</summary>
-    private async Task<bool> AppearsAsync(SavedWindow window, int? task, HashSet<int> before, int display, CancellationToken alive)
+    private async Task<AppWindow?> FindAsync(SavedWindow window, int? task, HashSet<int> before, int display, CancellationToken alive)
     {
         long since = System.Diagnostics.Stopwatch.GetTimestamp();
         while (true)
         {
             IReadOnlyList<AppWindow> windows = await GetWindowsAsync(display, alive).ConfigureAwait(false);
-            if (windows.Any(w => task is { } known ? w.TaskId == known : w.Package == window.Package && !before.Contains(w.TaskId)))
+            AppWindow? shown = windows.FirstOrDefault(w => task is { } known ? w.TaskId == known : w.Package == window.Package && !before.Contains(w.TaskId));
+
+            // An app that has only one window brings the one to the front that was there already.
+            if (task is null && shown is null && windows is [{ IsMinimized: false } top, ..] && top.Package == window.Package && !_placed.ContainsKey(top.TaskId))
             {
-                return true;
+                shown = top;
+            }
+
+            if (shown is not null)
+            {
+                return shown;
             }
 
             if (System.Diagnostics.Stopwatch.GetElapsedTime(since) >= services.Timings.Move)
             {
-                return false;
+                return null;
             }
 
             await Task.Delay(services.Timings.Wait / 4, alive).ConfigureAwait(false);
@@ -133,9 +208,9 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
 
     /// <summary>
     /// Android has no command for this, so it is done as a person would do it: with Android's own shortcut, and if that does nothing with a click
-    /// on the button. The window has just been opened, so it is the topmost and the one that the shortcut is for.
+    /// on the button. Both are for the topmost window. One that is not the topmost needs nothing.
     /// </summary>
-    private async Task<bool> MinimizeAsync(SavedWindow window, PhoneDisplay desktop, CancellationToken alive)
+    private async Task<bool> MinimizeAsync(int task, PhoneDisplay desktop, CancellationToken alive)
     {
         for (int attempt = 0; attempt < 2; attempt++)
         {
@@ -164,7 +239,7 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         int Units(int units) => units * desktop.Density / 160;
 
         async Task<AppWindow?> GetTopAsync() =>
-            (await GetWindowsAsync(desktop.Id, alive).ConfigureAwait(false)).FirstOrDefault(w => !w.IsMinimized) is { IsFreeform: true } first && first.Package == window.Package ? first : null;
+            (await GetWindowsAsync(desktop.Id, alive).ConfigureAwait(false)).FirstOrDefault(w => !w.IsMinimized) is { IsFreeform: true } first && first.TaskId == task ? first : null;
     }
 
     private async Task<IReadOnlyList<AppWindow>> GetWindowsAsync(int display, CancellationToken alive) =>
@@ -181,6 +256,12 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
 
     [LoggerMessage(LogLevel.Warning, "Android did not minimize {Package}. Its window stays open.")]
     private partial void LogNotMinimized(string package);
+
+    [LoggerMessage(LogLevel.Information, "Android has put {Package} onto the desktop, which does not belong to it. Minimizing it.")]
+    private partial void LogStranger(string package);
+
+    [LoggerMessage(LogLevel.Information, "{Package} is at {Place} and not at {Wanted}.")]
+    private partial void LogElsewhere(string package, string place, string wanted);
 
     [LoggerMessage(LogLevel.Information, "Restoring {Package}: {How} {Reason}")]
     private partial void LogApp(string package, RestoredHow how, string? reason);

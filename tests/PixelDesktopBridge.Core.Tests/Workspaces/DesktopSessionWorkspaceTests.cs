@@ -92,6 +92,56 @@ public class DesktopSessionWorkspaceTests : SessionTest
         Assert.Equal(ignoresShortcut, Phone.Log.Any(l => l.StartsWith("input mouse", StringComparison.Ordinal)));
     }
 
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(99, false)] // Then it stays where Android wants it, and nothing hangs.
+    public async Task Windows_that_Android_puts_somewhere_else_are_put_back(int times, bool succeeds)
+    {
+        Phone.Recent.UnionWith([11, 13]);
+        Phone.OwnPlaces = times;
+        SavedWorkspace saved = Yesterday with { Windows = [Yesterday.Windows[0]] };
+
+        DesktopSession session = await StartAsync(Options with { Workspace = saved });
+        await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 1 });
+        await UntilSavedAsync(w => w is [{ Task: 11 }]);
+
+        SavedWindow now = (await LoadAsync())!.Windows[0];
+        Assert.Equal(succeeds, now == saved.Windows[0]);
+        Assert.InRange(Phone.Log.Count(l => l.StartsWith("am task resize 11 300 200 1100 800", StringComparison.Ordinal)), 1, 3);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Windows_of_an_earlier_desktop_that_Android_brings_along_are_minimized(bool isEmpty)
+    {
+        SessionOptions options = isEmpty ? Options with { StartsEmpty = true } : Options with { Workspace = Yesterday };
+        Phone.OnDesktop = () =>
+        {
+            Phone.Open(71, "com.old.one");
+            Phone.Open(72, "com.old.two");
+        };
+
+        DesktopSession session = await StartAsync(options);
+        await UntilSavedAsync(w => w.Count == (isEmpty ? 2 : 5) && w.Count(x => x.State == SavedWindowState.Minimized) == 2);
+
+        Assert.Equal(["com.old.one", "com.old.two"], (await LoadAsync())!.Windows.Where(w => w.State == SavedWindowState.Minimized).Select(w => w.Package).Order());
+        Assert.Equal(isEmpty ? null : "com.a.active", session.State.Windows.FirstOrDefault(w => !w.IsMinimized)?.Package);
+    }
+
+    [Fact]
+    public async Task An_app_with_a_single_window_that_is_there_already_counts_as_restored()
+    {
+        Phone.OnDesktop = () => Phone.Open(71, "com.a.active");
+        Phone.SingleWindow.Add("com.a.active");
+
+        DesktopSession session = await StartAsync(Options with { Workspace = Yesterday });
+        SessionState state = await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 3 });
+
+        Assert.All(state.Restored, r => Assert.Equal(RestoredHow.OpenedAnew, r.How));
+        Assert.Contains(state.Windows.Concat(session.State.Windows), w => w is { TaskId: 71, Left: 300, Top: 200 });
+    }
+
     [Fact]
     public async Task An_app_whose_window_closes_at_once_is_opened_anew()
     {

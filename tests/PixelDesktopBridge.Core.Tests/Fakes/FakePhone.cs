@@ -223,6 +223,15 @@ internal sealed partial class FakePhone
     /// <summary>Apps whose remembered window closes at once.</summary>
     public HashSet<string> Fleeting { get; } = [];
 
+    /// <summary>Apps that never have a second window.</summary>
+    public HashSet<string> SingleWindow { get; } = [];
+
+    /// <summary>Runs when a desktop has been created, before anybody can see it.</summary>
+    public Action? OnDesktop { get; set; }
+
+    /// <summary>How often Android gives a window that comes back a place of its own, and then another one although it was told the right one.</summary>
+    public int OwnPlaces { get; set; }
+
     /// <summary>Our own program for workspaces does not work on this phone.</summary>
     public bool RefusesWorkspaces { get; set; }
 
@@ -322,6 +331,7 @@ internal sealed partial class FakePhone
             _density = int.Parse(size.Split('/')[1], CultureInfo.InvariantCulture);
         }
 
+        OnDesktop?.Invoke();
         Log.Enqueue($"display {display} {size}");
         if (!KnowsDesktopDisplays)
         {
@@ -532,7 +542,7 @@ internal sealed partial class FakePhone
             {
                 Window? known = _windows.FirstOrDefault(w => w.TaskId == task) ?? (Recent.Contains(task) ? new Window(task, package, 0) : null);
                 bool isKept = known is not null;
-                known ??= new Window(++_lastTask, package, 0);
+                known ??= (SingleWindow.Contains(package) ? _windows.FirstOrDefault(w => w.Package == package) : null) ?? new Window(++_lastTask, package, 0);
                 _windows.Remove(known);
                 if (!isKept || !Fleeting.Contains(package))
                 {
@@ -547,6 +557,7 @@ internal sealed partial class FakePhone
                         IsLost = false,
                         IsMinimized = false,
                     });
+                    PutElsewhere();
                 }
 
                 answer = $"name {Convert.ToBase64String(Encoding.UTF8.GetBytes("App " + package))}\nok {(isKept ? "kept" : "opened")}\n";
@@ -555,6 +566,15 @@ internal sealed partial class FakePhone
 
         await send(answer);
         return null;
+    }
+
+    private void PutElsewhere()
+    {
+        if (OwnPlaces > 0)
+        {
+            OwnPlaces--;
+            _windows[0] = _windows[0] with { Left = 231, Top = 84 + OwnPlaces };
+        }
     }
 
     private async Task<int?> AnswerGalleryAsync(string line, Func<string, Task> send)
@@ -675,6 +695,16 @@ internal sealed partial class FakePhone
                 {
                     _windows[top] = _windows[top] with { IsMinimized = true };
                 }
+            }
+        }
+        else if (command.StartsWith("am task resize ", StringComparison.Ordinal))
+        {
+            int[] numbers = [.. command.Split(' ').Skip(3).Select(w => int.Parse(w, CultureInfo.InvariantCulture))];
+            lock (_lock)
+            {
+                int index = _windows.FindIndex(w => w.TaskId == numbers[0]);
+                _windows[index] = _windows[index] with { Left = numbers[1], Top = numbers[2], Width = numbers[3] - numbers[1], Height = numbers[4] - numbers[2] };
+                PutElsewhere();
             }
         }
         else if (command == "input keyevent 224")
