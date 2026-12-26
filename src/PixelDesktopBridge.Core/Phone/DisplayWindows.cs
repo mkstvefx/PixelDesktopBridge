@@ -5,7 +5,7 @@ namespace PixelDesktopBridge.Core.Phone;
 
 /// <summary>An app window as Android's window manager lists it.</summary>
 /// <param name="TaskId">Android's identifier of the task.</param>
-/// <param name="Component">Package and activity, for example <c>com.android.settings/.Settings</c>.</param>
+/// <param name="Component">Package and activity that are on top in this window, for example <c>com.android.settings/.Settings</c>.</param>
 /// <param name="WindowingMode">freeform, fullscreen, multi-window or pinned.</param>
 /// <param name="Left">Left edge in pixels of the display.</param>
 /// <param name="Top">Top edge in pixels of the display.</param>
@@ -18,7 +18,13 @@ public sealed record AppWindow(int TaskId, string Component, string WindowingMod
     /// <summary>Fills the display without a title bar, so that it can be neither moved nor resized nor closed.</summary>
     public bool IsFullscreen => WindowingMode == "fullscreen" && !IsMinimized;
 
-    public string Package => Component.Split('/', 2)[0];
+    /// <summary>
+    /// The app that the window belongs to. What is on top can be of another one for a while, such as Android's question for a permission.
+    /// </summary>
+    public string Package => (BaseComponent ?? Component).Split('/', 2)[0];
+
+    /// <summary>Package and activity that the window was opened with, if something else is on top.</summary>
+    public string? BaseComponent { get; init; }
 
     /// <summary>The desk this window is on, or null. A minimized window is on none.</summary>
     public int? DeskId { get; init; }
@@ -58,6 +64,7 @@ public sealed partial record DisplayWindows
         DisplayWindows? display = null;
         var windows = new List<AppWindow>();
         Match? task = null;
+        bool isInWindow = false; // The lines are about the window that was found last.
         Match? root = null; // The desk, or the place for its minimized windows, that the lines are below.
 
         void Finish()
@@ -76,6 +83,7 @@ public sealed partial record DisplayWindows
                 Finish();
                 display = new DisplayWindows { DisplayId = Number(displayLine.Groups["id"]) };
                 task = null;
+                isInWindow = false;
                 root = null;
             }
             else if (display is null)
@@ -89,6 +97,7 @@ public sealed partial record DisplayWindows
             else if (TaskLine().Match(line) is { Success: true } taskLine)
             {
                 task = taskLine;
+                isInWindow = false;
                 if (root is not null && taskLine.Groups["id"].Index <= root.Groups["id"].Index)
                 {
                     root = null;
@@ -123,9 +132,14 @@ public sealed partial record DisplayWindows
                         DeskId = root?.Groups["name"].Value == "Desk" ? Number(root.Groups["id"]) : null,
                         IsMinimized = root is not null && root.Groups["name"].Value != "Desk",
                     });
+                    isInWindow = true;
                 }
 
                 task = null;
+            }
+            else if (isInWindow && ActivityLine().Match(line) is { Success: true } below)
+            {
+                windows[^1] = windows[^1] with { BaseComponent = below.Groups["component"].Value };
             }
         }
 

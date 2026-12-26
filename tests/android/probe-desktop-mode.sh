@@ -764,8 +764,13 @@ workspace() {
     settings_task=$(task_of $settings); clock_task=$(task_of $clock); stop_scrcpy; sleep 3
     for round in "a new desktop" "the phone was restarted"; do
         title "$round"
-        if [ "$round" = "the phone was restarted" ]; then stop_scrcpy; restart_phone; fi
-        start_scrcpy workspace $DESKTOP; helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
+        if [ "$round" = "the phone was restarted" ]; then
+            stop_scrcpy; restart_phone
+            # On a computer that cannot play sound, the first desktop is closed at once and opened again.
+            start_scrcpy workspace $DESKTOP; stop_scrcpy
+        fi
+        start_scrcpy workspace $DESKTOP; echo "what Android has put there by itself:"; windows | awk -v d="$VD_ID" '$2 == d'
+        helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
         echo "-- Settings, 200,120 to 1100,820"; place "$settings_task" $settings 5 200 120 1100 820
         echo "-- Clock, 700,200 to 1500,900"; place "$clock_task" $clock 5 700 200 1500 900
         # Android may refuse to bring a window back that the app opens by itself, and still say that it did. The application looks, and then does this.
@@ -774,6 +779,8 @@ workspace() {
         echo "-- an app that is not installed"; place 0 com.example.missing 5 0 0 500 500
         # Android sometimes gives a window that it brings back a place of its own. Then it has to be told once more.
         echo "-- Contacts, there and back in another desktop"
+        for permission in READ_CONTACTS WRITE_CONTACTS GET_ACCOUNTS READ_PHONE_STATE CALL_PHONE POST_NOTIFICATIONS; do sh_ pm grant com.google.android.contacts "android.permission.$permission" 2>/dev/null || true; done
+        shot "workspace-placed-${round##* }"
         launch "$VD_ID" -a android.intent.action.MAIN -c android.intent.category.APP_CONTACTS; sleep 7; contacts=$(task_of com.google.android.contacts); windows | awk -v d="$VD_ID" '$2 == d'
         "$ADB" shell am task resize "$contacts" 141 151 1329 819; sleep 3; echo "after a resize:"; windows | awk -v d="$VD_ID" '$2 == d'; shot "workspace-resized-${round##* }"
         exec 8>&-; wait "$HELPER"; stop_scrcpy; sleep 3; "$ADB" logcat -c

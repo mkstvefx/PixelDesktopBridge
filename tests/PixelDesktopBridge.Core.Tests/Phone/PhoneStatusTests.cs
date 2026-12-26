@@ -60,6 +60,10 @@ public sealed class PhoneStatusTests
         Assert.Equal("com.android.settings", last.Package);
         Assert.Equal((269, 107, 1651, 884), (last.Left, last.Top, last.Right, last.Bottom));
 
+        // An app that has just asked for a permission: the question is on top, and the window is still the app's.
+        Assert.StartsWith("com.google.android.permissioncontroller/", desktop.Windows[0].Component, StringComparison.Ordinal);
+        Assert.Equal(["com.google.android.contacts", "com.google.android.deskclock", "com.android.settings"], desktop.Windows.Select(w => w.Package));
+
         DisplayWindows phone = displays[1];
         Assert.False(phone.IsDesktop);
         Assert.Null(phone.DeskId);
