@@ -706,6 +706,9 @@ said() { # name, pattern: waits for it
 colour_at() { # picture, x, y
     ffmpeg -v error -i "$OUT/$1.png" -vf "format=rgb24,crop=1:1:$2:$3" -frames:v 1 -f rawvideo - | od -An -tu1 | xargs
 }
+layers() { # what: the areas of Android's window manager with the numbers of their layers. A new number means that Android has replaced one.
+    echo "layers, $1:"; sh_ dumpsys SurfaceFlinger --frontend | sed -n '/^Layer Hierarchy/,/^Offscreen/p' | grep -E 'Display [0-9]+ name|WindowedMagn|Leaf:|TaskDisplayArea|PixelDesktopBridge w' | grep -v BBQ | sed -E 's/ (alpha|pid|opaque)=.*//' | cut -c1-120
+}
 # The desktop has a wallpaper of its own: neither may change the other.
 wallpaper() {
     title "wallpaper"
@@ -733,9 +736,9 @@ wallpaper() {
     start_scrcpy wallpaper $DESKTOP
     phone_picture before; echo "before: desktop $(colour_at before 960 300)"
     local before; before=$(sh_ "$facts")
-    clear_log; helper wallpaper DesktopWallpaper "$VD_ID"; exec 8> "$OUT/wallpaper.in"; said wallpaper '^(ready|error)' 5
+    layers "before"; clear_log; helper wallpaper DesktopWallpaper "$VD_ID"; exec 8> "$OUT/wallpaper.in"; said wallpaper '^(ready|error)' 5
     echo "picture $(base64 -w0 "$OUT/large.jpg")" >&8; said wallpaper '^(ok|error)' 5; sleep 1
-    phone_picture own; echo "with its own: desktop $(colour_at own 960 300)"
+    phone_picture own; echo "with its own: desktop $(colour_at own 960 300)"; layers "with its own"
     echo "Android's own wallpaper: $before -> $(sh_ "$facts")"
     phone_shot phone; echo "the phone: $(colour_at phone 360 500)"
     launch "$VD_ID" -a android.settings.SETTINGS; sleep 4; phone_picture app; echo "beside the app: $(colour_at app 100 300), in it: $(colour_at app 960 500)"
@@ -745,7 +748,10 @@ wallpaper() {
     echo "nonsense" >&8; said wallpaper '^error'; echo "picture AAAA" >&8; sleep 1; said wallpaper '^error.*picture'
     sh_ wm size 1600x900 -d "$VD_ID"; sleep 3; phone_picture small; echo "another size: desktop $(colour_at small 60 300)"; sh_ wm size reset -d "$VD_ID"; sleep 2
     "$ADB" logcat -d | grep -E 'DisplayArea|FATAL|AndroidRuntime' | cut -c1-200 | tail -12
-    exec 8>&-; wait "$HELPER"; echo "the helper has ended with $?"; sleep 2
+    # Android's system UI can restart at any time. It takes its areas back, and the wallpaper has to stay.
+    local ui; ui=$(sh_ pidof com.android.systemui); sh_ su 0 kill "$ui"; sleep 25
+    echo "the system UI was $ui and is $(sh_ pidof com.android.systemui)"; phone_picture restarted; echo "after its restart: desktop $(colour_at restarted 100 300)"; layers "after its restart"
+    exec 8>&-; wait "$HELPER"; echo "the helper has ended with $?"; sleep 2; layers "afterwards"
     phone_picture after; echo "afterwards: desktop $(colour_at after 100 300)"; taskbar_there; phone_shot phone3; echo "the phone: $(colour_at phone3 360 500)"
     echo "left on the phone: $(sh_ 'ls /data/local/tmp | grep pdb-' | xargs)"; stop_scrcpy
 }

@@ -23,6 +23,8 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Part of PixelDesktopBridge, not of scrcpy: gives the desktop a wallpaper of its own.
@@ -31,13 +33,24 @@ import java.util.concurrent.Executor;
  * wallpaper and the windows of a single display. The phone's own wallpaper is neither read nor changed, and nothing is stored on the phone: when
  * this process ends, the picture is gone.
  * <p>
+ * Android gives an area to one organizer at a time. If another one takes it over, Android replaces the layer of the area, and a window that is
+ * being moved at that moment stays behind in the old layer, invisible. So this must not take an area that Android's own window shell uses, such as
+ * the one around the wallpaper and all windows. Nobody else asks for the areas that hold single windows, and one of those holds the wallpaper.
+ * <p>
  * Argument: the display. Standard input: lines with "picture BASE64". For each there is a line of output, "ok ..." or "error ...". The process ends
  * with its input, so also when the computer goes away.
  */
 public final class DesktopWallpaper {
 
-    /** DisplayAreaOrganizer.FEATURE_TOP_LEVEL_ZOOM: the area that holds the wallpaper of a display, in its first layer, and its windows, above. */
-    private static final int AREA = 4;
+    /** DisplayAreaOrganizer.FEATURE_WINDOW_TOKENS: the areas that hold windows of the system, by their type. */
+    private static final int AREAS = 2;
+
+    /** Such an area is called after the first and the last kind of window in it, counted from the back. The wallpaper is number 1. */
+    private static final Pattern AREA_NAME = Pattern.compile("name=Leaf:(\\d+):(\\d+)\\)");
+    private static final int WALLPAPER = 1;
+
+    /** Android counts the windows of an area from 0. This is above all of them. */
+    private static final int ABOVE_WALLPAPER = 1_000_000;
 
     /** Larger than any display, for the plain colour below the picture. */
     private static final int EVERYWHERE = 20000;
@@ -91,11 +104,15 @@ public final class DesktopWallpaper {
         Class<?> type = Class.forName("android.window.DisplayAreaOrganizer");
         Executor executor = handler::post;
         organizer = type.getConstructor(Executor.class).newInstance(executor);
-        List<?> areas = (List<?>) type.getMethod("registerOrganizer", int.class).invoke(organizer, AREA);
+        List<?> areas = (List<?>) type.getMethod("registerOrganizer", int.class).invoke(organizer, AREAS);
         for (Object found : areas) {
             Object info = found.getClass().getMethod("getDisplayAreaInfo").invoke(found);
             if (info.getClass().getField("displayId").getInt(info) == displayId) {
-                area = (SurfaceControl) found.getClass().getMethod("getLeash").invoke(found);
+                SurfaceControl layer = (SurfaceControl) found.getClass().getMethod("getLeash").invoke(found);
+                Matcher name = AREA_NAME.matcher(layer.toString());
+                if (name.find() && Integer.parseInt(name.group(1)) <= WALLPAPER && Integer.parseInt(name.group(2)) >= WALLPAPER) {
+                    area = layer;
+                }
             }
         }
         if (area == null) {
@@ -112,6 +129,16 @@ public final class DesktopWallpaper {
             }
         } catch (IOException e) {
             // The computer is gone.
+        }
+        leave();
+    }
+
+    /** With this process Android takes the areas back and replaces their layers, so nothing should move at that moment. */
+    private static void leave() {
+        try {
+            Quiet.await();
+        } catch (ReflectiveOperationException | InterruptedException e) {
+            // Then without waiting.
         }
         System.exit(0);
     }
@@ -145,7 +172,8 @@ public final class DesktopWallpaper {
         Size now = readSize();
         if (now == null) {
             // The desktop has been closed.
-            System.exit(0);
+            leave();
+            return;
         }
         if (!now.equals(size)) {
             show(now);
@@ -167,10 +195,9 @@ public final class DesktopWallpaper {
         SurfaceControl newPicture = createLayer("picture", width, height);
         paint(newPicture, picture, crop(picture.getWidth(), picture.getHeight(), width, height), new Rect(0, 0, width, height), smooth);
 
-        // The layer of Android's wallpaper is 0 and that of the windows 1. Of two with the same number the newer one is above.
         SurfaceControl.Transaction change = new SurfaceControl.Transaction();
-        change.setLayer(newColour, 0).setScale(newColour, (float) EVERYWHERE / TILE, (float) EVERYWHERE / TILE).setVisibility(newColour, true);
-        change.setLayer(newPicture, 0).setVisibility(newPicture, true);
+        change.setLayer(newColour, ABOVE_WALLPAPER).setScale(newColour, (float) EVERYWHERE / TILE, (float) EVERYWHERE / TILE).setVisibility(newColour, true);
+        change.setLayer(newPicture, ABOVE_WALLPAPER + 1).setVisibility(newPicture, true);
         for (SurfaceControl old : new SurfaceControl[] {shown, colour}) {
             if (old != null) {
                 change.reparent(old, null);

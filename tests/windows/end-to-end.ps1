@@ -132,6 +132,7 @@ function Write-Desks {
     'containers:'; Invoke-Phone 'dumpsys activity containers | grep -E "Display [0-9]+ name|Task=|ActivityRecord" | cut -c1-230'
     'windows:'; Invoke-Phone 'dumpsys window windows | grep -E "^  Window #|mDisplayId=|mHasSurface|isOnScreen|isVisible" | cut -c1-200 | head -250'
     'transitions:'; Invoke-Phone 'dumpsys activity service SystemUIService WMShell | grep -iE -A25 "ShellTransitions|^ *Transitions|DesktopRepository|DesktopUserRepositories|desk.*transition" | cut -c1-260 | head -260'
+    'processes that have ended:'; Invoke-Phone 'logcat -b events,crash,main,system -d -v time | grep -E "am_proc_died|am_kill|am_anr|am_crash|FATAL EX|Fatal signal|Killing [0-9]+:com.android.systemui|systemui.*has died|am_proc_start.*systemui" | cut -c1-260 | tail -40'
     'what has happened:'; Invoke-Phone 'logcat -d -v time | grep -iE "ShellTransitions|TransitionController|WindowManager.*[tT]ransition|SyncTimeout|BLASTSync|ShellDesktopMode|DesktopTasksController|DesksTransition|DesksOrganizer|DesktopDisplay|FATAL|AndroidRuntime" | cut -c1-330 | tail -260'
     '::endgroup::'
 }
