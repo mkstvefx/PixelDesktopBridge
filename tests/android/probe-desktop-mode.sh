@@ -768,6 +768,8 @@ workspace() {
         start_scrcpy workspace $DESKTOP; helper workspace Workspace; exec 8> "$OUT/workspace.in"; said workspace '^(ready|error)'
         echo "-- Settings, 200,120 to 1100,820"; place "$settings_task" $settings 5 200 120 1100 820
         echo "-- Clock, 700,200 to 1500,900"; place "$clock_task" $clock 5 700 200 1500 900
+        # Android may refuse to bring a window back that the app opens by itself, and still say that it did. The application looks, and then does this.
+        [ -n "$(task_of $clock)" ] || { echo "-- Clock, opened like from the list of apps"; place 0 $clock 5 700 200 1500 900; }
         echo "-- Settings once more, as if its task were gone"; place 999999 $settings 5 300 150 1300 850
         echo "-- an app that is not installed"; place 0 com.example.missing 5 0 0 500 500
         for line in "place" "place 0 0 $settings 5 0 0 1 x" "delete everything"; do : > "$OUT/workspace.log"; echo "$line" >&8; said workspace '^(ok|error)'; done
