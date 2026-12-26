@@ -15,6 +15,11 @@ after the [tests with a real phone](docs/HARDWARE_TESTS.md).
   again is up to the app; see the [user guide](docs/USER_GUIDE.md#carry-on-where-you-stopped).
 - *Diagnostics* can delete the saved desktop from the phone. It contains names of apps and places of windows, never their contents, and other apps cannot read it.
 
+**Repaired**
+
+- **Windows could be open but invisible, or the desktop's own wallpaper could disappear.** To show the wallpaper, 1.0.2 took over a layer that Android's system UI
+  uses as well. In the emulator this went wrong now and then after a restart of the phone. The wallpaper now has a place that nothing else uses.
+
 ## 1.0.2
 
 Repairs what the owner found with a real Pixel 9 Pro XL, and adds a wallpaper of its own and smart sound. Tested with Android 17

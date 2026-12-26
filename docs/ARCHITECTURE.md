@@ -138,8 +138,10 @@ it has displays for a desktop, instead of going by its version. The Windows part
 the desktop, and one for the lock screen. Setting another one through Android would change the phone. So nothing here uses Android's
 interface for wallpapers, and a test makes sure of that. Instead, `DesktopWallpaper` runs on the phone during a session and puts a layer with
 the picture between Android's wallpaper and the windows of the desktop, on that display only. It gets the place for it from Android's
-window manager, which offers it to the shell user (`DisplayAreaOrganizer`). When the program ends, for whatever reason, Android takes the
-layer away. The picture is kept on the computer (`WallpaperStore`) and sent each time. A copy lies next to the saved desktop on the phone, a file
+window manager, which offers it to the shell user (`DisplayAreaOrganizer`). It uses the area that holds nothing but the wallpaper. 1.0.2 used the one around
+the wallpaper and all windows, which Android's own window shell also manages: Android then replaced its layer, and windows that were just being moved stayed
+behind in the old one, invisible. When the program ends, for whatever reason, Android takes the
+layer away. Unless it is killed, the program waits until no window is moving before it ends. The picture is kept on the computer (`WallpaperStore`) and sent each time. A copy lies next to the saved desktop on the phone, a file
 that Android does not know as a wallpaper. `Gallery` reads the phone's pictures through Android's
 media library and changes nothing. Both classes are part of the file with scrcpy's server, see `packaging/scrcpy/additions`.
 

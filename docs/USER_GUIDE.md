@@ -85,7 +85,7 @@ What to expect:
 - A maximized window comes back maximized. How large it was before is something Android tells nobody, so *restore* gives it the size Android chooses.
 - The desktop window opens in the size it had, if the monitor has room for it. With less room, or if you choose another resolution or scale before
   you resume, the windows are fitted to it.
-- After a restart of the phone, Android itself sometimes brings windows of an *earlier* desktop along. PixelDesktopBridge minimizes them and closes none.
+- After a restart of the phone, Android itself sometimes brings windows of an *earlier* desktop along. PixelDesktopBridge minimizes them or moves them to the phone's own screen, and closes none.
 
 *Delete the saved desktop from the phone*, under *Diagnostics*, removes everything of it.
 
