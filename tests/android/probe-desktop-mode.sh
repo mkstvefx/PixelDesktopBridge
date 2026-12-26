@@ -1003,7 +1003,8 @@ handle() { # package, activity
     read -r l t r b <<< "$(edges "$(line_of "$1" | awk '{ print $6 }')")"
     drag $((r + 2)) $(((t + b) / 2)) $((r - 98)) $(((t + b) / 2)); size "right edge by -100" "$1"
     read -r l t r b <<< "$(edges "$(line_of "$1" | awk '{ print $6 }')")"
-    drag $((r + 1)) $((b + 1)) $((r - 79)) $((b - 79)); size "corner by -80,-80" "$1"
+    # On the line of the rounded corner: newer versions only take hold of it there, no longer in a square around it.
+    drag $((r - 3)) $((b - 3)) $((r - 83)) $((b - 83)); size "corner by -80,-80" "$1"
     shot "foreign-$1-$2"
     read -r l t r b <<< "$(edges "$(line_of "$1" | awk '{ print $6 }')")"
     click $((r - 20)) $((t + 14)); sleep 1; echo "  after a click on the X: $(windows | grep -c "$1/.*$2") windows"
