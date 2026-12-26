@@ -244,7 +244,7 @@ public class DesktopSessionWorkspaceTests : SessionTest
         SessionState state = await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 3 });
 
         Assert.All(state.Restored, r => Assert.Equal(RestoredHow.OpenedAnew, r.How));
-        Assert.Contains(state.Windows.Concat(session.State.Windows), w => w is { TaskId: 71, Left: 300, Top: 200 });
+        await UntilAsync(session, s => s.Windows.Any(w => w is { TaskId: 71, Left: 300, Top: 200 }));
     }
 
     [Fact]

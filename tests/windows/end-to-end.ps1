@@ -136,6 +136,14 @@ function Write-Desks {
     '::endgroup::'
 }
 
+# What Android draws on its displays, from top to bottom, and why it leaves something out.
+function Write-Layers {
+    '::group::the layers of Android'
+    'all:'; Invoke-Phone 'dumpsys SurfaceFlinger --frontend | sed -n "/^Layer Hierarchy/,/^Offscreen/p" | cut -c1-260 | head -450'
+    'drawn:'; Invoke-Phone 'dumpsys SurfaceFlinger | sed -n "/^Composition list/,/^Input list/p" | cut -c1-260 | head -80'
+    '::endgroup::'
+}
+
 # Clicks "Resume previous session" and compares the desktop with the one before.
 function Resume-Desktop([string]$Before, [string]$What) {
     $failed = $failures.Count
@@ -153,6 +161,9 @@ function Resume-Desktop([string]$Before, [string]$What) {
     } 60
     "before: $Before"; "now:    $script:now"; "the application says: $(Get-Text SituationText)"
     Assert-Soon 'its windows can be seen' { -not (Test-Color 0.5 0.3 { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 }) } 20
+    # The window that covers the desktop leaves the status bar free, and that is transparent.
+    Assert-Soon 'and the wallpaper lies behind them' { Test-Color 0.5 0.012 { param($c) $c.R -gt 180 -and $c.G -lt 60 -and $c.B -lt 60 } } 20
+    Write-Layers
     if ($failures.Count -gt $failed) { Write-Desks }
     # Exactly the picture that was chosen, by its checksum: the one the phone keeps, and the one the application shows now.
     $kept = (Invoke-Phone "grep -o '\`"wallpaper\`":\`"[0-9a-f]*' /data/user_de/0/com.android.shell/files/pixeldesktopbridge/default/session.json") -replace '.*"'
