@@ -31,6 +31,7 @@ import java.util.List;
  * <pre>
  *   place DISPLAY TASK PACKAGE MODE LEFT TOP RIGHT BOTTOM   -> name NAME (in Base64), then "ok kept" if Android still knew the task, or "ok opened"
  *                                                              if the app was opened anew. MODE is 1 for fullscreen and 5 for a window
+ *   settle                                                  -> "ok settled" when Android has finished moving windows, or "ok moving" if it takes too long
  * </pre>
  * Anything that fails is answered with "error ...". The process ends with its input.
  */
@@ -39,13 +40,22 @@ public final class Workspace {
 
     private static final int WINDOWING_MODE_FULLSCREEN = 1;
     private static final int MOST_TASKS = 200;
+    private static final long SETTLE_MS = 12_000;
+    private static final long PAUSE_MS = 250;
+    private static final long AT_ONCE_MS = 100;
 
     private final Class<?> managerClass = Class.forName("android.app.IActivityTaskManager");
     private final Object manager;
+    private final Object windows;
 
     private Workspace() throws ReflectiveOperationException {
-        IBinder binder = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "activity_task");
-        manager = Class.forName("android.app.IActivityTaskManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
+        manager = getService("activity_task", "android.app.IActivityTaskManager");
+        windows = getService("window", "android.view.IWindowManager");
+    }
+
+    private static Object getService(String name, String type) throws ReflectiveOperationException {
+        IBinder binder = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, name);
+        return Class.forName(type + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
     }
 
     public static void main(String... args) throws IOException, ReflectiveOperationException {
@@ -69,7 +79,10 @@ public final class Workspace {
         System.exit(0);
     }
 
-    private String answer(String[] request) throws ReflectiveOperationException {
+    private String answer(String[] request) throws ReflectiveOperationException, InterruptedException {
+        if (request.length == 1 && request[0].equals("settle")) {
+            return settle();
+        }
         if (request.length != 9 || !request[0].equals("place")) {
             throw new IllegalArgumentException("unknown command");
         }
@@ -103,6 +116,33 @@ public final class Workspace {
             throw new IllegalStateException("Android did not open it: " + result);
         }
         return "opened";
+    }
+
+    /**
+     * Waits like Android's own tests do, until no window is being opened, moved or closed. Android 17 can leave windows invisible if it is asked to
+     * show the next one while it is still busy with others. One movement can cause another, so it has to be quiet twice.
+     */
+    private String settle() throws ReflectiveOperationException, InterruptedException {
+        long since = System.nanoTime();
+        waitForAnimations();
+        while (millisSince(since) < SETTLE_MS) {
+            Thread.sleep(PAUSE_MS);
+            long asked = System.nanoTime();
+            waitForAnimations();
+            if (millisSince(asked) < AT_ONCE_MS) {
+                return "settled";
+            }
+        }
+        return "moving";
+    }
+
+    /** Returns at once if nothing moves, and after 5 seconds at the latest. */
+    private void waitForAnimations() throws ReflectiveOperationException {
+        Class.forName("android.view.IWindowManager").getMethod("syncInputTransactions", boolean.class).invoke(windows, true);
+    }
+
+    private static long millisSince(long time) {
+        return (System.nanoTime() - time) / 1_000_000;
     }
 
     private static void tellName(String app) {

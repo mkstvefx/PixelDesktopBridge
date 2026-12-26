@@ -36,8 +36,14 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
 
     private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(15);
 
+    /// <summary>The program on the phone gives up earlier than this.</summary>
+    private static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>The windows that belong to the desktop, by Android's numbers for them, from the lowest to the topmost.</summary>
     private readonly OrderedDictionary<int, SavedWindow> _placed = [];
+
+    /// <summary>The windows that were there before anything was restored.</summary>
+    private readonly HashSet<int> _earlier = [];
 
     /// <param name="workspace">What to restore.</param>
     /// <param name="display">The desktop's display.</param>
@@ -48,8 +54,10 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
     {
         var failed = new List<SavedWindow>();
         PhoneDisplay desktop = await GetDesktopAsync(display, alive).ConfigureAwait(false);
-        AppWindow[] strangers = await FindStrangersAsync(workspace.Windows, display, alive).ConfigureAwait(false);
         await using PhoneHelper helper = await StartHelperAsync(alive).ConfigureAwait(false);
+        await SettleAsync(helper, alive).ConfigureAwait(false);
+        _earlier.UnionWith((await GetWindowsAsync(display, alive).ConfigureAwait(false)).Select(w => w.TaskId));
+        AppWindow[] strangers = await FindStrangersAsync(workspace.Windows, display, alive).ConfigureAwait(false);
 
         // First of all: a shortcut or a click that comes too late for one of them can then not meet a window that has its place already.
         await MinimizeAsync(helper, strangers, desktop, alive).ConfigureAwait(false);
@@ -76,6 +84,7 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
             }
         }
 
+        await SettleAsync(helper, alive).ConfigureAwait(false);
         await ReopenAsync(helper, display, alive).ConfigureAwait(false);
         await CorrectAsync(display, alive).ConfigureAwait(false);
         return failed;
@@ -103,6 +112,25 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         {
             await using PhoneHelper helper = await StartHelperAsync(alive).ConfigureAwait(false);
             await MinimizeAsync(helper, strangers, await GetDesktopAsync(display, alive).ConfigureAwait(false), alive).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Waits until Android has finished opening, moving and closing windows. Android 17 can leave windows invisible for good if it is asked for the
+    /// next one while it is still busy, which takes many seconds after a restart of the phone.
+    /// </summary>
+    private async Task SettleAsync(PhoneHelper helper, CancellationToken alive)
+    {
+        try
+        {
+            if (await helper.AskAsync("settle", SettleTimeout, null, alive).ConfigureAwait(false) != "ok settled")
+            {
+                LogNotSettled();
+            }
+        }
+        catch (AdbException e) when (e.Failure == AdbFailure.Rejected)
+        {
+            LogCannotSettle(e.Message);
         }
     }
 
@@ -138,8 +166,9 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         for (int round = 0; ; round++)
         {
             await Task.Delay(services.Timings.Wait / 2, alive).ConfigureAwait(false);
-            bool isRight = true;
-            foreach (AppWindow window in await GetWindowsAsync(display, alive).ConfigureAwait(false))
+            IReadOnlyList<AppWindow> windows = await GetWindowsAsync(display, alive).ConfigureAwait(false);
+            bool isRight = FollowReplaced(windows);
+            foreach (AppWindow window in windows)
             {
                 if (window is not { IsFreeform: true, IsMinimized: false } || !_placed.TryGetValue(window.TaskId, out SavedWindow? wanted) || wanted.State == SavedWindowState.Fullscreen
                     || (window.Left, window.Top, window.Right, window.Bottom) == (wanted.Left, wanted.Top, wanted.Right, wanted.Bottom))
@@ -162,6 +191,34 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         }
     }
 
+    /// <summary>
+    /// Some apps open a window only to replace it at once by another one, which Android puts wherever it likes. The other one is the one that counts.
+    /// </summary>
+    /// <returns>Whether every window that was placed is there.</returns>
+    private bool FollowReplaced(IReadOnlyList<AppWindow> windows)
+    {
+        bool isComplete = true;
+        for (int i = 0; i < _placed.Count; i++)
+        {
+            (int task, SavedWindow saved) = _placed.GetAt(i);
+            if (windows.Any(w => w.TaskId == task))
+            {
+                continue;
+            }
+
+            if (windows.Where(w => w.Package == saved.Package && !_earlier.Contains(w.TaskId) && !_placed.ContainsKey(w.TaskId)).MinBy(w => w.TaskId) is { } other)
+            {
+                _placed.SetAt(i, other.TaskId, saved);
+            }
+            else
+            {
+                isComplete = false;
+            }
+        }
+
+        return isComplete;
+    }
+
     private async Task<RestoredApp> PlaceAsync(PhoneHelper helper, SavedWindow window, int display, CancellationToken alive)
     {
         string name = window.Package;
@@ -170,6 +227,7 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
         // Some apps leave behind a window that Android opens and that closes at once. Those are opened like from the list of apps.
         foreach (int task in window.Task > 0 ? new[] { window.Task, 0 } : [0])
         {
+            await SettleAsync(helper, alive).ConfigureAwait(false);
             HashSet<int> before = [.. (await GetWindowsAsync(display, alive).ConfigureAwait(false)).Select(w => w.TaskId)];
             string answer;
             try
@@ -240,6 +298,7 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
     {
         for (int attempt = 0; attempt < 4; attempt++)
         {
+            await SettleAsync(helper, alive).ConfigureAwait(false);
             if (await FindOpenAsync().ConfigureAwait(false) is not { } window)
             {
                 return true;
@@ -318,6 +377,12 @@ internal sealed partial class WorkspaceRestorer(SessionServices services, string
 
     [LoggerMessage(LogLevel.Warning, "Android did not minimize {Package}. Its window stays open.")]
     private partial void LogNotMinimized(string package);
+
+    [LoggerMessage(LogLevel.Information, "Android is still moving windows. Going on without waiting any longer.")]
+    private partial void LogNotSettled();
+
+    [LoggerMessage(LogLevel.Information, "Cannot wait until Android has finished moving windows: {Reason}")]
+    private partial void LogCannotSettle(string reason);
 
     [LoggerMessage(LogLevel.Information, "Opening {Package} once more, so that every window is where it was.")]
     private partial void LogReopened(string package);

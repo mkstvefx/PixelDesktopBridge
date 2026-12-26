@@ -238,6 +238,12 @@ internal sealed partial class FakePhone
     /// <summary>Android carries out the first request to minimize a window only when the next but one has its place, and then it meets that one.</summary>
     public bool MinimizesLate { get; set; }
 
+    /// <summary>Apps that open a window only to replace it at once by another one, for which Android chooses the place.</summary>
+    public HashSet<string> Replacing { get; } = [];
+
+    /// <summary>How often a window was to be opened although nobody had waited until Android was done with the one before.</summary>
+    public int PlacedTooEarly { get; private set; }
+
     /// <summary>Our own program for workspaces does not work on this phone.</summary>
     public bool RefusesWorkspaces { get; set; }
 
@@ -527,6 +533,16 @@ internal sealed partial class FakePhone
 
     private async Task<int?> PlaceAsync(string line, Func<string, Task> send)
     {
+        if (line == "settle")
+        {
+            _isSettled = true;
+            Replace();
+            await send("ok settled\n");
+            return null;
+        }
+
+        PlacedTooEarly += _isSettled ? 0 : 1;
+        _isSettled = false;
         string[] words = line.Split(' ');
         int[] numbers = [.. words.Skip(4).Select(w => int.Parse(w, CultureInfo.InvariantCulture))];
         int task = int.Parse(words[2], CultureInfo.InvariantCulture);
@@ -564,6 +580,11 @@ internal sealed partial class FakePhone
                         IsMinimized = false,
                     });
                     PutElsewhere();
+                    if (!isKept && Replacing.Contains(package))
+                    {
+                        _toReplace.Add(known.TaskId);
+                    }
+
                     if (MinimizesLate && ++_placedSince == 2)
                     {
                         MinimizesLate = false;
@@ -579,7 +600,24 @@ internal sealed partial class FakePhone
         return null;
     }
 
+    private bool _isSettled;
+
+    private readonly HashSet<int> _toReplace = [];
+
     private int _placedSince;
+
+    private void Replace()
+    {
+        lock (_lock)
+        {
+            foreach (int place in _toReplace.Select(task => _windows.FindIndex(w => w.TaskId == task)).Where(place => place >= 0).ToArray())
+            {
+                _windows[place] = _windows[place] with { TaskId = ++_lastTask, Left = 231, Top = 84 };
+            }
+
+            _toReplace.Clear();
+        }
+    }
 
     private void PutElsewhere()
     {

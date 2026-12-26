@@ -147,6 +147,34 @@ public class DesktopSessionWorkspaceTests : SessionTest
     }
 
     [Fact]
+    public async Task No_window_is_opened_while_Android_is_still_busy_with_the_one_before()
+    {
+        Phone.Recent.UnionWith([11, 13]);
+        Phone.OnDesktop = () => Phone.Open(71, "com.old.one");
+
+        DesktopSession session = await StartAsync(Options with { Workspace = Yesterday });
+        await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 3 });
+
+        Assert.True(Phone.Placed.Count >= 3);
+        Assert.Equal(0, Phone.PlacedTooEarly);
+    }
+
+    [Fact]
+    public async Task A_window_that_the_app_itself_replaces_gets_the_place_all_the_same()
+    {
+        Phone.Replacing.UnionWith(["com.a.active", "com.c.lowest"]);
+
+        DesktopSession session = await StartAsync(Options with { Workspace = Yesterday });
+        await UntilAsync(session, s => s is { Restoring: null, Restored.Count: 3 });
+        await UntilSavedAsync(w => w is
+        [
+            { Package: "com.a.active", Left: 300, Top: 200, Right: 1100, Bottom: 800 },
+            { Package: "com.b.film" },
+            { Package: "com.c.lowest", Left: 40, Top: 50, Right: 900, Bottom: 700 },
+        ]);
+    }
+
+    [Fact]
     public async Task An_empty_desktop_opens_even_if_windows_of_an_earlier_one_cannot_be_minimized()
     {
         Phone.OnDesktop = () => Phone.Open(71, "com.old.one");

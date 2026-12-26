@@ -78,7 +78,8 @@ What to expect:
 
 - **Whether an app shows the same page as before is up to the app.** Android keeps the windows of apps it has ended, and hands them back
   with what the app itself had stored. A browser usually has its tabs, and an editor its document. A game may begin at the start. If
-  Android no longer knows a window, the app is opened anew, and PixelDesktopBridge names it.
+  Android no longer knows a window, the app is opened anew, and PixelDesktopBridge names it. If that happens to two windows of one app,
+  the app may open only one.
 - **Text that an app had not saved is lost** when the phone restarts or Android ends the app. Nothing can bring it back from outside.
 - An app that is no longer installed is named and left out. The rest of the desktop comes back.
 - A maximized window comes back maximized. How large it was before is something Android tells nobody, so *restore* gives it the size Android chooses.

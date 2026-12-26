@@ -166,11 +166,16 @@ function Test-Fullscreen {
     "$left,$top ${width}x$height" -eq '0,0 1920x1080'
 }
 
-# Opens a form with text fields on the desktop and types into it.
-function Write-ToPhone([string]$Word) {
+# Without these, the app for contacts asks for them in a window of its own.
+function Grant-Contacts {
     foreach ($permission in 'READ_CONTACTS', 'WRITE_CONTACTS', 'GET_ACCOUNTS', 'READ_PHONE_STATE', 'READ_PHONE_NUMBERS', 'CALL_PHONE', 'POST_NOTIFICATIONS') {
         [void](Invoke-Phone "pm grant com.google.android.contacts android.permission.$permission")
     }
+}
+
+# Opens a form with text fields on the desktop and types into it.
+function Write-ToPhone([string]$Word) {
+    Grant-Contacts
     # Now and then Android's own app for contacts crashes in the emulator while it opens. Then the form is opened once more, as a person would.
     $script:formOpened = [datetime]::MinValue
     $field = Wait-Phone 'opening a form' {
@@ -414,6 +419,7 @@ try {
         $file = '/data/user_de/0/com.android.shell/files/pixeldesktopbridge/default/session.json'
         Invoke-Element Dashboard
         Wait-Text Situation 'is ready$|^The desktop was closed$' 60
+        Grant-Contacts
         Open-Desktop -New
         Assert-Picture 'a new desktop'
         $desktop = Get-Desktop
@@ -473,7 +479,10 @@ try {
         # L
         foreach ($round in 1..[Math]::Max(1, [int]$env:PDB_RESTARTS)) {
             [void](Show-Desktop); Send-Keys Ctrl+Shift+F12; Start-Sleep 6
-            [void](& $Adb reboot); Start-Sleep 20
+            # As with the power menu: Android stores what it knows about its windows. "adb reboot" would be like pulling out the battery.
+            Invoke-Phone 'svc power reboot'
+            Assert-Soon 'the phone goes down' { "$(& $Adb get-state 2>&1)" -ne 'device' } 120
+            Start-Sleep 5
             Wait-Text Situation 'is ready$' 400
             Wait-Settled
             Resume-Desktop $before "it comes back after the phone was restarted$(if ($round -gt 1) { ", round $round" })"
